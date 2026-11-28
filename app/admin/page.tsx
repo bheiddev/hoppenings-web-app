@@ -8,6 +8,7 @@ import { MobileAnalyticsSection } from '@/components/admin/MobileAnalyticsSectio
 import { PushNotificationsSection } from '@/components/admin/PushNotificationsSection'
 import { RegionAdminPanel } from '@/components/admin/RegionAdminPanel'
 import { SeoAnalyticsSection } from '@/components/admin/SeoAnalyticsSection'
+import { PaidAdSection } from '@/components/admin/PaidAdSection'
 import { SocialSection } from '@/components/admin/SocialSection'
 import {
   buildRegionBuckets,
@@ -127,6 +128,11 @@ export default async function AdminPage() {
       id: 'social',
       label: 'Social',
       panel: <SocialSection cities={socialCities} />,
+    },
+    {
+      id: 'paid-ad',
+      label: 'Paid Ad',
+      panel: <PaidAdSection cities={socialCities} />,
     },
     {
       id: 'brewery-staff',

@@ -4,12 +4,13 @@
 import { Easing, interpolate, spring } from 'remotion'
 import type { Anim } from '../shared/templates'
 
-export const ORDER_FRAMES = 7 // gap between choreography steps
-export const LEAD_FRAMES = 8 // wait for the scene transition before the first step
-export const DURATION = 22 // frames for one element's animation
-export const WORD_STAGGER = 4 // frames between words in a "words" animation
-export const WORD_DURATION = 18
-export const HOLD_FRAMES = 48 // rest on the finished slide before the next transition
+// Slightly slower than the original for readability — not glacial.
+export const ORDER_FRAMES = 9 // gap between choreography steps
+export const LEAD_FRAMES = 10 // wait for the scene transition before the first step
+export const DURATION = 28 // frames for one element's animation
+export const WORD_STAGGER = 5 // frames between words in a "words" animation
+export const WORD_DURATION = 22
+export const HOLD_FRAMES = 55 // rest on the finished slide before the next transition
 /** @deprecated zoom removed from scenes — kept for scene-length math if a tag slips through */
 export const ZOOM_FRAMES = 1
 export const ZOOM_FROM = 1
@@ -23,7 +24,7 @@ export const RISE_BLUR_PX = 8
 export const WORDS_BLUR_PX = 12
 export const POP_FROM = 0.62
 
-const ease = Easing.bezier(0.16, 1, 0.3, 1) // fast start, soft landing
+const ease = Easing.bezier(0.22, 0.8, 0.28, 1) // soft landing, still moves along
 
 export function startFrame(a: Anim): number {
   return LEAD_FRAMES + a.order * ORDER_FRAMES + (a.offset ?? 0)
@@ -75,11 +76,11 @@ export function animStyle(a: Anim, frame: number, fps: number): AnimStyle {
       const s = spring({
         frame: frame - start,
         fps,
-        config: { damping: 11, stiffness: 200, mass: 0.7 },
+        config: { damping: 14, stiffness: 140, mass: 0.85 },
       })
       const scale = POP_FROM + (1 - POP_FROM) * Math.min(1, s)
-      return settle(Math.min(1, p * 1.4), {
-        opacity: Math.min(1, p * 1.6),
+      return settle(Math.min(1, p * 1.2), {
+        opacity: Math.min(1, p * 1.35),
         transform: `scale(${scale})`,
       })
     }
@@ -91,6 +92,14 @@ export function animStyle(a: Anim, frame: number, fps: number): AnimStyle {
     case 'zoom':
       // Zoom disabled — treat as instant rest so photos never scale over neighbours.
       return {}
+    case 'marquee': {
+      // Continuous loop — never settles. dir "right" = tiles drift left→right.
+      const dist = Math.max(1, a.distance ?? 400)
+      const speed = a.speed ?? 0.35
+      const traveled = (frame * speed) % dist
+      const x = a.dir === 'right' ? -dist + traveled : -traveled
+      return { transform: `translateX(${x}px)` }
+    }
     default:
       return {}
   }
@@ -116,7 +125,7 @@ export function lastAnimEnd(node: unknown): number {
     if (!n || typeof n !== 'object') return
     const props = (n as { props?: Record<string, unknown> }).props ?? {}
     const a = props.anim as Anim | undefined
-    if (a && a.kind !== 'zoom') {
+    if (a && a.kind !== 'zoom' && a.kind !== 'marquee') {
       const words =
         a.kind === 'words' && typeof props.children === 'string'
           ? (props.children as string).trim().split(/\s+/).length
@@ -131,6 +140,6 @@ export function lastAnimEnd(node: unknown): number {
 }
 
 /** Scene length: every animation finished, plus a hold on the finished slide. */
-export function sceneFrames(tree: unknown, min = 60): number {
+export function sceneFrames(tree: unknown, min = 72): number {
   return Math.max(min, lastAnimEnd(tree) + HOLD_FRAMES)
 }

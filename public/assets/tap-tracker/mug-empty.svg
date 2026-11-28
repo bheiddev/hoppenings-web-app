@@ -1,6 +1,81 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 72" fill="none">
-  <path d="M12 20c0-6 6-10 16-10s16 4 16 10v4H12v-4z" fill="#6A5854" opacity=".55"/>
-  <path d="M12 22h32l-3.5 36c-.8 7-6.5 11-12.5 11s-11.7-4-12.5-11L12 22z" fill="#5A4844" opacity=".55" stroke="#8A7874" stroke-width="2"/>
-  <path d="M18 28v28" stroke="#9A8884" stroke-width="2" stroke-linecap="round" opacity=".25"/>
-  <path d="M44 28c8 0 12 5 12 12s-4 12-12 12" stroke="#8A7874" stroke-width="3.5" stroke-linecap="round" fill="none"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 92 112" width="92" height="112" fill="none" overflow="visible">
+  <!-- 1. Handle — dark surface: transparent interior -->
+  <path
+    d="M61 31
+       C82.5 28.5 86.5 69.5 61 73.5
+       L61 64.5
+       C77 61.5 77 38.5 61 39.5
+       Z"
+    fill="transparent"
+    stroke="#F8F4E1"
+    stroke-width="2.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    stroke-opacity="0.55"
+  />
+
+  <!-- 2. Empty bowl wash -->
+  <path
+    d="M16.5 22
+       C16.5 18.2 20.2 16 25 16
+       H49
+       C53.8 16 57.5 18.2 57.5 22
+       V84.5
+       C57.5 91.2 51.8 96 45.2 96
+       H29.8
+       C23.2 96 16.5 91.2 16.5 84.5
+       Z"
+    fill="rgba(248,244,225,0.08)"
+  />
+
+  <!-- 3. No beer / highlight / bubbles at 0% -->
+
+  <!-- 4. Bowl outline — open at top -->
+  <path
+    d="M13 19.5
+       V84
+       C13 93.4 20.4 101 29.5 101
+       H44.5
+       C53.6 101 61 93.4 61 84
+       V19.5"
+    stroke="#F8F4E1"
+    stroke-width="2.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    fill="none"
+    stroke-opacity="0.55"
+  />
+
+  <!-- 5. Rim ring -->
+  <path
+    fill="rgba(248,244,225,0.2)"
+    fill-rule="evenodd"
+    fill-opacity="0.55"
+    d="M37 19.5
+       m-24 0
+       a24 2.7 0 1 0 48 0
+       a24 2.7 0 1 0 -48 0
+       M37 19.5
+       m-20.6 0
+       a20.6 1.85 0 1 1 41.2 0
+       a20.6 1.85 0 1 1 -41.2 0"
+  />
+
+  <!-- 6. Outer rim stroke -->
+  <ellipse
+    cx="37" cy="19.5" rx="24" ry="2.7"
+    stroke="#F8F4E1"
+    stroke-width="2.2"
+    stroke-opacity="0.55"
+    fill="none"
+  />
+
+  <!-- 7. Inner rim stroke -->
+  <ellipse
+    cx="37" cy="19.5" rx="20.6" ry="1.85"
+    stroke="#F8F4E1"
+    stroke-width="1.54"
+    stroke-opacity="0.3"
+    fill="none"
+  />
 </svg>

@@ -61,7 +61,8 @@ export interface CoverPreview {
   imageData?: string | null;  // data: URI, set by render-slide just before rendering
 }
 export const COVER_PREVIEWS = 5; // 1 hero + up to 4 in the "Also today" list
-export const COVER_LIST = 4;
+/** Also-today rows on the cover (keep to 3 so the column fits above the CTA). */
+export const COVER_LIST = 3;
 export const PREVIEW_LABELS: Record<SlideItemType, string> = {
   event: "Event",
   release: "New beer",

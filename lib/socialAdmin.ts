@@ -138,7 +138,7 @@ export type BrandProfile = {
 export const SOCIAL_CITIES_FALLBACK = ['Colorado Springs'] as const
 
 export const IG_CAPTION_LIMIT = 2200
-export const FEATURED_DESC_SUGGEST = 300
+export const FEATURED_DESC_SUGGEST = 160
 export const SHORT_DESC_LIMIT = 64
 /** Cover + 2 promo ads leave 7 item slots in a 10-slide Instagram carousel. */
 export const MAX_FEATURED = 7

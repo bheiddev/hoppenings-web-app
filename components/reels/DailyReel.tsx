@@ -13,7 +13,7 @@ import { WaitForFonts } from './WaitForFonts'
 export const FPS = 30
 export const REEL_WIDTH = 1080
 export const REEL_HEIGHT = 1920
-export const TRANSITION_FRAMES = 16
+export const TRANSITION_FRAMES = 18
 
 export interface DailyReelProps {
   specs: ReelSpec[] // from prepareSpecs(post.slide_specs)

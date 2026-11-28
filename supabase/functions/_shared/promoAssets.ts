@@ -1,21 +1,15 @@
 /** Tap Tracker / app promo image assets used by templates + Remotion. */
 
-export const TAP_TRACKER_LOGOS = [
-  "logo-gunslinger.png",
-  "logo-urban-animal-downtown.png",
-  "logo-urban-animal-star-ranch.png",
-  "logo-mash-mechanix.png",
-  "logo-occ-brewing.png",
-  "logo-whistle-pig.png",
-  "logo-armillary.png",
-  "logo-wackadoo.png",
-] as const;
-
 export const TAP_TRACKER_FILES = {
   mugFilled: "mug-filled.png",
   mugEmpty: "mug-empty.png",
   arrow: "arrow.png",
-  logos: TAP_TRACKER_LOGOS,
+} as const;
+
+/** SVG sources — prefer in Remotion so mugs stay sharp (kept for future glass row). */
+export const TAP_TRACKER_SVG = {
+  mugFilled: "mug-filled.svg",
+  mugEmpty: "mug-empty.svg",
 } as const;
 
 /**
@@ -29,7 +23,7 @@ export interface PromoAssets {
   mugFilled?: string | null;
   mugEmpty?: string | null;
   arrow?: string | null;
-  /** Up to 8 brewery logo data-URIs / URLs, in grid order. */
+  /** @deprecated Brewery logos removed — carousel uses placeholders. */
   logos?: (string | null)[];
 }
 
@@ -43,12 +37,12 @@ export function tapTrackerSiteUrl(file: string, site = "https://hoppeningsco.com
   return `${site.replace(/\/$/, "")}/assets/tap-tracker/compact/${file}`;
 }
 
-/** Browser/Remotion URLs under /public/assets/tap-tracker/compact. */
+/** Browser/Remotion URLs — brewery logos omitted (placeholder carousel). */
 export function publicPromoAssets(): PromoAssets {
   return {
-    mugFilled: tapTrackerPublicPath(TAP_TRACKER_FILES.mugFilled),
-    mugEmpty: tapTrackerPublicPath(TAP_TRACKER_FILES.mugEmpty),
+    mugFilled: `/assets/tap-tracker/${TAP_TRACKER_SVG.mugFilled}`,
+    mugEmpty: `/assets/tap-tracker/${TAP_TRACKER_SVG.mugEmpty}`,
     arrow: tapTrackerPublicPath(TAP_TRACKER_FILES.arrow),
-    logos: TAP_TRACKER_LOGOS.map((f) => tapTrackerPublicPath(f)),
+    logos: [],
   };
 }

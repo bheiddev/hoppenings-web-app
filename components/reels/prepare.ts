@@ -1,6 +1,6 @@
 // Before rendering: pick a working URL for every photo and put it where the templates expect
 // it (imageData), so templates choose the photo layouts exactly like render-slide does.
-import { promoSlides, variantFromUrl, type PromoVariant } from '../../supabase/functions/_shared/promos'
+import { staticPromoUrlForVariant, variantFromUrl } from '../../supabase/functions/_shared/promos'
 import { DEFAULT_APP_PHONE, publicPromoAssets } from '../../supabase/functions/_shared/promoAssets'
 import type { SlideSpec } from './shared/slides'
 import { resolveColors, type Brand } from './shared/templates'
@@ -29,50 +29,27 @@ type PromoBrand = {
 } | null
 
 /**
- * Upgrade legacy { kind:"static", url } campaign PNGs to animated promo templates
- * so existing drafts animate without a full re-render.
- * Matches by URL first; remaining statics consume template variants in brand order
- * (covers UUID-named storage files that don't match the filename regex).
+ * Social reels use static storage ads — demote any animated kind:"promo" specs
+ * back to the brand’s Supabase storage URLs when available.
+ * Paid Ad passes `{ demotePromos: false }` to keep animated templates.
  */
-function upgradeStaticPromos(specs: ReelSpec[], brand: PromoBrand): ReelSpec[] {
-  // Pure static slideshows (no slide_specs) stay as images — don't invent promo scenes.
-  if (!specs.some((s) => s.kind !== 'static')) return specs
-
-  const cta = brand?.cta_text || 'Get the app · Link in bio'
-  const handle = brand?.handle || '@hoppenings'
-  const toPromo = (variant: PromoVariant): ReelSpec => ({
-    kind: 'promo',
-    variant,
-    city: 'Colorado Springs',
-    cta,
-    handle,
-  })
-
-  const templateQueue = promoSlides(brand as Record<string, unknown>)
-    .filter((p): p is { kind: 'template'; variant: PromoVariant; position: number | 'last' } =>
-      p.kind === 'template')
-    .map((p) => p.variant)
-
+function demotePromosToStatic(specs: ReelSpec[], brand: PromoBrand): ReelSpec[] {
   return specs.map((s) => {
-    if (s.kind !== 'static') return s
-    const byUrl = variantFromUrl(s.url)
-    if (byUrl) {
-      const i = templateQueue.indexOf(byUrl)
-      if (i >= 0) templateQueue.splice(i, 1)
-      return toPromo(byUrl)
-    }
-    const next = templateQueue.shift()
-    return next ? toPromo(next) : s
+    if (s.kind !== 'promo') return s
+    const url = staticPromoUrlForVariant(brand as Record<string, unknown>, s.variant)
+    return url ? { kind: 'static' as const, url } : s
   })
 }
 
 /** Deep-copies specs and fills imageData from image.url / image.fallback_url. */
 export async function prepareSpecs(
   specs: ReelSpec[],
-  brand?: PromoBrand
+  brand?: PromoBrand,
+  opts?: { demotePromos?: boolean }
 ): Promise<ReelSpec[]> {
-  const upgraded = upgradeStaticPromos(specs, brand ?? null)
-  const out = structuredClone(upgraded) as ReelSpec[]
+  const demote = opts?.demotePromos !== false
+  const preferred = demote ? demotePromosToStatic(specs, brand ?? null) : specs
+  const out = structuredClone(preferred) as ReelSpec[]
   await Promise.all(
     out.map(async (s) => {
       if (s.kind === 'featured') {
@@ -125,3 +102,6 @@ export function specsFromPost(post: {
 }
 
 export type { SlideSpec }
+
+// Re-export for callers that still check URL → variant (Paid Ad, etc.).
+export { variantFromUrl }

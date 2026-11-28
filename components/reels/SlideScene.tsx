@@ -1,8 +1,7 @@
 'use client'
 
-// One reel scene from one slide spec: the carousel slide's own layout, animated in.
-// Fits the 1080×1350 (4:5) slide at full width — no horizontal scale/crop — so static
-// promos and edge text aren't clipped.
+// One reel scene = the same 1080×1350 (4:5) slide as the carousel JPEG, anchored near the
+// bottom of the 9:16 frame so the CTA isn’t stranded above a large letterbox dead zone.
 import { useMemo } from 'react'
 import { AbsoluteFill, Img, interpolate, useCurrentFrame, useVideoConfig } from 'remotion'
 import type { SlideSpec } from './shared/slides'
@@ -12,14 +11,18 @@ import { DURATION, LEAD_FRAMES, sceneFrames } from './anim/timing'
 
 export const REEL_W = 1080
 export const REEL_H = 1920
-/** Top inset — status bar / back control. */
-export const SLIDE_TOP = 72
-/** Bottom inset — caption, account name, CTA (keep some air, but don't leave a huge empty band). */
-export const SLIDE_BOTTOM_SAFE = 240
+
+/** Clearance above IG / player chrome so the slide CTA isn’t covered. */
+export const REEL_BOTTOM_INSET = 48
 
 export type ReelSpec = SlideSpec | { kind: 'static'; url: string }
 
-/** The slide tree for a spec (null for static promo images). */
+/** Top offset: pin the 4:5 slide to the bottom of the reel (letterbox lives above). */
+export function slideTopInReel(): number {
+  return REEL_H - HEIGHT - REEL_BOTTOM_INSET
+}
+
+/** The slide tree for a spec (null for static promo images). Always the 4:5 layout. */
 export function slideTree(spec: ReelSpec, brand: Brand) {
   return spec.kind === 'static' ? null : renderSlideElement(brand, spec)
 }
@@ -44,6 +47,7 @@ export function SlideScene({
   const frame = useCurrentFrame()
   const { fps } = useVideoConfig()
   const tree = useMemo(() => slideTree(spec, brand), [spec, brand])
+  const top = slideTopInReel()
 
   const bg =
     (tree?.props?.style as React.CSSProperties | undefined)?.backgroundColor ??
@@ -57,24 +61,19 @@ export function SlideScene({
           extrapolateRight: 'clamp',
         })
 
-  // Scale the 4:5 slide up to fill the safe 9:16 band (small side crop is OK; less empty maroon).
-  const availH = REEL_H - SLIDE_TOP - SLIDE_BOTTOM_SAFE
-  const scale = Math.min(availH / HEIGHT, 1.16)
-
   return (
     <AbsoluteFill style={{ backgroundColor: bg as string }}>
       <div
         style={{
           position: 'absolute',
-          top: SLIDE_TOP,
-          left: (REEL_W - WIDTH * scale) / 2,
+          top,
+          left: 0,
           width: WIDTH,
           height: HEIGHT,
-          overflow: 'hidden',
+          // visible so Paid Ad negative top offsets can pull content into the letterbox
+          overflow: 'visible',
           display: 'flex',
           flexDirection: 'column',
-          transform: `scale(${scale})`,
-          transformOrigin: 'top center',
         }}
       >
         {tree ? (
@@ -86,7 +85,7 @@ export function SlideScene({
               width: WIDTH,
               height: HEIGHT,
               objectFit: 'contain',
-              objectPosition: 'center top',
+              objectPosition: 'center center',
               opacity: staticOpacity,
             }}
           />

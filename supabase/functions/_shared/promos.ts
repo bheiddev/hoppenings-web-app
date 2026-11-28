@@ -1,6 +1,6 @@
-// Promo slides for the carousel / reel. Prefer animated templates (same path as cover/item
- // slides) over static PNGs so Instagram gets JPEGs and Remotion can animate them.
-// brand_profiles.promo_slides may still list { url, position }; known URLs map to templates.
+// Promo slides for the carousel / reel.
+// Social posts use the static ad files from Supabase storage (brand_profiles.promo_slides /
+// promo_slide_urls). Paid Ad tab can still render animated templates separately.
 
 export type PromoVariant = "tap_tracker" | "app";
 
@@ -8,21 +8,7 @@ export type Promo =
   | { kind: "template"; variant: PromoVariant; position: number | "last" }
   | { kind: "static"; url: string; position: number | "last" };
 
-/** Pinned Tap Tracker promo: always slide 4. */
-export const PINNED_PROMO: Promo = {
-  kind: "template",
-  variant: "tap_tracker",
-  position: 4,
-};
-
-/** Default app promo at the end when brand settings don't already include one. */
-export const DEFAULT_APP_PROMO: Promo = {
-  kind: "template",
-  variant: "app",
-  position: "last",
-};
-
-/** Map a known campaign PNG URL to an animated promo variant (or null). */
+/** Map a known campaign PNG URL to a variant label (for pinning / demotion). */
 export function variantFromUrl(url: string): PromoVariant | null {
   const u = url.split("?")[0].toLowerCase();
   if (/tap[-_]?tracker|unnamed\.png|come-back|earn-free-beer/i.test(u)) return "tap_tracker";
@@ -30,12 +16,15 @@ export function variantFromUrl(url: string): PromoVariant | null {
   return null;
 }
 
-function isSamePromo(a: Promo, b: Promo): boolean {
-  if (a.kind === "template" && b.kind === "template") return a.variant === b.variant;
-  if (a.kind === "static" && b.kind === "static") return a.url.split("?")[0] === b.url.split("?")[0];
-  return false;
+function isSameStatic(a: Promo, b: Promo): boolean {
+  if (a.kind !== "static" || b.kind !== "static") return false;
+  return a.url.split("?")[0] === b.url.split("?")[0];
 }
 
+/**
+ * Static promo slides from brand storage URLs.
+ * Tap-tracker–like URLs pin at position 4; app-like URLs go last. No animated templates.
+ */
 // deno-lint-ignore no-explicit-any
 export function promoSlides(brand: Record<string, any> | null | undefined): Promo[] {
   const fromBrand: Promo[] = [
@@ -49,30 +38,51 @@ export function promoSlides(brand: Record<string, any> | null | undefined): Prom
           Number.isInteger(Number(p.position)) && Number(p.position) >= 1
             ? Number(p.position)
             : "last";
-        const variant = variantFromUrl(url);
-        return variant
-          ? { kind: "template", variant, position }
-          : { kind: "static", url, position };
+        return { kind: "static", url, position };
       }),
     ...(Array.isArray(brand?.promo_slide_urls) ? brand!.promo_slide_urls : [])
       .filter((u: unknown) => typeof u === "string" && (u as string).trim())
-      .map((u: string): Promo => {
-        const url = u.trim();
-        const variant = variantFromUrl(url);
-        return variant
-          ? { kind: "template", variant, position: "last" }
-          : { kind: "static", url, position: "last" };
-      }),
+      .map((u: string): Promo => ({
+        kind: "static",
+        url: (u as string).trim(),
+        position: "last",
+      })),
   ];
 
-  const withoutPinned = fromBrand.filter((p) => !isSamePromo(p, PINNED_PROMO));
-  const hasApp = withoutPinned.some(
-    (p) => p.kind === "template" && p.variant === "app",
-  );
-  const list = [
-    PINNED_PROMO,
-    ...withoutPinned,
-    ...(hasApp ? [] : [DEFAULT_APP_PROMO]),
-  ];
+  // Dedupe by URL path.
+  const seen = new Set<string>();
+  const unique = fromBrand.filter((p) => {
+    if (p.kind !== "static") return false;
+    const key = p.url.split("?")[0];
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+
+  const tap = unique.find((p) => p.kind === "static" && variantFromUrl(p.url) === "tap_tracker");
+  const app = unique.find((p) => p.kind === "static" && variantFromUrl(p.url) === "app");
+  const other = unique.filter((p) => {
+    if (tap && isSameStatic(p, tap)) return false;
+    if (app && isSameStatic(p, app)) return false;
+    return true;
+  });
+
+  const list: Promo[] = [];
+  if (tap) list.push({ kind: "static", url: tap.url, position: 4 });
+  for (const p of other) list.push(p);
+  if (app) list.push({ kind: "static", url: app.url, position: "last" });
+
   return list.slice(0, 3);
+}
+
+/** Resolve a storage URL for a promo variant from the brand row (if configured). */
+// deno-lint-ignore no-explicit-any
+export function staticPromoUrlForVariant(
+  brand: Record<string, any> | null | undefined,
+  variant: PromoVariant,
+): string | null {
+  for (const p of promoSlides(brand)) {
+    if (p.kind === "static" && variantFromUrl(p.url) === variant) return p.url;
+  }
+  return null;
 }

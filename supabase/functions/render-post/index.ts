@@ -118,11 +118,11 @@ serve(async (req) => {
   const cover = coverLine(resolved.map(({ x }) => x!.day));
   if (cover !== post.cover_line) await db.from("social_posts").update({ cover_line: cover }).eq("id", post_id);
 
-  // Promo slides (see _shared/promos.ts): animated templates preferred; unknown URLs stay static.
+  // Promo slides (see _shared/promos.ts): static storage URLs from the brand profile.
   const promos = promoSlides(brand);
   const city = post.city ?? "Colorado Springs";
 
-  /** Insert promo specs at their positions (template → kind:"promo", else kind:"static"). */
+  /** Insert promo specs at their positions (static storage URLs; templates only if explicitly configured). */
   const placePromos = (base: SlideSpec[]): SlideSpec[] => {
     const out = [...base];
     const toSpec = (p: Promo): SlideSpec =>
