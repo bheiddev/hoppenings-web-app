@@ -1,3 +1,4 @@
+import { AdminLineChart } from '@/components/admin/AdminLineChart'
 import { Colors } from '@/lib/colors'
 import type {
   BreweryVisitBreweryRow,
@@ -351,7 +352,7 @@ function RecentTable({ rows }: { rows: BreweryVisitRecentRow[] }) {
 }
 
 export function BreweryVisitsSection({ result }: { result: BreweryVisitsResult }) {
-  const { summary, people, byDay, byBrewery, recent, error } = result
+  const { summary, people, byDay, byBrewery, recent, last90Days, error } = result
 
   return (
     <section className="space-y-8">
@@ -401,6 +402,12 @@ export function BreweryVisitsSection({ result }: { result: BreweryVisitsResult }
           }
         />
       </div>
+
+      <AdminLineChart
+        title="Visits · last 90 days"
+        subtitle="Day-over-day check-ins in Mountain Time. Hover a day for exact counts."
+        model={last90Days}
+      />
 
       <div className="space-y-3">
         <div>

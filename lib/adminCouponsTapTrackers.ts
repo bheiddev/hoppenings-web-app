@@ -5,6 +5,8 @@
 
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
 import { supabase } from '@/lib/supabase'
+import { buildDailyChart, countByMountainDay, type DailyChartModel } from '@/lib/adminDailySeries'
+import { Colors } from '@/lib/colors'
 
 function getReadClient() {
   return getSupabaseAdmin() ?? supabase
@@ -104,8 +106,23 @@ export type CouponsTapTrackersResult = {
   recentAwards: CouponAwardRow[]
   tapTrackers: TapTrackerProgressRow[]
   enrollments: PourEnrollmentRow[]
+  /** Continuous last-90-day series for the admin line chart. */
+  last90Days: DailyChartModel
   error: string | null
 }
+
+const emptyLast90 = (): DailyChartModel =>
+  buildDailyChart([
+    { key: 'started', label: 'Tap trackers started', color: Colors.primary, counts: new Map() },
+    {
+      key: 'completed',
+      label: 'Tap trackers completed',
+      color: Colors.success,
+      counts: new Map(),
+    },
+    { key: 'awarded', label: 'Coupons awarded', color: Colors.info, counts: new Map() },
+    { key: 'redeemed', label: 'Coupons redeemed', color: '#B8860B', counts: new Map() },
+  ])
 
 /** Closed + full visit requirement ⇒ a reward coupon was awarded for that run. */
 export function isTapTrackerCouponAwarded(run: {
@@ -274,6 +291,7 @@ export async function getCouponsTapTrackersOverview(): Promise<CouponsTapTracker
         recentAwards: [],
         tapTrackers: [],
         enrollments: [],
+        last90Days: emptyLast90(),
         error: couponsResult.error.message,
       }
     }
@@ -286,6 +304,7 @@ export async function getCouponsTapTrackersOverview(): Promise<CouponsTapTracker
         recentAwards: [],
         tapTrackers: [],
         enrollments: [],
+        last90Days: emptyLast90(),
         error: runsResult.error.message,
       }
     }
@@ -521,6 +540,38 @@ export async function getCouponsTapTrackersOverview(): Promise<CouponsTapTracker
       return a.breweryName.localeCompare(b.breweryName)
     })
 
+    const startedCounts = countByMountainDay(runs.map((r) => r.started_at as string | null))
+    const completedCounts = countByMountainDay(
+      couponAwardedRuns.map((r) => (r.closed_at as string | null) || (r.completed_at as string | null))
+    )
+    const awardedCounts = countByMountainDay(coupons.map((c) => c.awarded_at as string | null))
+    const redeemedCounts = countByMountainDay(
+      coupons
+        .filter((c) => c.status === 'redeemed' || c.redeemed_at)
+        .map((c) => (c.redeemed_at as string | null) || (c.awarded_at as string | null))
+    )
+    const last90Days = buildDailyChart([
+      {
+        key: 'started',
+        label: 'Tap trackers started',
+        color: Colors.primary,
+        counts: startedCounts,
+      },
+      {
+        key: 'completed',
+        label: 'Tap trackers completed',
+        color: Colors.success,
+        counts: completedCounts,
+      },
+      { key: 'awarded', label: 'Coupons awarded', color: Colors.info, counts: awardedCounts },
+      {
+        key: 'redeemed',
+        label: 'Coupons redeemed',
+        color: '#B8860B',
+        counts: redeemedCounts,
+      },
+    ])
+
     return {
       summary,
       people,
@@ -528,6 +579,7 @@ export async function getCouponsTapTrackersOverview(): Promise<CouponsTapTracker
       recentAwards,
       tapTrackers,
       enrollments: enrollmentRows,
+      last90Days,
       error: null,
     }
   } catch (err) {
@@ -539,6 +591,7 @@ export async function getCouponsTapTrackersOverview(): Promise<CouponsTapTracker
       recentAwards: [],
       tapTrackers: [],
       enrollments: [],
+      last90Days: emptyLast90(),
       error: err instanceof Error ? err.message : 'Failed to load coupons / tap trackers',
     }
   }

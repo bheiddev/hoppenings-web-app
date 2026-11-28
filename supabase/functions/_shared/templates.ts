@@ -1,5 +1,5 @@
 import type { CoverPreview, SlideItem, SlideSpec } from "./slides.ts";
-import type { PromoAssets } from "./promoAssets.ts";
+import { PROMO_DEMO_ASPECT, type PromoAssets } from "./promoAssets.ts";
 import {
   resolveAppPromoLayout,
   resolveTapTrackerLayout,
@@ -140,8 +140,39 @@ function anim<T extends El | null>(el: T, a: Anim): T {
 export function stripAnim(node: unknown): unknown {
   if (Array.isArray(node)) return node.map(stripAnim);
   if (!node || typeof node !== "object") return node;
-  const { anim: _a, children, ...props } = (node as El).props ?? {};
-  return { ...(node as El), props: { ...props, ...(children === undefined ? {} : { children: stripAnim(children) }) } };
+  const el = node as El;
+  // Remotion-only video nodes → poster <img> for Satori JPEG renders.
+  if (el.type === "video") {
+    const p = el.props ?? {};
+    const poster = (p.poster as string | undefined) || null;
+    const style = { ...(p.style as Record<string, unknown> | undefined) };
+    if (poster) {
+      return {
+        type: "img",
+        props: {
+          src: poster,
+          width: p.width,
+          height: p.height,
+          style: { ...style, objectFit: style.objectFit ?? "cover" },
+        },
+      };
+    }
+    return {
+      type: "div",
+      props: {
+        style: {
+          display: "flex",
+          width: p.width ?? style.width,
+          height: p.height ?? style.height,
+          backgroundColor: "#111111",
+          borderRadius: style.borderRadius ?? 36,
+          flexShrink: 0,
+        },
+      },
+    };
+  }
+  const { anim: _a, children, ...props } = el.props ?? {};
+  return { ...el, props: { ...props, ...(children === undefined ? {} : { children: stripAnim(children) }) } };
 }
 
 /** "#F9F7F2" + 0.78 -> "rgba(249, 247, 242, 0.78)" */
@@ -214,8 +245,8 @@ function priceBlock(b: Brand, price: string, size = 30): El {
 const COL_GAP = 36;
 const HERO_W = Math.floor((WIDTH - PAD * 2 - COL_GAP) / 2); // equal columns
 const LIST_W = HERO_W;
-/** Cover hero photo — short enough that card + Also today clear the CTA. */
-const HERO_PHOTO_H = 220;
+/** Cover hero photo — tall enough to fill the mid band above the CTA. */
+const HERO_PHOTO_H = 320;
 function heroPhotoH(): number {
   return Math.min(HERO_PHOTO_H, maxPhotoHForWidth(HERO_W));
 }
@@ -225,41 +256,42 @@ function cover(b: Brand, s: Extract<SlideSpec, { kind: "cover" }>): El {
   const big = !hero; // nothing to preview: keep the original big headline
   const c = b.colors;
   // Reserve bottom band for the absolute CTA (padding + button height).
-  const ctaH = 92;
-  const bottomReserve = PAD + ctaH + 8;
+  const ctaH = 84;
+  const topPad = 56;
+  const bottomReserve = 56 + ctaH + 10;
 
   return h("div", {
     width: WIDTH, height: HEIGHT, flexDirection: "column",
     backgroundColor: c.primary_dark, color: "#FFFFFF", fontFamily: BODY,
-    padding: `${PAD}px ${PAD}px ${bottomReserve}px ${PAD}px`,
+    padding: `${topPad}px ${PAD}px ${bottomReserve}px ${PAD}px`,
     position: "relative",
   },
     anim(h("div", {
-      flexShrink: 0, fontFamily: BODY, fontWeight: 700, fontSize: ts(42), letterSpacing: "0.2em",
+      flexShrink: 0, fontFamily: BODY, fontWeight: 700, fontSize: ts(36), letterSpacing: "0.2em",
       textTransform: "uppercase", color: c.accent,
     }, s.dateEyebrow), { kind: "fade", order: 0 }),
     h("div", {
-      flexDirection: "column", justifyContent: "center", flexShrink: 0,
-      marginTop: big ? 8 : 20,
+      flexDirection: "column", justifyContent: "flex-start", flexShrink: 0,
+      marginTop: big ? 10 : 10,
     },
       anim(goldRule(b, 100), { kind: "wipe", order: 1 }),
       h("div", {
-        flexDirection: "column", marginTop: big ? 24 : 14, fontFamily: DISPLAY, fontSize: big ? ts(160) : ts(88),
-        lineHeight: 0.95, letterSpacing: "0.02em", textTransform: "uppercase", color: "#FFFFFF",
+        flexDirection: "column", marginTop: big ? 18 : 8, fontFamily: DISPLAY, fontSize: big ? ts(160) : ts(80),
+        lineHeight: 0.94, letterSpacing: "0.02em", textTransform: "uppercase", color: "#FFFFFF",
       },
         anim(h("div", null, "What's"), { kind: "words", order: 2 }),
         anim(h("div", null, "Hoppening?"), { kind: "words", order: 3 }),
       ),
       anim(h("div", {
-        marginTop: big ? 18 : 10, fontFamily: DISPLAY, fontSize: big ? ts(68) : ts(44), lineHeight: 1, letterSpacing: "0.04em",
+        marginTop: big ? 14 : 6, fontFamily: DISPLAY, fontSize: big ? ts(68) : ts(40), lineHeight: 1, letterSpacing: "0.04em",
         textTransform: "uppercase", color: c.accent,
       }, `In ${s.city}`), { kind: "words", order: 4 }),
     ),
     hero
       ? h("div", {
-        flexGrow: 1, flexShrink: 1, minHeight: 0, width: WIDTH - PAD * 2, marginTop: 28,
-        // Sit the mid block just above the CTA (no floating gap mid-slide).
-        justifyContent: "flex-end", alignItems: "flex-start",
+        flexGrow: 1, flexShrink: 1, minHeight: 0, width: WIDTH - PAD * 2, marginTop: 18,
+        // Pack hero + Also today up under the headline (no floating mid-gap above the CTA).
+        justifyContent: "flex-start", alignItems: "flex-start",
       },
         h("div", {
           justifyContent: "space-between", alignItems: "flex-start",
@@ -270,12 +302,12 @@ function cover(b: Brand, s: Extract<SlideSpec, { kind: "cover" }>): El {
         ))
       : null,
     h("div", {
-      position: "absolute", left: PAD, right: PAD, bottom: PAD,
+      position: "absolute", left: PAD, right: PAD, bottom: 56,
       alignItems: "center", justifyContent: "center", height: ctaH,
     },
       anim(h("div", {
-        fontFamily: DISPLAY, fontSize: ts(32), letterSpacing: "0.14em", textTransform: "uppercase",
-        color: c.primary_dark, backgroundColor: c.accent, padding: "28px 36px",
+        fontFamily: DISPLAY, fontSize: ts(30), letterSpacing: "0.14em", textTransform: "uppercase",
+        color: c.primary_dark, backgroundColor: c.accent, padding: "22px 36px",
       }, "Today's lineup loading…"), { kind: "pop", order: 9 }),
     ),
   );
@@ -330,15 +362,15 @@ function heroCard(b: Brand, pv: CoverPreview): El {
         backgroundColor: c.primary, fontFamily: DISPLAY, fontSize: 64, lineHeight: 1, textTransform: "uppercase",
         color: c.accent, textAlign: "center",
       }, pv.type === "release" ? "New beer" : pv.time),
-    h("div", { flexDirection: "column", padding: "18px 22px 22px 22px" },
+    h("div", { flexDirection: "column", padding: "14px 20px 18px 20px" },
       h("div", {
-        fontWeight: 700, fontSize: ts(18), letterSpacing: "0.14em", textTransform: "uppercase", color: c.primary,
+        fontWeight: 700, fontSize: ts(17), letterSpacing: "0.14em", textTransform: "uppercase", color: c.primary,
       }, pv.type === "release" ? "New beer release" : pv.label),
       h("div", {
-        marginTop: 8, fontFamily: DISPLAY, fontSize: fit.size, lineHeight: 1.05, letterSpacing: "0.01em",
+        marginTop: 6, fontFamily: DISPLAY, fontSize: fit.size, lineHeight: 1.05, letterSpacing: "0.01em",
         textTransform: "uppercase", color: c.primary_dark,
       }, fit.text),
-      h("div", { ...sub, marginTop: 10 },
+      h("div", { ...sub, marginTop: 8 },
         truncate(pv.type === "release" ? pv.brewery : `${pv.time} · ${pv.brewery}`, subChars)),
     ),
   );
@@ -369,7 +401,7 @@ function alsoToday(b: Brand, list: CoverPreview[]): El {
         const last = i === rows.length - 1;
         return anim(h("div", {
           flexDirection: "column", flexShrink: 0, width: LIST_W,
-          paddingTop: 16, paddingBottom: 16,
+          paddingTop: 12, paddingBottom: 12,
           borderBottom: last ? "none" : `1px solid ${alpha(c.cream, 0.16)}`,
         },
           h("div", {
@@ -377,13 +409,13 @@ function alsoToday(b: Brand, list: CoverPreview[]): El {
             color: c.accent, width: LIST_W,
           }, truncate(top, Math.floor(titleW / (ts(15) * DISPLAY_EM)))),
           h("div", {
-            marginTop: 8, fontFamily: DISPLAY, fontSize: fit.size, lineHeight: 1.1, letterSpacing: "0.01em",
+            marginTop: 6, fontFamily: DISPLAY, fontSize: fit.size, lineHeight: 1.08, letterSpacing: "0.01em",
             textTransform: "uppercase", color: "#FFFFFF", width: titleW,
           }, fit.text),
           h("div", {
-            marginTop: 8, fontWeight: 600, fontSize: ts(18), color: alpha(c.cream, 0.72),
+            marginTop: 6, fontWeight: 600, fontSize: ts(17), color: alpha(c.cream, 0.72),
             width: LIST_W,
-          }, truncate(pv.brewery, Math.floor(titleW / (ts(18) * 0.48)))),
+          }, truncate(pv.brewery, Math.floor(titleW / (ts(17) * 0.48)))),
         ), { kind: "rise", order: 6, offset: 4 + i * 5 });
       }),
     ),
@@ -416,10 +448,10 @@ function featuredBrewery(b: Brand, name: string): El {
 }
 
 /** Release style/ABV under the brewery on featured slides. */
-function featuredMeta(b: Brand, meta: string | null | undefined, size = 32): El | null {
+function featuredMeta(b: Brand, meta: string | null | undefined, size = 32, marginTop = 16): El | null {
   if (!meta) return null;
   return anim(h("div", {
-    flexShrink: 0, marginTop: 32, fontWeight: 600, fontSize: ts(size), letterSpacing: "0.06em",
+    flexShrink: 0, marginTop, fontWeight: 600, fontSize: ts(size), letterSpacing: "0.06em",
     textTransform: "uppercase", color: b.colors.accent,
   }, meta), { kind: "fade", order: 3, offset: 4 });
 }
@@ -439,7 +471,8 @@ function featuredPlain(b: Brand, s: Extract<SlideSpec, { kind: "featured" }>): E
   const titleSize = ts(132);
   return darkFrame(b, "maroon",
     featuredHeader(b, s),
-    h("div", { flexDirection: "column", justifyContent: "center", flexGrow: 1 },
+    // Pack content up under the header — avoid vertically centering in empty maroon.
+    h("div", { flexDirection: "column", justifyContent: "flex-start", flexGrow: 1, marginTop: 28 },
       h("div", { alignItems: "center" },
         anim(h("div", {
           fontFamily: DISPLAY, fontSize: ts(84), letterSpacing: "0.04em", textTransform: "uppercase",
@@ -448,14 +481,14 @@ function featuredPlain(b: Brand, s: Extract<SlideSpec, { kind: "featured" }>): E
         it.price ? anim(h("div", { marginLeft: 28 }, priceBlock(b, it.price, ts(40))), { kind: "pop", order: 2 }) : null,
       ),
       anim(h("div", {
-        marginTop: 24, fontFamily: DISPLAY, fontSize: titleSize, lineHeight: 0.98, letterSpacing: "0.02em",
+        marginTop: 18, fontFamily: DISPLAY, fontSize: titleSize, lineHeight: 0.98, letterSpacing: "0.02em",
         textTransform: "uppercase", color: "#FFFFFF", maxHeight: titleSize * 0.98 * 3 + 8, overflow: "hidden",
       }, truncate(it.title, 42)), { kind: "words", order: 2 }),
-      anim(h("div", { marginTop: 36 }, featuredBrewery(b, it.brewery)), { kind: "rise", order: 3 }),
-      featuredMeta(b, it.meta, 34),
+      anim(h("div", { marginTop: 22 }, featuredBrewery(b, it.brewery)), { kind: "rise", order: 3 }),
+      featuredMeta(b, it.meta, 34, 14),
       it.description
         ? anim(h("div", {
-          marginTop: 28, fontSize: ts(plainDescSize(it.description)), lineHeight: 1.4, color: "#FFFFFF",
+          marginTop: 20, fontSize: ts(plainDescSize(it.description)), lineHeight: 1.4, color: "#FFFFFF",
           maxHeight: ts(plainDescSize(it.description)) * 1.4 * 4 + 4, overflow: "hidden",
         }, truncate(cleanText(it.description), FEATURED_DESC_MAX)), { kind: "fade", order: 4 })
         : null,
@@ -467,7 +500,7 @@ function featuredPlain(b: Brand, s: Extract<SlideSpec, { kind: "featured" }>): E
 // Photo banner across the top, fading into solid maroon; text sits below/over the fade.
 // Solid colors only (gradients are too CPU-heavy in resvg).
 // Every photo is the same height; the description is cut (with "…") to fit what's left below it.
-const PHOTO_H_BASE = 760;
+const PHOTO_H_BASE = 820;
 function photoH(): number {
   return Math.min(PHOTO_H_BASE, maxPhotoHForWidth(WIDTH));
 }
@@ -484,10 +517,10 @@ function featuredWithPhoto(b: Brand, s: Extract<SlideSpec, { kind: "featured" }>
   const titleLines = Math.min(3, estLines(title, titleSize, 0.42, CONTENT_W));
   const bannerH = photoH();
 
-  // Air between photo and time row; keep bottom padding for the text block.
-  const top = 56, bottom = 48;
-  const used = 64 /* time row */ + 10 + titleLines * titleSize * 0.98 + 18 + 38 /* brewery */ +
-    (it.meta ? 10 + 32 : 0) + 14;
+  // Keep text tight under the photo — previous top padding left a large maroon dead band.
+  const top = 24, bottom = 36;
+  const used = 56 /* time row */ + 8 + titleLines * titleSize * 0.98 + 14 + 38 /* brewery */ +
+    (it.meta ? 8 + 28 : 0) + 12;
   const descSize = ts(28), lineH = descSize * 1.35;
   const descLines = Math.min(4, Math.max(0, Math.floor((HEIGHT - bannerH - top - bottom - used) / lineH)));
   const charsPerLine = Math.floor(CONTENT_W / (descSize * 0.52));
@@ -510,7 +543,7 @@ function featuredWithPhoto(b: Brand, s: Extract<SlideSpec, { kind: "featured" }>
       minHeight: 0, overflow: "hidden",
       padding: `${top}px ${PAD}px ${bottom}px ${PAD}px`,
     },
-      h("div", { alignItems: "center", flexShrink: 0, width: "100%", minHeight: 68 },
+      h("div", { alignItems: "center", flexShrink: 0, width: "100%" },
         anim(h("div", {
           flexShrink: 0, fontFamily: DISPLAY, fontSize: ts(68), letterSpacing: "0.04em",
           textTransform: "uppercase", color: c.accent,
@@ -518,15 +551,15 @@ function featuredWithPhoto(b: Brand, s: Extract<SlideSpec, { kind: "featured" }>
         it.price ? anim(h("div", { marginLeft: 26, flexShrink: 0 }, priceBlock(b, it.price, ts(36))), { kind: "pop", order: 2 }) : null,
       ),
       anim(h("div", {
-        flexShrink: 0, marginTop: 12, fontFamily: DISPLAY, fontSize: titleSize, lineHeight: 0.98,
+        flexShrink: 0, marginTop: 8, fontFamily: DISPLAY, fontSize: titleSize, lineHeight: 0.98,
         letterSpacing: "0.02em", textTransform: "uppercase", color: "#FFFFFF",
         maxHeight: titleSize * 0.98 * 3 + 8, overflow: "hidden", width: "100%",
       }, title), { kind: "words", order: 2 }),
-      anim(h("div", { flexShrink: 0, marginTop: 22, width: "100%" }, featuredBrewery(b, it.brewery)), { kind: "rise", order: 3 }),
-      featuredMeta(b, it.meta, 28),
+      anim(h("div", { flexShrink: 0, marginTop: 14, width: "100%" }, featuredBrewery(b, it.brewery)), { kind: "rise", order: 3 }),
+      featuredMeta(b, it.meta, 28, 10),
       desc
         ? anim(h("div", {
-          flexShrink: 0, marginTop: 18, fontSize: descSize, lineHeight: 1.4, color: "#FFFFFF",
+          flexShrink: 0, marginTop: 14, fontSize: descSize, lineHeight: 1.35, color: "#FFFFFF",
           maxHeight: descLines * lineH + 2, overflow: "hidden", width: "100%",
         }, desc), { kind: "fade", order: 4 })
         : null,
@@ -681,6 +714,43 @@ function endWithPhone(b: Brand, s: Extract<SlideSpec, { kind: "end" }>, src: str
 // Promo slides (animated)
 // ---------------------------------------------------------------------------
 
+/** Phone-framed screen recording for Paid Ad Remotion (Satori falls back to poster via stripAnim). */
+function promoPhoneDemo(
+  src: string,
+  poster: string | null | undefined,
+  phoneW: number,
+  a: Anim,
+): El {
+  // Fit inside the 4:5 slide with room for headline + CTA (~220px reserved).
+  const maxH = HEIGHT - 220;
+  let w = Math.max(120, phoneW);
+  let h = Math.round(w * PROMO_DEMO_ASPECT);
+  if (h > maxH) {
+    h = maxH;
+    w = Math.round(h / PROMO_DEMO_ASPECT);
+  }
+  const radius = Math.round(w * 0.14);
+  return anim({
+    type: "video",
+    props: {
+      src,
+      poster: poster || undefined,
+      width: w,
+      height: h,
+      style: {
+        width: w,
+        height: h,
+        objectFit: "cover",
+        borderRadius: radius,
+        flexShrink: 0,
+        backgroundColor: "#0a0a0a",
+        border: `${Math.max(2, Math.round(w * 0.018))}px solid rgba(255,255,255,0.18)`,
+        boxShadow: "0 28px 56px rgba(0,0,0,0.5)",
+      },
+    },
+  }, a);
+}
+
 /** One-row brewery carousel: 4 placeholder tiles, duplicated for a seamless marquee. */
 function breweryPlaceholderCarousel(b: Brand, L: ReturnType<typeof resolveTapTrackerLayout>): El {
   const c = b.colors;
@@ -732,9 +802,13 @@ function promoTapTracker(b: Brand, _s: Extract<SlideSpec, { kind: "promo" }>): E
     ["02", "Log your return visits", "Open Hoppenings each time you're back at the brewery."],
     ["03", "Unlock a free beer", "On your 4th visit, your free beer unlocks."],
   ] as const;
+  const demoSrc = b.promoAssets?.demoTapTracker;
+  const demoPoster = b.promoAssets?.demoTapTrackerPoster;
   const tile = Math.max(8, L.logoTile);
-  const logoColW = 4 * tile + 3 * L.logoGap;
-  const stepsW = WIDTH - L.sidePad * 2 - logoColW - L.colGap;
+  const rightW = demoSrc
+    ? Math.max(120, L.demoPhoneW)
+    : 4 * tile + 3 * L.logoGap;
+  const stepsW = WIDTH - L.sidePad * 2 - rightW - L.colGap;
   const leftW = stepsW;
 
   // CSS padding cannot go negative — positive = inset, negative = margin shift (pull content up/out).
@@ -749,7 +823,7 @@ function promoTapTracker(b: Brand, _s: Extract<SlideSpec, { kind: "promo" }>): E
     padding: `${topInset}px ${sideInset}px ${bottomInset + L.ctaH + 12}px ${sideInset}px`,
     position: "relative", overflow: "visible",
   },
-    // Two columns from the top so “Come back” and “Participating Breweries” share a baseline.
+    // Two columns from the top so headline and phone / brewery column share a baseline.
     h("div", {
       flexGrow: 1, flexShrink: 1, minHeight: 0, width: "100%",
       alignItems: "flex-start", justifyContent: "space-between",
@@ -787,7 +861,9 @@ function promoTapTracker(b: Brand, _s: Extract<SlideSpec, { kind: "promo" }>): E
         ),
       ),
 
-      breweryPlaceholderCarousel(b, L),
+      demoSrc
+        ? promoPhoneDemo(demoSrc, demoPoster, L.demoPhoneW, { kind: "slide", order: 4, dir: "right" })
+        : breweryPlaceholderCarousel(b, L),
     ),
 
     h("div", {
@@ -817,8 +893,10 @@ const APP_FEATURES = [
 function promoApp(b: Brand, s: Extract<SlideSpec, { kind: "promo" }>): El {
   const c = b.colors;
   const L = resolveAppPromoLayout(b.promoLayout?.app);
+  const demoSrc = b.promoAssets?.demoApp;
+  const demoPoster = b.promoAssets?.demoAppPoster;
   const phoneSrc = s.appImageData ?? b.appImageData;
-  const phoneH = Math.round(L.phoneW * (1100 / 634));
+  const phoneH = Math.round(L.phoneW * (demoSrc ? PROMO_DEMO_ASPECT : 1100 / 634));
   const leftW = WIDTH - L.sidePad * 2 - L.phoneW - L.colGap;
 
   // CSS padding cannot go negative — positive = inset, negative = margin shift (pull content up/out).
@@ -826,6 +904,22 @@ function promoApp(b: Brand, s: Extract<SlideSpec, { kind: "promo" }>): El {
   const topShift = Math.min(0, L.topPad);
   const sideInset = Math.max(0, L.sidePad);
   const bottomInset = Math.max(0, L.bottomPad);
+
+  const phoneEl = demoSrc
+    ? promoPhoneDemo(demoSrc, demoPoster, L.phoneW, { kind: "slide", order: 4, dir: "right" })
+    : phoneSrc
+      ? anim({
+        type: "img",
+        props: {
+          src: phoneSrc, width: L.phoneW, height: phoneH,
+          style: { width: L.phoneW, height: phoneH, objectFit: "contain", flexShrink: 0 },
+        },
+      }, { kind: "slide", order: 4, dir: "right" })
+      : anim(h("div", {
+        width: L.phoneW, height: phoneH, flexShrink: 0, borderRadius: 36,
+        backgroundColor: c.primary, alignItems: "center", justifyContent: "center",
+        fontFamily: DISPLAY, fontSize: ts(42), color: c.accent, textTransform: "uppercase",
+      }, "Hoppenings"), { kind: "slide", order: 4, dir: "right" });
 
   return h("div", {
     width: WIDTH, height: HEIGHT, flexDirection: "column",
@@ -870,19 +964,7 @@ function promoApp(b: Brand, s: Extract<SlideSpec, { kind: "promo" }>): El {
             }, body),
           ), { kind: "rise", order: 4, offset: i * 5 })),
         ),
-        phoneSrc
-          ? anim({
-            type: "img",
-            props: {
-              src: phoneSrc, width: L.phoneW, height: phoneH,
-              style: { width: L.phoneW, height: phoneH, objectFit: "contain", flexShrink: 0 },
-            },
-          }, { kind: "slide", order: 4, dir: "right" })
-          : anim(h("div", {
-            width: L.phoneW, height: phoneH, flexShrink: 0, borderRadius: 36,
-            backgroundColor: c.primary, alignItems: "center", justifyContent: "center",
-            fontFamily: DISPLAY, fontSize: ts(42), color: c.accent, textTransform: "uppercase",
-          }, "Hoppenings"), { kind: "slide", order: 4, dir: "right" }),
+        phoneEl,
       ),
     ),
 

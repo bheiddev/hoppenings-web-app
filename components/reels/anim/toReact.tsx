@@ -4,7 +4,7 @@
 // exactly the slide's layout. The only exception is "zoom" on <img>, which gets a clipping box
 // of the image's own size so the photo can scale without spilling over neighbouring content.
 import React from "react";
-import { Img } from "remotion";
+import { Img, OffthreadVideo } from "remotion";
 import type { Anim } from "../shared/templates";
 import { animStyle, wordStyle, type AnimStyle } from "./timing";
 
@@ -66,6 +66,27 @@ export function toReact(node: Node, ctx: AnimCtx, key?: React.Key): React.ReactN
       );
     }
     return img(a ? animStyle(a, ctx.frame, ctx.fps) : {});
+  }
+
+  // Screen-recording demos for Paid Ads — Remotion OffthreadVideo (muted, loops with the scene).
+  if (node.type === "video") {
+    const w = (style?.width ?? rest.width) as number;
+    const h = (style?.height ?? rest.height) as number;
+    const videoStyle = merge(style, a ? animStyle(a, ctx.frame, ctx.fps) : {});
+    return (
+      <OffthreadVideo
+        key={key}
+        src={rest.src as string}
+        muted
+        acceptableTimeShiftInSeconds={0.45}
+        style={{
+          ...videoStyle,
+          width: w,
+          height: h,
+          objectFit: (videoStyle.objectFit as React.CSSProperties['objectFit']) ?? 'cover',
+        }}
+      />
+    );
   }
 
   // Word-by-word blur-in: the text becomes inline-block word spans in a block container, so it

@@ -4,10 +4,14 @@
 // bottom of the 9:16 frame so the CTA isn’t stranded above a large letterbox dead zone.
 import { useMemo } from 'react'
 import { AbsoluteFill, Img, interpolate, useCurrentFrame, useVideoConfig } from 'remotion'
+import { PROMO_DEMO_DURATION_SEC } from '../../supabase/functions/_shared/promoAssets'
 import type { SlideSpec } from './shared/slides'
 import { HEIGHT, renderSlideElement, WIDTH, type Brand } from './shared/templates'
 import { toReact } from './anim/toReact'
-import { DURATION, LEAD_FRAMES, sceneFrames } from './anim/timing'
+import { DURATION, HOLD_FRAMES, LEAD_FRAMES, sceneFrames } from './anim/timing'
+
+/** Matches DailyReel FPS — kept local to avoid a circular import. */
+const REEL_FPS = 30
 
 export const REEL_W = 1080
 export const REEL_H = 1920
@@ -31,7 +35,18 @@ export function slideTree(spec: ReelSpec, brand: Brand) {
 export function sceneDuration(spec: ReelSpec, brand: Brand): number {
   const tree = slideTree(spec, brand)
   // Static promos: a bit longer so the fade-in + hold reads clearly.
-  return tree ? sceneFrames(tree) : 90
+  const animFrames = tree ? sceneFrames(tree) : 90
+  // Paid Ad demos: keep the scene long enough to play the full screen recording.
+  if (spec.kind === 'promo') {
+    const hasDemo =
+      (spec.variant === 'tap_tracker' && brand.promoAssets?.demoTapTracker) ||
+      (spec.variant === 'app' && brand.promoAssets?.demoApp)
+    if (hasDemo) {
+      const sec = PROMO_DEMO_DURATION_SEC[spec.variant]
+      return Math.max(animFrames, Math.ceil(sec * REEL_FPS) + HOLD_FRAMES)
+    }
+  }
+  return animFrames
 }
 
 export function SlideScene({

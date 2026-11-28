@@ -4,6 +4,8 @@
 
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
 import { supabase } from '@/lib/supabase'
+import { buildDailyChart, type DailyChartModel } from '@/lib/adminDailySeries'
+import { Colors } from '@/lib/colors'
 import {
   formatEventDateShort,
   getTodayMountainDateString,
@@ -69,8 +71,16 @@ export type BreweryVisitsResult = {
   byDay: BreweryVisitDayRow[]
   byBrewery: BreweryVisitBreweryRow[]
   recent: BreweryVisitRecentRow[]
+  /** Continuous last-90-day series for the admin line chart. */
+  last90Days: DailyChartModel
   error: string | null
 }
+
+const emptyLast90 = (): DailyChartModel =>
+  buildDailyChart([
+    { key: 'visits', label: 'Visits', color: Colors.primary, counts: new Map() },
+    { key: 'confirmed', label: 'Confirmed', color: Colors.success, counts: new Map() },
+  ])
 
 const emptySummary = (): BreweryVisitsSummary => ({
   totalVisits: 0,
@@ -194,6 +204,7 @@ export async function getBreweryVisitsOverview(): Promise<BreweryVisitsResult> {
         byDay: [],
         byBrewery: [],
         recent: [],
+        last90Days: emptyLast90(),
         error,
       }
     }
@@ -377,12 +388,24 @@ export async function getBreweryVisitsOverview(): Promise<BreweryVisitsResult> {
       }
     })
 
+    const visitCounts = new Map<string, number>()
+    const confirmedCounts = new Map<string, number>()
+    for (const d of byDay) {
+      visitCounts.set(d.ymd, d.totalVisits)
+      confirmedCounts.set(d.ymd, d.confirmedVisits)
+    }
+    const last90Days = buildDailyChart([
+      { key: 'visits', label: 'Visits', color: Colors.primary, counts: visitCounts },
+      { key: 'confirmed', label: 'Confirmed', color: Colors.success, counts: confirmedCounts },
+    ])
+
     return {
       summary,
       people,
       byDay,
       byBrewery,
       recent,
+      last90Days,
       error: error
         ? `Loaded ${visits.length.toLocaleString()} visits with a partial read error: ${error}`
         : null,
@@ -395,6 +418,7 @@ export async function getBreweryVisitsOverview(): Promise<BreweryVisitsResult> {
       byDay: [],
       byBrewery: [],
       recent: [],
+      last90Days: emptyLast90(),
       error: err instanceof Error ? err.message : 'Failed to load brewery visits',
     }
   }

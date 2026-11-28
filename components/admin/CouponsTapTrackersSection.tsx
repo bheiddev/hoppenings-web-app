@@ -9,6 +9,7 @@ import {
   deleteUserPourEnrollment,
   deleteUserTapTrackerByUserId,
 } from '@/app/admin/actions'
+import { AdminLineChart } from '@/components/admin/AdminLineChart'
 import { ClearCouponTapTrackerTestDataButton } from '@/components/admin/ClearCouponTapTrackerTestDataButton'
 import { AdminButton } from '@/components/breweriesEventsAdminButtons'
 import { Colors } from '@/lib/colors'
@@ -648,6 +649,7 @@ export function CouponsTapTrackersSection({ result }: { result: CouponsTapTracke
     recentAwards,
     tapTrackers,
     enrollments,
+    last90Days,
     error,
   } = result
   const [pendingKey, setPendingKey] = useState<string | null>(null)
@@ -921,6 +923,12 @@ export function CouponsTapTrackersSection({ result }: { result: CouponsTapTracke
           hint={`${summary.uniqueUsersRedeemed} people · ${summary.couponsAwarded} awarded`}
         />
       </div>
+
+      <AdminLineChart
+        title="Coupons & tap trackers · last 90 days"
+        subtitle="Day-over-day starts, completions, awards, and redemptions in Mountain Time. Hover a day for exact counts."
+        model={last90Days}
+      />
 
       {summary.guestDeviceCoupons > 0 ? (
         <p className="text-xs" style={{ color: Colors.textMuted }}>

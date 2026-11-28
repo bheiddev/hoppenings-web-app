@@ -8,12 +8,14 @@ export type TapTrackerLayout = {
   sidePad: number
   bottomPad: number
   colGap: number
-  /** Placeholder brewery tile size (1×4 carousel). */
+  /** Placeholder brewery tile size (1×4 carousel) — used when no demo video. */
   logoTile: number
   logoGap: number
   logoRadius: number
   /** Marquee speed in px per frame (~0.35 is slow). */
   carouselSpeed: number
+  /** Screen-recording phone width when demo video is present. */
+  demoPhoneW: number
   titleSize: number
   titleLineGap: number
   stepsAfterTitle: number
@@ -61,6 +63,7 @@ export const DEFAULT_TAP_TRACKER_LAYOUT: TapTrackerLayout = {
   logoGap: 12,
   logoRadius: 16,
   carouselSpeed: 0.35,
+  demoPhoneW: 300,
   titleSize: 72,
   titleLineGap: 6,
   stepsAfterTitle: 28,
@@ -83,7 +86,7 @@ export const DEFAULT_APP_PROMO_LAYOUT: AppPromoLayout = {
   bottomPad: 56,
   bottomExtra: 40,
   colGap: 36,
-  phoneW: 340,
+  phoneW: 300,
   titleSize: 72,
   titleLineGap: 6,
   featuresAfterTitle: 16,
@@ -130,6 +133,7 @@ export const TAP_TRACKER_PARAM_META: Record<
   logoGap: { label: 'Space between carousel tiles', ...TWEAK },
   logoRadius: { label: 'Carousel tile corner roundness', ...TWEAK },
   carouselSpeed: { label: 'Carousel scroll speed (px per frame)', min: -5, max: 5, step: 0.05 },
+  demoPhoneW: { label: 'Tap Tracker demo phone width', ...TWEAK },
   titleSize: { label: '“Come back / Earn free beer” headline size', ...TWEAK },
   titleLineGap: { label: 'Gap between headline lines', ...TWEAK },
   stepsAfterTitle: { label: 'Space below headline → 01/02/03 steps', ...TWEAK },
@@ -155,7 +159,7 @@ export const APP_PROMO_PARAM_META: Record<
   bottomPad: { label: 'Space under yellow CTA (from bottom)', ...TWEAK },
   bottomExtra: { label: 'Extra room above CTA for “Free on iPhone…”', ...TWEAK },
   colGap: { label: 'Gap between feature list & phone image', ...TWEAK },
-  phoneW: { label: 'Phone mockup width', ...TWEAK },
+  phoneW: { label: 'App demo phone width', ...TWEAK },
   titleSize: { label: '“Brewery scene / In your pocket” headline size', ...TWEAK },
   titleLineGap: { label: 'Gap between headline lines', ...TWEAK },
   featuresAfterTitle: { label: 'Space below headline → 01–04 features', ...TWEAK },
