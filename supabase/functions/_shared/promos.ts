@@ -59,8 +59,14 @@ export function promoSlides(brand: Record<string, any> | null | undefined): Prom
     return true;
   });
 
-  const tap = unique.find((p) => p.kind === "static" && variantFromUrl(p.url) === "tap_tracker");
-  const app = unique.find((p) => p.kind === "static" && variantFromUrl(p.url) === "app");
+  const tap = unique.find(
+    (p): p is Extract<Promo, { kind: "static" }> =>
+      p.kind === "static" && variantFromUrl(p.url) === "tap_tracker",
+  );
+  const app = unique.find(
+    (p): p is Extract<Promo, { kind: "static" }> =>
+      p.kind === "static" && variantFromUrl(p.url) === "app",
+  );
   const other = unique.filter((p) => {
     if (tap && isSameStatic(p, tap)) return false;
     if (app && isSameStatic(p, app)) return false;
