@@ -4,6 +4,7 @@ import { AdminHomeTopTabs, type AdminHomeTab } from '@/components/admin/AdminHom
 import { BreweryStaffSection } from '@/components/admin/BreweryStaffSection'
 import { BreweryVisitsSection } from '@/components/admin/BreweryVisitsSection'
 import { CouponsTapTrackersSection } from '@/components/admin/CouponsTapTrackersSection'
+import { ProfilesSection } from '@/components/admin/ProfilesSection'
 import { MobileAnalyticsSection } from '@/components/admin/MobileAnalyticsSection'
 import { PushNotificationsSection } from '@/components/admin/PushNotificationsSection'
 import { RegionAdminPanel } from '@/components/admin/RegionAdminPanel'
@@ -21,6 +22,7 @@ import {
 import { REGION_LINK_ORDER } from '@/lib/seoCities'
 import { getBreweryVisitsOverview } from '@/lib/adminBreweryVisits'
 import { getCouponsTapTrackersOverview } from '@/lib/adminCouponsTapTrackers'
+import { getProfilesOverview } from '@/lib/adminProfiles'
 import { getBreweryAdminProfiles } from '@/lib/breweryStaffProfiles'
 import { getMobileAnalyticsSummary } from '@/lib/ga4'
 import { getSeoAnalyticsSummary } from '@/lib/gsc'
@@ -65,6 +67,7 @@ export default async function AdminPage() {
     staffProfiles,
     couponsTapTrackers,
     breweryVisits,
+    profilesOverview,
   ] = await Promise.all([
     getBreweriesWithEvents(),
     getMobileAnalyticsSummary(),
@@ -72,6 +75,7 @@ export default async function AdminPage() {
     getBreweryAdminProfiles(),
     getCouponsTapTrackersOverview(),
     getBreweryVisitsOverview(),
+    getProfilesOverview(),
   ])
   const byRegion = groupByRegion(breweriesWithData)
   const regionBuckets = buildRegionBuckets(breweriesWithData)
@@ -118,6 +122,11 @@ export default async function AdminPage() {
       id: 'coupons-tap-trackers',
       label: 'Coupons & Tap Trackers',
       panel: <CouponsTapTrackersSection result={couponsTapTrackers} />,
+    },
+    {
+      id: 'profiles',
+      label: 'Profiles',
+      panel: <ProfilesSection result={profilesOverview} />,
     },
     {
       id: 'push-notifications',
