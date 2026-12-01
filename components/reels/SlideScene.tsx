@@ -1,12 +1,13 @@
 'use client'
 
-// One reel scene = the same 1080×1350 (4:5) slide as the carousel JPEG, anchored near the
-// bottom of the 9:16 frame so the CTA isn’t stranded above a large letterbox dead zone.
+// Temporary bridge: reels still letterbox the carousel JPEG into 9:16 until we rebuild
+// reels from scratch. Slide layout lives only in templates.ts (WIDTH/HEIGHT) — do not
+// import those here for framing, or reel + slide dimensions stay coupled.
 import { useMemo } from 'react'
 import { AbsoluteFill, Img, interpolate, useCurrentFrame, useVideoConfig } from 'remotion'
 import { PROMO_DEMO_DURATION_SEC } from '../../supabase/functions/_shared/promoAssets'
 import type { SlideSpec } from './shared/slides'
-import { HEIGHT, renderSlideElement, WIDTH, type Brand } from './shared/templates'
+import { renderSlideElement, type Brand } from './shared/templates'
 import { toReact } from './anim/toReact'
 import { DURATION, HOLD_FRAMES, LEAD_FRAMES, sceneFrames } from './anim/timing'
 
@@ -16,14 +17,22 @@ const REEL_FPS = 30
 export const REEL_W = 1080
 export const REEL_H = 1920
 
+/**
+ * Temporary letterbox box for the carousel slide inside the reel.
+ * Hard-coded on purpose so reel framing does not track slide template exports.
+ * Remove when reels are rebuilt with their own layouts.
+ */
+const SLIDE_BOX_W = 1080
+const SLIDE_BOX_H = 1350
+
 /** Clearance above IG / player chrome so the slide CTA isn’t covered. */
 export const REEL_BOTTOM_INSET = 48
 
 export type ReelSpec = SlideSpec | { kind: 'static'; url: string }
 
-/** Top offset: pin the 4:5 slide to the bottom of the reel (letterbox lives above). */
+/** Top offset: pin the letterboxed slide to the bottom of the reel. */
 export function slideTopInReel(): number {
-  return REEL_H - HEIGHT - REEL_BOTTOM_INSET
+  return REEL_H - SLIDE_BOX_H - REEL_BOTTOM_INSET
 }
 
 /** The slide tree for a spec (null for static promo images). Always the 4:5 layout. */
@@ -83,8 +92,8 @@ export function SlideScene({
           position: 'absolute',
           top,
           left: 0,
-          width: WIDTH,
-          height: HEIGHT,
+          width: SLIDE_BOX_W,
+          height: SLIDE_BOX_H,
           // visible so Paid Ad negative top offsets can pull content into the letterbox
           overflow: 'visible',
           display: 'flex',
@@ -97,8 +106,8 @@ export function SlideScene({
           <Img
             src={(spec as { url: string }).url}
             style={{
-              width: WIDTH,
-              height: HEIGHT,
+              width: SLIDE_BOX_W,
+              height: SLIDE_BOX_H,
               objectFit: 'contain',
               objectPosition: 'center center',
               opacity: staticOpacity,

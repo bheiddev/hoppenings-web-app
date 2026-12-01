@@ -2,16 +2,26 @@
 
 import Image from 'next/image'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
+import { useEffect, useState, useTransition } from 'react'
 import { Colors } from '@/lib/colors'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { canAccessContentAdmin } from '@/lib/auth/adminAccess'
+import { AdminSpinner } from '@/components/breweriesEventsAdminButtons'
 
 export default function Navigation() {
   const pathname = usePathname()
+  const router = useRouter()
   const { isAuthenticated, profile, isLoading } = useAuth()
   const isAdminSection = pathname === '/admin' || pathname.startsWith('/admin/')
   const showAdminLink = canAccessContentAdmin(profile) && !isAdminSection
+  const [adminPending, startAdminTransition] = useTransition()
+  const [adminClicked, setAdminClicked] = useState(false)
+  const adminLoading = adminPending || adminClicked
+
+  useEffect(() => {
+    if (isAdminSection) setAdminClicked(false)
+  }, [isAdminSection])
 
   // Landing-style brewery pages, ad spots, check-in QR funnel, and the region-picker home own the full viewport
   if (
@@ -66,17 +76,28 @@ export default function Navigation() {
               (isAuthenticated ? (
                 <>
                   {showAdminLink ? (
-                    <Link
-                      href="/admin"
-                      className="rounded border px-3 py-1.5 text-sm font-medium transition-opacity hover:opacity-90"
+                    <button
+                      type="button"
+                      disabled={adminLoading}
+                      aria-busy={adminLoading || undefined}
+                      onClick={() => {
+                        setAdminClicked(true)
+                        startAdminTransition(() => {
+                          router.push('/admin')
+                        })
+                      }}
+                      className={`inline-flex items-center gap-2 rounded border px-3 py-1.5 text-sm font-medium transition-opacity hover:opacity-90 ${
+                        adminLoading ? 'cursor-wait opacity-90' : ''
+                      }`}
                       style={{
                         color: Colors.textOnDark,
                         borderColor: 'rgba(255,255,255,0.35)',
                         fontFamily: 'var(--font-be-vietnam-pro)',
                       }}
                     >
-                      Admin
-                    </Link>
+                      {adminLoading ? <AdminSpinner className="h-3.5 w-3.5" /> : null}
+                      {adminLoading ? 'Loading…' : 'Admin'}
+                    </button>
                   ) : null}
                   <Link
                     href="/profile"

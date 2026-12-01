@@ -1,2 +1,3 @@
-// Re-export the Edge Function shared module so carousel JPEGs and reels can't drift apart.
+// Carousel / Paid Ad slide templates. Reels temporarily re-use renderSlideElement for
+// preview content only — reel frame size lives in SlideScene / DailyReel, not here.
 export * from "../../../supabase/functions/_shared/templates.ts";

@@ -20,10 +20,11 @@ export {
 // Satori accepts plain { type, props } element objects, so no JSX build step is needed.
 // Satori rules: every <div> with more than one child must set display: "flex"; flexbox only.
 
+/** Carousel / Paid Ad JPEG canvas (4:5). Reels use their own frame — do not couple to this. */
 export const WIDTH = 1080;
-export const HEIGHT = 1350; // 4:5 portrait — carousel JPEGs and reel scenes share this canvas
+export const HEIGHT = 1350;
 
-/** @deprecated Reels no longer reflow to a taller canvas; kept for any external callers. */
+/** @deprecated Slide canvas height only — reels no longer share this layout. */
 export function layoutHeight(): number {
   return HEIGHT;
 }
@@ -245,8 +246,8 @@ function priceBlock(b: Brand, price: string, size = 30): El {
 const COL_GAP = 36;
 const HERO_W = Math.floor((WIDTH - PAD * 2 - COL_GAP) / 2); // equal columns
 const LIST_W = HERO_W;
-/** Cover hero photo — tall enough to fill the mid band above the CTA. */
-const HERO_PHOTO_H = 320;
+/** Cover hero photo — max allowed by crop rule for the column width. */
+const HERO_PHOTO_H = 340;
 function heroPhotoH(): number {
   return Math.min(HERO_PHOTO_H, maxPhotoHForWidth(HERO_W));
 }
@@ -256,9 +257,9 @@ function cover(b: Brand, s: Extract<SlideSpec, { kind: "cover" }>): El {
   const big = !hero; // nothing to preview: keep the original big headline
   const c = b.colors;
   // Reserve bottom band for the absolute CTA (padding + button height).
-  const ctaH = 84;
-  const topPad = 56;
-  const bottomReserve = 56 + ctaH + 10;
+  const ctaH = 92;
+  const topPad = 64;
+  const bottomReserve = 56 + ctaH + 16;
 
   return h("div", {
     width: WIDTH, height: HEIGHT, flexDirection: "column",
@@ -267,31 +268,31 @@ function cover(b: Brand, s: Extract<SlideSpec, { kind: "cover" }>): El {
     position: "relative",
   },
     anim(h("div", {
-      flexShrink: 0, fontFamily: BODY, fontWeight: 700, fontSize: ts(36), letterSpacing: "0.2em",
+      flexShrink: 0, fontFamily: BODY, fontWeight: 700, fontSize: ts(42), letterSpacing: "0.2em",
       textTransform: "uppercase", color: c.accent,
     }, s.dateEyebrow), { kind: "fade", order: 0 }),
     h("div", {
       flexDirection: "column", justifyContent: "flex-start", flexShrink: 0,
-      marginTop: big ? 10 : 10,
+      marginTop: big ? 14 : 16,
     },
-      anim(goldRule(b, 100), { kind: "wipe", order: 1 }),
+      anim(goldRule(b, 120), { kind: "wipe", order: 1 }),
       h("div", {
-        flexDirection: "column", marginTop: big ? 18 : 8, fontFamily: DISPLAY, fontSize: big ? ts(160) : ts(80),
+        flexDirection: "column", marginTop: big ? 22 : 16, fontFamily: DISPLAY, fontSize: big ? ts(160) : ts(108),
         lineHeight: 0.94, letterSpacing: "0.02em", textTransform: "uppercase", color: "#FFFFFF",
       },
         anim(h("div", null, "What's"), { kind: "words", order: 2 }),
         anim(h("div", null, "Hoppening?"), { kind: "words", order: 3 }),
       ),
       anim(h("div", {
-        marginTop: big ? 14 : 6, fontFamily: DISPLAY, fontSize: big ? ts(68) : ts(40), lineHeight: 1, letterSpacing: "0.04em",
+        marginTop: big ? 16 : 12, fontFamily: DISPLAY, fontSize: big ? ts(68) : ts(52), lineHeight: 1, letterSpacing: "0.04em",
         textTransform: "uppercase", color: c.accent,
       }, `In ${s.city}`), { kind: "words", order: 4 }),
     ),
     hero
       ? h("div", {
-        flexGrow: 1, flexShrink: 1, minHeight: 0, width: WIDTH - PAD * 2, marginTop: 18,
-        // Pack hero + Also today up under the headline (no floating mid-gap above the CTA).
-        justifyContent: "flex-start", alignItems: "flex-start",
+        flexGrow: 1, flexShrink: 1, minHeight: 0, width: WIDTH - PAD * 2, marginTop: 28,
+        // Sit the preview columns in the mid band so the frame doesn’t feel top-heavy.
+        justifyContent: "flex-end", alignItems: "flex-start",
       },
         h("div", {
           justifyContent: "space-between", alignItems: "flex-start",
@@ -306,8 +307,8 @@ function cover(b: Brand, s: Extract<SlideSpec, { kind: "cover" }>): El {
       alignItems: "center", justifyContent: "center", height: ctaH,
     },
       anim(h("div", {
-        fontFamily: DISPLAY, fontSize: ts(30), letterSpacing: "0.14em", textTransform: "uppercase",
-        color: c.primary_dark, backgroundColor: c.accent, padding: "22px 36px",
+        fontFamily: DISPLAY, fontSize: ts(34), letterSpacing: "0.14em", textTransform: "uppercase",
+        color: c.primary_dark, backgroundColor: c.accent, padding: "24px 40px",
       }, "Today's lineup loading…"), { kind: "pop", order: 9 }),
     ),
   );
@@ -342,9 +343,9 @@ function fitText(text: string, width: number, options: [number, number][]): { si
 function heroCard(b: Brand, pv: CoverPreview): El {
   const c = b.colors;
   const inner = HERO_W - 48;
-  const fit = fitText(pv.title, inner, [[ts(40), 2], [ts(36), 2], [ts(32), 2]]);
-  const sub = { fontWeight: 600, fontSize: ts(20), color: c.primary, whiteSpace: "nowrap", overflow: "hidden" };
-  const subChars = Math.floor(inner / 11);
+  const fit = fitText(pv.title, inner, [[ts(48), 2], [ts(42), 2], [ts(36), 2]]);
+  const sub = { fontWeight: 600, fontSize: ts(22), color: c.primary, whiteSpace: "nowrap", overflow: "hidden" };
+  const subChars = Math.floor(inner / 12);
   const photoH = heroPhotoH();
   return h("div", {
     width: HERO_W, flexDirection: "column", flexShrink: 0, backgroundColor: c.tan, borderRadius: 18, overflow: "hidden",
@@ -362,15 +363,15 @@ function heroCard(b: Brand, pv: CoverPreview): El {
         backgroundColor: c.primary, fontFamily: DISPLAY, fontSize: 64, lineHeight: 1, textTransform: "uppercase",
         color: c.accent, textAlign: "center",
       }, pv.type === "release" ? "New beer" : pv.time),
-    h("div", { flexDirection: "column", padding: "14px 20px 18px 20px" },
+    h("div", { flexDirection: "column", padding: "18px 22px 22px 22px" },
       h("div", {
-        fontWeight: 700, fontSize: ts(17), letterSpacing: "0.14em", textTransform: "uppercase", color: c.primary,
+        fontWeight: 700, fontSize: ts(20), letterSpacing: "0.14em", textTransform: "uppercase", color: c.primary,
       }, pv.type === "release" ? "New beer release" : pv.label),
       h("div", {
-        marginTop: 6, fontFamily: DISPLAY, fontSize: fit.size, lineHeight: 1.05, letterSpacing: "0.01em",
+        marginTop: 8, fontFamily: DISPLAY, fontSize: fit.size, lineHeight: 1.05, letterSpacing: "0.01em",
         textTransform: "uppercase", color: c.primary_dark,
       }, fit.text),
-      h("div", { ...sub, marginTop: 8 },
+      h("div", { ...sub, marginTop: 10 },
         truncate(pv.type === "release" ? pv.brewery : `${pv.time} · ${pv.brewery}`, subChars)),
     ),
   );
@@ -386,36 +387,36 @@ function alsoToday(b: Brand, list: CoverPreview[]): El {
     width: LIST_W, flexDirection: "column", flexShrink: 0,
   },
     anim(h("div", {
-      flexShrink: 0, fontWeight: 700, fontSize: ts(20), letterSpacing: "0.18em",
+      flexShrink: 0, fontWeight: 700, fontSize: ts(24), letterSpacing: "0.18em",
       textTransform: "uppercase", color: c.accent, width: LIST_W,
     }, "Also today"), { kind: "fade", order: 6 }),
     anim(h("div", {
-      flexShrink: 0, marginTop: 12, width: 64, height: 4, backgroundColor: c.accent,
+      flexShrink: 0, marginTop: 14, width: 72, height: 5, backgroundColor: c.accent,
     }), { kind: "wipe", order: 6 }),
-    h("div", { flexDirection: "column", marginTop: 8, width: LIST_W },
+    h("div", { flexDirection: "column", marginTop: 10, width: LIST_W },
       ...rows.map((pv, i) => {
         const fit = fitText(pv.title, titleW, [
-          [ts(26), 1], [ts(24), 2], [ts(22), 2],
+          [ts(32), 1], [ts(28), 2], [ts(24), 2],
         ]);
         const top = pv.type === "release" ? "New beer" : `${pv.label} · ${pv.time}`;
         const last = i === rows.length - 1;
         return anim(h("div", {
           flexDirection: "column", flexShrink: 0, width: LIST_W,
-          paddingTop: 12, paddingBottom: 12,
+          paddingTop: 16, paddingBottom: 16,
           borderBottom: last ? "none" : `1px solid ${alpha(c.cream, 0.16)}`,
         },
           h("div", {
-            fontWeight: 700, fontSize: ts(15), letterSpacing: "0.1em", textTransform: "uppercase",
+            fontWeight: 700, fontSize: ts(17), letterSpacing: "0.1em", textTransform: "uppercase",
             color: c.accent, width: LIST_W,
-          }, truncate(top, Math.floor(titleW / (ts(15) * DISPLAY_EM)))),
+          }, truncate(top, Math.floor(titleW / (ts(17) * DISPLAY_EM)))),
           h("div", {
-            marginTop: 6, fontFamily: DISPLAY, fontSize: fit.size, lineHeight: 1.08, letterSpacing: "0.01em",
+            marginTop: 8, fontFamily: DISPLAY, fontSize: fit.size, lineHeight: 1.08, letterSpacing: "0.01em",
             textTransform: "uppercase", color: "#FFFFFF", width: titleW,
           }, fit.text),
           h("div", {
-            marginTop: 6, fontWeight: 600, fontSize: ts(17), color: alpha(c.cream, 0.72),
+            marginTop: 8, fontWeight: 600, fontSize: ts(20), color: alpha(c.cream, 0.72),
             width: LIST_W,
-          }, truncate(pv.brewery, Math.floor(titleW / (ts(17) * 0.48)))),
+          }, truncate(pv.brewery, Math.floor(titleW / (ts(20) * 0.48)))),
         ), { kind: "rise", order: 6, offset: 4 + i * 5 });
       }),
     ),
@@ -497,10 +498,11 @@ function featuredPlain(b: Brand, s: Extract<SlideSpec, { kind: "featured" }>): E
 }
 
 
-// Photo banner across the top, fading into solid maroon; text sits below/over the fade.
+// Photo banner across the top; text fills the bottom ~60%.
 // Solid colors only (gradients are too CPU-heavy in resvg).
 // Every photo is the same height; the description is cut (with "…") to fit what's left below it.
-const PHOTO_H_BASE = 820;
+/** ~40% of the 1350px slide canvas — brewery image; remaining ~60% is copy. */
+const PHOTO_H_BASE = 540;
 function photoH(): number {
   return Math.min(PHOTO_H_BASE, maxPhotoHForWidth(WIDTH));
 }
@@ -513,16 +515,16 @@ function featuredWithPhoto(b: Brand, s: Extract<SlideSpec, { kind: "featured" }>
   const c = b.colors;
   const it = s.item;
   const title = truncate(it.title, 60);
-  const titleSize = ts(title.length <= 16 ? 100 : title.length <= 28 ? 88 : 76);
+  const titleSize = ts(title.length <= 16 ? 108 : title.length <= 28 ? 96 : 84);
   const titleLines = Math.min(3, estLines(title, titleSize, 0.42, CONTENT_W));
   const bannerH = photoH();
 
-  // Keep text tight under the photo — previous top padding left a large maroon dead band.
-  const top = 24, bottom = 36;
-  const used = 56 /* time row */ + 8 + titleLines * titleSize * 0.98 + 14 + 38 /* brewery */ +
-    (it.meta ? 8 + 28 : 0) + 12;
-  const descSize = ts(28), lineH = descSize * 1.35;
-  const descLines = Math.min(4, Math.max(0, Math.floor((HEIGHT - bannerH - top - bottom - used) / lineH)));
+  // Roomier copy band under the shorter photo.
+  const top = 40, bottom = 48;
+  const used = 64 /* time row */ + 12 + titleLines * titleSize * 0.98 + 18 + 42 /* brewery */ +
+    (it.meta ? 12 + 32 : 0) + 16;
+  const descSize = ts(32), lineH = descSize * 1.4;
+  const descLines = Math.min(5, Math.max(0, Math.floor((HEIGHT - bannerH - top - bottom - used) / lineH)));
   const charsPerLine = Math.floor(CONTENT_W / (descSize * 0.52));
   const descFull = it.description ? cleanText(it.description) : "";
   const room = descLines > 0 ? Math.min(FEATURED_DESC_MAX, descLines * charsPerLine - 4) : 0;
@@ -532,8 +534,7 @@ function featuredWithPhoto(b: Brand, s: Extract<SlideSpec, { kind: "featured" }>
     width: WIDTH, height: HEIGHT, flexDirection: "column",
     backgroundColor: c.primary_dark, color: "#FFFFFF", fontFamily: BODY,
   },
-    // minHeight locks the banner in the browser (flexShrink alone isn't enough when a parent
-    // has overflow:hidden — Remotion's layout was collapsing the photo and clipping the time row).
+    // minHeight locks the banner so flex children can't collapse the photo.
     h("div", { width: WIDTH, height: bannerH, minHeight: bannerH, flexShrink: 0 },
       anim({ type: "img", props: { src, width: WIDTH, height: bannerH, style: { width: WIDTH, height: bannerH, objectFit: "cover", objectPosition: "center center" } } },
         { kind: "zoom", order: 0 }),
@@ -545,21 +546,21 @@ function featuredWithPhoto(b: Brand, s: Extract<SlideSpec, { kind: "featured" }>
     },
       h("div", { alignItems: "center", flexShrink: 0, width: "100%" },
         anim(h("div", {
-          flexShrink: 0, fontFamily: DISPLAY, fontSize: ts(68), letterSpacing: "0.04em",
+          flexShrink: 0, fontFamily: DISPLAY, fontSize: ts(72), letterSpacing: "0.04em",
           textTransform: "uppercase", color: c.accent,
         }, it.time), { kind: "slide", order: 1, dir: "left" }),
-        it.price ? anim(h("div", { marginLeft: 26, flexShrink: 0 }, priceBlock(b, it.price, ts(36))), { kind: "pop", order: 2 }) : null,
+        it.price ? anim(h("div", { marginLeft: 26, flexShrink: 0 }, priceBlock(b, it.price, ts(38))), { kind: "pop", order: 2 }) : null,
       ),
       anim(h("div", {
-        flexShrink: 0, marginTop: 8, fontFamily: DISPLAY, fontSize: titleSize, lineHeight: 0.98,
+        flexShrink: 0, marginTop: 12, fontFamily: DISPLAY, fontSize: titleSize, lineHeight: 0.98,
         letterSpacing: "0.02em", textTransform: "uppercase", color: "#FFFFFF",
         maxHeight: titleSize * 0.98 * 3 + 8, overflow: "hidden", width: "100%",
       }, title), { kind: "words", order: 2 }),
-      anim(h("div", { flexShrink: 0, marginTop: 14, width: "100%" }, featuredBrewery(b, it.brewery)), { kind: "rise", order: 3 }),
-      featuredMeta(b, it.meta, 28, 10),
+      anim(h("div", { flexShrink: 0, marginTop: 18, width: "100%" }, featuredBrewery(b, it.brewery)), { kind: "rise", order: 3 }),
+      featuredMeta(b, it.meta, 32, 12),
       desc
         ? anim(h("div", {
-          flexShrink: 0, marginTop: 14, fontSize: descSize, lineHeight: 1.35, color: "#FFFFFF",
+          flexShrink: 0, marginTop: 18, fontSize: descSize, lineHeight: 1.4, color: "#FFFFFF",
           maxHeight: descLines * lineH + 2, overflow: "hidden", width: "100%",
         }, desc), { kind: "fade", order: 4 })
         : null,
