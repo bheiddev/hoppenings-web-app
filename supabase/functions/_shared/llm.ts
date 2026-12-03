@@ -55,8 +55,10 @@ const TIERS: [number, RegExp][] = [
 ];
 const CRAFT = /\b(workshop|class|painting|paint|craft|pottery|candle|terrarium|wreath|centerpiece|make your own|diy)\b/i;
 
-/** 1 = anniversary … 9 = sports watch party. Releases rank 1 (always featured anyway). */
+/** 0 = admin-featured … 1 = anniversary … 9 = sports watch party. Releases rank 1 (always featured anyway). */
 function tier(i: DayItem): number {
+  // events_base.featured — hard priority for daily / weekend / week drafts
+  if (i.featured_by_brewery) return 0;
   if (i.type === "release") return 1;
   if (i.type === "deal") return 8.5;
   const t = `${i.title} ${i.description ?? ""}`;
@@ -72,9 +74,15 @@ function tier(i: DayItem): number {
 /** Higher = better. Same tier order as the prompt, plus small boosts. */
 export function rankScore(i: DayItem): number {
   return (10 - tier(i)) * 20 +
-    (i.featured_by_brewery ? 15 : 0) +
     (i.type === "event" && !i.recurring ? 6 : 0) +
     (i.cost > 0 ? 3 : 0);
+}
+
+/** Admin-starred events (`events_base.featured`) in inventory order — always get carousel slides when room. */
+function breweryFeaturedKeys(items: DayItem[], included?: Set<string>): string[] {
+  return items
+    .filter((i) => i.featured_by_brewery && (!included || included.has(i.key)))
+    .map((i) => i.key);
 }
 
 /**
@@ -127,15 +135,18 @@ export async function curateWithLlm(
     events: ordered.filter((i) => i.type === "event").length,
     releases: ordered.filter((i) => i.type === "release").length,
     deals: ordered.filter((i) => i.type === "deal").length,
+    breweryFeatured: ordered.filter((i) => i.featured_by_brewery).length,
   };
+  const autoFeatured = counts.releases + counts.breweryFeatured;
+  const roomForMore = Math.max(0, MAX_FEATURED - autoFeatured);
 
   const prompt = `You curate an Instagram carousel for Hoppenings, a brewery events app in ${city}.
-Period: ${periodLong}. Scope: ${when}. Inventory: ${counts.events} events, ${counts.releases} beer releases, ${counts.deals} happy hours/deals.
+Period: ${periodLong}. Scope: ${when}. Inventory: ${counts.events} events, ${counts.releases} beer releases, ${counts.deals} happy hours/deals (${counts.breweryFeatured} admin-featured).
 Items (n = item number):
 ${JSON.stringify(compact)}
 
 Call submit_curation with:
-- featured: item numbers of EVENTS or HAPPY HOURS to feature on their own full slides, best first. Beer releases are always featured automatically (${counts.releases} in this period), so don't list them; pick up to ${Math.max(0, MAX_FEATURED - counts.releases)} more so the total is at most ${MAX_FEATURED} when there are enough genuinely distinctive items. Never pad the list with ordinary ones just to reach a number. Rank candidates in this order (1 = feature first):
+- featured: item numbers of EVENTS or HAPPY HOURS to feature on their own full slides, best first. Beer releases and items with featured_by_brewery: true are always featured automatically (${autoFeatured} in this period), so don't list them; pick up to ${roomForMore} more so the total is at most ${MAX_FEATURED} when there are enough genuinely distinctive items. Never pad the list with ordinary ones just to reach a number. Rank additional candidates in this order (1 = feature first):
     1. Anniversary parties
     2. Seasonal events (winter markets, Christkindl markets, spring car shows, holiday and harvest events)
     3. Craft events that cost money (paint-and-sip, workshops, centerpiece/wreath making)
@@ -145,7 +156,7 @@ Call submit_curation with:
     7. Book clubs and run clubs
     8. Trivia and bingo
     9. Sports watch parties (lowest: only feature if there's truly nothing else)
-  Everyday happy hours rank near the bottom. Within a tier prefer one-time over weekly, and prefer different breweries.
+  Everyday happy hours rank near the bottom. Within a tier prefer one-time over weekly, and prefer different breweries. Never exclude an item marked featured_by_brewery.
 - exclude: item numbers to leave out. Leave this EMPTY unless there are more than ${MAX_ITEMS} items; then drop the least interesting (usually generic weekly events or duplicate-feeling deals) until ${MAX_ITEMS} remain.
 - blurbs: for EVERY event and happy hour that has a description, one short blurb (max ${BLURB_MAX} characters) for the lineup slide. Plain and specific: what you'll actually get or do (e.g. "$5 pints and a shot of Duggans whisky", "Guided canvas painting, supplies included"). Use ONLY facts from that item's description. Don't repeat the title, brewery name or time. No emoji, no hype words, no trailing period.
   Never invent items. Every blurb detail must come from the items above.`;
@@ -207,13 +218,21 @@ Call submit_curation with:
       .filter((n) => Number.isInteger(n) && n >= 1 && n <= ordered.length)
       .map((n) => ordered[n - 1].key);
 
-  const excluded = new Set(byNumber(input.exclude));
-  const keys = ordered.map((i) => i.key).filter((k) => !excluded.has(k)).slice(0, MAX_ITEMS);
+  // Never drop admin-featured events even when Haiku trims a large day.
+  const mustKeep = new Set(breweryFeaturedKeys(ordered));
+  const excluded = new Set(byNumber(input.exclude).filter((k) => !mustKeep.has(k)));
+  const keys = [
+    ...ordered.map((i) => i.key).filter((k) => mustKeep.has(k)),
+    ...ordered.map((i) => i.key).filter((k) => !excluded.has(k) && !mustKeep.has(k)),
+  ].slice(0, MAX_ITEMS);
   const included = new Set(keys);
-  // Beer releases are always featured (they have no list slide), then Haiku's picks.
+  // Admin-featured events lead, then releases, then Haiku's extra picks (cap MAX_FEATURED).
   const releaseKeys = keys.filter((k) => k.startsWith("release:"));
-  const featured = [...new Set([...releaseKeys, ...byNumber(input.featured)])]
-    .filter((k) => included.has(k)).slice(0, MAX_FEATURED);
+  const featured = [...new Set([
+    ...breweryFeaturedKeys(ordered, included),
+    ...releaseKeys,
+    ...byNumber(input.featured),
+  ])].filter((k) => included.has(k)).slice(0, MAX_FEATURED);
 
 
   const llmBlurbs: Record<string, string> = {};
@@ -496,30 +515,39 @@ function listJoin(parts: string[]): string {
   return `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
 }
 
-/** No-LLM fallback: everything in display order; releases / one-time / ticketed events featured. */
+/** No-LLM fallback: everything in display order; releases / admin-featured / distinctive events starred. */
 export function curateDeterministic(
   items: DayItem[],
   date: string,
   city: string,
   period?: PeriodContext,
 ): Curation {
-  const ordered = orderItems(items).slice(0, MAX_ITEMS);
+  // Keep admin-featured even when the day is over MAX_ITEMS.
+  const mustKeep = orderItems(items.filter((i) => i.featured_by_brewery));
+  const rest = orderItems(items.filter((i) => !i.featured_by_brewery));
+  const ordered = [...mustKeep, ...rest].slice(0, MAX_ITEMS);
   const score = rankScore;
-  // "Distinctive" = clearly worth a full slide: tiers 1-5 (anniversaries through food events).
+  // "Distinctive" = clearly worth a full slide: tiers 0-5 (admin-featured through food events).
   const ranked = [...ordered].sort((a, b) => score(b) - score(a));
   const distinctive = ranked.filter((i) => tier(i) <= 5);
-  const target = Math.min(MAX_FEATURED, Math.max(2, distinctive.length));
-  // Beer releases are always featured (they have no list slide).
-  const featured: DayItem[] = ordered.filter((i) => i.type === "release").slice(0, MAX_FEATURED);
+  // Admin-featured events lead, then beer releases — always get slides when room.
+  const featured: DayItem[] = [];
+  const pushFeatured = (it: DayItem) => {
+    if (featured.length >= MAX_FEATURED || featured.some((f) => f.key === it.key)) return;
+    featured.push(it);
+  };
+  for (const it of ordered.filter((i) => i.featured_by_brewery)) pushFeatured(it);
+  for (const it of ordered.filter((i) => i.type === "release")) pushFeatured(it);
+  const target = Math.min(MAX_FEATURED, Math.max(2, distinctive.length, featured.length));
   for (const it of ranked) {
     if (featured.length >= target) break;
-    if (featured.includes(it)) continue;
+    if (featured.some((f) => f.key === it.key)) continue;
     if (featured.some((f) => f.brewery_id === it.brewery_id)) continue;
     featured.push(it);
   }
   for (const it of ranked) { // fill if the one-per-brewery rule left a gap
     if (featured.length >= target) break;
-    if (!featured.includes(it)) featured.push(it);
+    if (!featured.some((f) => f.key === it.key)) featured.push(it);
   }
 
   const d = formatDate(date);
