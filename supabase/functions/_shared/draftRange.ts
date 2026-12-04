@@ -34,6 +34,7 @@ export function snapDraftDate(format: DraftFormat, date: string): string {
   if (format === "daily") return date;
   const day = dow(date);
   if (format === "weekend") {
+    // Fri = 5, Sat = 6, Sun = 0 → that weekend's Friday; Mon–Thu → upcoming Friday
     if (day === 5) return date;
     if (day === 6) return addDays(date, -1);
     if (day === 0) return addDays(date, -2);
@@ -66,7 +67,7 @@ export interface DraftPeriod {
   when: string;
   /** Cover slide eyebrow, e.g. "FRI–SUN · NOV 28–30" */
   coverEyebrow: string;
-  /** Featured slide eyebrow, e.g. "FRI–SUN · NOV 28" */
+  /** Featured slide eyebrow, e.g. "FRI–SUN · NOV 28–30" */
   dateEyebrow: string;
 }
 
@@ -123,7 +124,16 @@ export function resolveDraftPeriod(format: DraftFormat, date: string): DraftPeri
   };
 }
 
-/** Prefixed weekday short for multi-day item time labels ("Fri · 6 PM"). */
+/** Prefixed weekday short for multi-day item time labels ("Thu · 6 PM"). */
 export function dayPrefix(date: string): string {
   return fmt(date, { weekday: "short" });
+}
+
+/** "Thu · 6 PM" for multi-day posts; daily keeps the bare time. */
+export function withDayPrefix(timeLabel: string, date: string | null | undefined, multiDay: boolean): string {
+  if (!multiDay || !date || !timeLabel) return timeLabel;
+  const prefix = dayPrefix(date);
+  // Don't double-prefix if an override already starts with the weekday.
+  if (new RegExp(`^${prefix}\\s*·`, "i").test(timeLabel.trim())) return timeLabel;
+  return `${prefix} · ${timeLabel}`;
 }

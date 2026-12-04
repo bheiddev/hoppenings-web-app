@@ -2,11 +2,18 @@
 // Plans the slides from the post's included items (overrides applied) and renders each
 // slide via render-slide. Sets status -> pending_review with image_urls, or -> failed.
 import { adminClient, env, HttpError, json, serve } from "../_shared/common.ts";
-import { parseDraftFormat, resolveDraftPeriod } from "../_shared/draftRange.ts";
 import {
+  parseDraftFormat,
+  resolveDraftPeriod,
+  withDayPrefix,
+} from "../_shared/draftRange.ts";
+import {
+  type EventRow,
   breweryName,
   formatCost,
+  formatDate,
   formatTime,
+  occursOn,
 } from "../_shared/events.ts";
 import {
   type DayItem,
@@ -22,6 +29,36 @@ import {
   type SlideSpec,
   planSlides,
 } from "../_shared/slides.ts";
+
+/**
+ * Which calendar day in the draft period this row is for.
+ * Multi-day (weekend/week) slides show "Thu · 6 PM"; daily stays "6 PM".
+ */
+// deno-lint-ignore no-explicit-any
+function occurrenceDate(type: string, source: any, periodDates: string[]): string | null {
+  if (!periodDates.length) return null;
+  if (type === "release") {
+    const d = source?.release_date as string | null | undefined;
+    return d && periodDates.includes(d) ? d : periodDates[0];
+  }
+  if (type === "deal") {
+    const dated = source?.deal_date as string | null | undefined;
+    if (dated && periodDates.includes(dated)) return dated;
+    const want = String(source?.day_of_week ?? "").trim().toLowerCase();
+    if (want) {
+      const hit = periodDates.find((d) => formatDate(d).weekday.toLowerCase() === want);
+      if (hit) return hit;
+    }
+    return periodDates[0];
+  }
+  if (type === "event" && source) {
+    const hit = periodDates.find((d) => occursOn(source as EventRow, d));
+    if (hit) return hit;
+    const base = source.event_date as string | null | undefined;
+    return base && periodDates.includes(base) ? base : periodDates[0];
+  }
+  return periodDates[0];
+}
 
 serve(async (req) => {
   const { post_id } = await req.json().catch(() => ({}));
@@ -96,12 +133,26 @@ serve(async (req) => {
   // Starred items lead the carousel; every item gets its own photo slide.
   const featuredIds: string[] = resolved.filter(({ r }) => isFeatured(r)).map(({ r }) => r.id);
 
+  const period = resolveDraftPeriod(parseDraftFormat(post.format), post.post_date);
+  const multiDay = period.dates.length > 1;
+
   const items: (SlideItem & { id: string })[] = resolved.map(({ r, x }) => {
     const d = x!.day;
+    const type = r.item_type ?? d.type;
+    const source = type === "release"
+      ? r.beer_releases_base
+      : type === "deal"
+      ? r.happy_hour_deals
+      : r.events_base;
+    const rawTime = r.time_override || d.time_label;
+    // Weekend/week slides show the weekday; daily stays time-only. Honor manual overrides as-is.
+    const time = r.time_override
+      ? rawTime
+      : withDayPrefix(rawTime, occurrenceDate(type, source, period.dates), multiDay);
     return {
       id: r.id,
       type: d.type,
-      time: r.time_override || d.time_label,
+      time,
       title: r.title_override || d.title,
       brewery: r.brewery_override || d.brewery,
       price: formatCost(d.cost),
@@ -142,7 +193,6 @@ serve(async (req) => {
     return out;
   };
 
-  const period = resolveDraftPeriod(parseDraftFormat(post.format), post.post_date);
   const planned = planSlides({
     postDate: post.post_date,
     city: post.city,
