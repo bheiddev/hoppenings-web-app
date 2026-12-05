@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { Colors } from '@/lib/colors'
-import { AdminButton, AdminSpinner } from '@/components/breweriesEventsAdminButtons'
+import { AdminSpinner } from '@/components/breweriesEventsAdminButtons'
 import {
   DailyReel,
   FPS,
@@ -28,16 +28,30 @@ function isSafariBrowser() {
   return /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg/i.test(ua)
 }
 
+/** Handed to Social top bar so Build / Publish reel sit with the other pipeline CTAs. */
+export type ReelTopActions = {
+  canBuild: boolean
+  canPublish: boolean
+  building: boolean
+  publishing: boolean
+  preparing: boolean
+  progress: number
+  onBuild: () => void
+  onPublish: () => void
+}
+
 export function PostReelPanel({
   post,
   brand,
   onPostUpdated,
   toast,
+  onTopActionsChange,
 }: {
   post: SocialPost
   brand: BrandProfile | null
   onPostUpdated: () => Promise<void> | void
   toast: (kind: 'success' | 'error' | 'warning' | 'info', message: string) => void
+  onTopActionsChange?: (actions: ReelTopActions | null) => void
 }) {
   const { buildReel, building, progress, error, isSafari } = useBuildReel()
   const [publishing, setPublishing] = useState(false)
@@ -52,8 +66,13 @@ export function PostReelPanel({
     ;(async () => {
       try {
         const base = specsFromPost(post)
+        // Carousel JPEGs keep static storage ads; reels inject the Paid Ad templates as-is.
         const [specs, brandObj] = await Promise.all([
-          prepareSpecs(base, brand),
+          prepareSpecs(base, brand, {
+            injectPaidAds: true,
+            demotePromos: false,
+            city: post.city,
+          }),
           brandFromRow(brand),
         ])
         if (!cancelled) setReelProps({ specs, brand: brandObj })
@@ -132,16 +151,37 @@ export function PostReelPanel({
     }
   }
 
-  if (!hasSlides) {
-    return (
-      <div
-        className="rounded border p-4 text-sm"
-        style={{ borderColor: Colors.dividerLight, color: Colors.textSecondary }}
-      >
-        Render slides first to preview and build a reel.
-      </div>
-    )
-  }
+  useEffect(() => {
+    if (!onTopActionsChange) return
+    onTopActionsChange({
+      canBuild: hasSlides && !building && !preparing && !safari && !!reelProps,
+      canPublish:
+        hasSlides && !publishing && post.reel_status === 'ready' && Boolean(post.reel_url),
+      building,
+      publishing,
+      preparing,
+      progress,
+      onBuild: () => void handleBuild(),
+      onPublish: () => void handlePublish(),
+    })
+    return () => onTopActionsChange(null)
+    // Handlers close over latest reelProps / post; re-publish when readiness changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    onTopActionsChange,
+    hasSlides,
+    building,
+    preparing,
+    safari,
+    reelProps,
+    publishing,
+    post.reel_status,
+    post.reel_url,
+    progress,
+    post.id,
+  ])
+
+  if (!hasSlides) return null
 
   return (
     <div
@@ -219,7 +259,7 @@ export function PostReelPanel({
               aria-hidden
               style={{
                 background: `
-                  linear-gradient(to bottom, rgba(248,199,1,0.25) 0, rgba(248,199,1,0.25) 8.3%, transparent 8.3%),
+                  linear-gradient(to bottom, rgba(248,199,1,0.25) 0, rgba(248,199,1,0.25) 10%, transparent 10%),
                   linear-gradient(to top, rgba(248,199,1,0.3) 0, rgba(248,199,1,0.3) 21.9%, transparent 21.9%),
                   linear-gradient(to left, rgba(248,199,1,0.25) 0, rgba(248,199,1,0.25) 13%, transparent 13%)
                 `,
@@ -262,40 +302,22 @@ export function PostReelPanel({
             </div>
           ) : null}
 
-          <div className="flex flex-wrap gap-2">
-            <AdminButton
-              variant="add"
-              loading={building || preparing}
-              disabled={building || preparing || safari || !reelProps}
-              onClick={() => void handleBuild()}
+          {post.reel_url ? (
+            <a
+              href={post.reel_url}
+              download
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center px-4 py-2 text-sm font-medium rounded border"
+              style={{
+                borderColor: Colors.primaryDark,
+                color: Colors.textDark,
+                backgroundColor: Colors.surface,
+              }}
             >
-              Build reel
-            </AdminButton>
-            {post.reel_url ? (
-              <a
-                href={post.reel_url}
-                download
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center px-2 py-1 text-xs rounded border"
-                style={{
-                  borderColor: Colors.primaryDark,
-                  color: Colors.textDark,
-                  backgroundColor: Colors.surface,
-                }}
-              >
-                Download MP4
-              </a>
-            ) : null}
-            <AdminButton
-              variant="save"
-              loading={publishing}
-              disabled={publishing || post.reel_status !== 'ready' || !post.reel_url}
-              onClick={() => void handlePublish()}
-            >
-              Publish reel
-            </AdminButton>
-          </div>
+              Download MP4
+            </a>
+          ) : null}
 
           <label className="flex items-center gap-2 text-xs" style={{ color: Colors.textSecondary }}>
             <input

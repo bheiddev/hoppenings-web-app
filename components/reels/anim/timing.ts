@@ -4,22 +4,38 @@
 import { Easing, interpolate, spring } from 'remotion'
 import type { Anim } from '../shared/templates'
 
-// Slightly slower than the original for readability — not glacial.
-export const ORDER_FRAMES = 9 // gap between choreography steps
-export const LEAD_FRAMES = 10 // wait for the scene transition before the first step
-export const DURATION = 28 // frames for one element's animation
-export const WORD_STAGGER = 5 // frames between words in a "words" animation
-export const WORD_DURATION = 22
-export const HOLD_FRAMES = 55 // rest on the finished slide before the next transition
-/** @deprecated zoom removed from scenes — kept for scene-length math if a tag slips through */
+/** Content choreography locked to this tempo (matches a 170 BPM music bed). */
+export const REEL_BPM = 170
+export const REEL_FPS = 30
+/** Exact frames per quarter-note; prefer beatsToFrames() over using this raw. */
+export const BEAT_FRAMES = (REEL_FPS * 60) / REEL_BPM
+
+export function beatsToFrames(beats: number): number {
+  return Math.round(beats * BEAT_FRAMES)
+}
+
+/** Gap between choreography steps = 1 beat. */
+export const ORDER_FRAMES = beatsToFrames(1)
+/** One beat after the scene cut before the first hit. */
+export const LEAD_FRAMES = beatsToFrames(1)
+/** Element entrances resolve over 2 beats. */
+export const DURATION = beatsToFrames(2)
+/** Word-by-word on eighth notes. */
+export const WORD_STAGGER = beatsToFrames(0.5)
+export const WORD_DURATION = beatsToFrames(2)
+/** Hold the finished slide for 2 bars (8 beats) before the next cut. */
+export const HOLD_FRAMES = beatsToFrames(8)
+/** Scene crossfade length (2 beats). */
+export const TRANSITION_FRAMES = beatsToFrames(2)
+/** @deprecated zoom is continuous Ken Burns — kept for scene-length math if a tag slips through */
 export const ZOOM_FRAMES = 1
 export const ZOOM_FROM = 1
 
 /** Horizontal fly-in distance — starts fully off the 1080-wide slide. */
 export const SLIDE_FROM_PX = 1100
 /** Vertical rise — keep modest so rising elements don't cover neighbours mid-flight. */
-export const RISE_FROM_PX = 48
-export const WORDS_RISE_PX = 28
+export const RISE_FROM_PX = 28
+export const WORDS_RISE_PX = 18
 export const RISE_BLUR_PX = 8
 export const WORDS_BLUR_PX = 12
 export const POP_FROM = 0.62
@@ -27,7 +43,8 @@ export const POP_FROM = 0.62
 const ease = Easing.bezier(0.22, 0.8, 0.28, 1) // soft landing, still moves along
 
 export function startFrame(a: Anim): number {
-  return LEAD_FRAMES + a.order * ORDER_FRAMES + (a.offset ?? 0)
+  // Snap each order to the beat grid (avoids cumulative round-off from ORDER_FRAMES).
+  return beatsToFrames(1 + a.order) + (a.offset ?? 0)
 }
 
 /** 0 -> 1 progress of an animation that starts at `start` and lasts `dur` frames. */
@@ -84,14 +101,51 @@ export function animStyle(a: Anim, frame: number, fps: number): AnimStyle {
         transform: `scale(${scale})`,
       })
     }
+    case 'pulse': {
+      // Pop in, then keep a soft breathe so the cover doesn't go dead after the build.
+      const local = frame - start
+      if (local < 0) return { opacity: 0, transform: `scale(${POP_FROM})` }
+      if (local < DURATION) {
+        const s = spring({
+          frame: local,
+          fps,
+          config: { damping: 14, stiffness: 140, mass: 0.85 },
+        })
+        const scale = POP_FROM + (1 - POP_FROM) * Math.min(1, s)
+        return {
+          opacity: Math.min(1, p * 1.35),
+          transform: `scale(${scale})`,
+        }
+      }
+      // Half-note pulse at reel tempo (one breathe cycle every 2 beats).
+      const breathe = 1 + 0.028 * Math.sin(((local - DURATION) / BEAT_FRAMES) * Math.PI)
+      return { transform: `scale(${breathe})` }
+    }
     case 'wipe':
       return settle(p, {
         transform: `scaleX(${Math.max(0.001, p)})`,
         transformOrigin: 'left center',
       })
-    case 'zoom':
-      // Zoom disabled — treat as instant rest so photos never scale over neighbours.
-      return {}
+    case 'zoom': {
+      // Slow Ken Burns — continuous, clipped by the img wrapper in toReact.
+      const local = Math.max(0, frame - start)
+      const scale = 1 + Math.min(0.1, local * 0.00028)
+      return {
+        transform: `scale(${scale})`,
+        transformOrigin: 'center center',
+      }
+    }
+    case 'focus': {
+      // Blur → sharp settle (no continuous zoom). Slight overscale eases out with the blur.
+      const blur = (1 - p) * 18
+      const scale = 1.06 - 0.06 * p
+      return settle(p, {
+        opacity: Math.min(1, 0.35 + p * 0.65),
+        transform: `scale(${scale})`,
+        transformOrigin: 'center center',
+        ...(blur > 0.05 ? { filter: `blur(${blur}px)` } : null),
+      })
+    }
     case 'marquee': {
       // Continuous loop — never settles. dir "right" = tiles drift left→right.
       const dist = Math.max(1, a.distance ?? 400)
@@ -125,7 +179,7 @@ export function lastAnimEnd(node: unknown): number {
     if (!n || typeof n !== 'object') return
     const props = (n as { props?: Record<string, unknown> }).props ?? {}
     const a = props.anim as Anim | undefined
-    if (a && a.kind !== 'zoom' && a.kind !== 'marquee') {
+    if (a && a.kind !== 'zoom' && a.kind !== 'marquee' && a.kind !== 'cycle' && a.kind !== 'pulse') {
       const words =
         a.kind === 'words' && typeof props.children === 'string'
           ? (props.children as string).trim().split(/\s+/).length

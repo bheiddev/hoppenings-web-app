@@ -1,28 +1,44 @@
-// POST { date?: "YYYY-MM-DD", city?: string, use_llm?: boolean, format?: "daily"|"weekend"|"week" }
-// Finds events, beer releases and happy hours for the period, curates them
-// (Haiku or deterministic), and creates a draft post. Does NOT render.
+// POST { date?: "YYYY-MM-DD", city?: string, format?: "daily"|"weekend"|"week" }
+//   → finds inventory, curates with Haiku, creates a draft post. Does NOT render.
+//     Instagram caption is left empty — use caption_only after render.
+// POST { post_id: string }
+//   → rebuilds an existing draft from the admin's included/featured marks
+//     (order + cover). Does NOT rewrite the Instagram caption.
+// POST { post_id: string, caption_only: true }
+//   → regenerates the Instagram caption from current included/featured items
+//     (post-render step for brewery tagging).
 import { adminClient, HttpError, json, serve, todayInTz } from "../_shared/common.ts";
 import {
   type DraftFormat,
   dayPrefix,
   parseDraftFormat,
   resolveDraftPeriod,
+  withDayPrefix,
 } from "../_shared/draftRange.ts";
-import { type EventRow, formatDate } from "../_shared/events.ts";
+import {
+  type EventRow,
+  breweryHandle,
+  breweryName,
+  formatDate,
+  formatTime,
+  occursOn,
+} from "../_shared/events.ts";
 import {
   type DayItem,
   coverLine,
   dealItemsForDay,
+  dealToItem,
   eventItemsForDay,
   releaseItemsForDay,
+  releaseToItem,
 } from "../_shared/items.ts";
 import {
   CAPTION_ITEMS,
   type Curation,
   captionDeterministic,
   captionWithLlm,
-  curateDeterministic,
   curateWithLlm,
+  curateDeterministic,
   finalizeTags,
   rankItems,
 } from "../_shared/llm.ts";
@@ -33,6 +49,12 @@ const RELEASE_SELECT = "*, " +
   "b1:breweries!beer_releases_brewery_id_fkey(*), " +
   "b2:breweries!beer_releases_brewery_id2_fkey(*), " +
   "b3:breweries!beer_releases_brewery_id3_fkey(*)";
+
+const ITEMS_SELECT =
+  "*, events_base(*, breweries(*)), " +
+  "beer_releases_base(*, b1:breweries!beer_releases_brewery_id_fkey(*), " +
+  "b2:breweries!beer_releases_brewery_id2_fkey(*), b3:breweries!beer_releases_brewery_id3_fkey(*)), " +
+  "happy_hour_deals(*, breweries(*))";
 
 function mergeItems(periodDates: string[], gather: (date: string) => DayItem[]): DayItem[] {
   const byKey = new Map<string, DayItem>();
@@ -49,12 +71,101 @@ function mergeItems(periodDates: string[], gather: (date: string) => DayItem[]):
   return [...byKey.values()];
 }
 
+// deno-lint-ignore no-explicit-any
+function occurrenceDate(type: string, source: any, periodDates: string[]): string | null {
+  if (!periodDates.length) return null;
+  if (type === "release") {
+    const d = source?.release_date as string | null | undefined;
+    return d && periodDates.includes(d) ? d : periodDates[0];
+  }
+  if (type === "deal") {
+    const dated = source?.deal_date as string | null | undefined;
+    if (dated && periodDates.includes(dated)) return dated;
+    const want = String(source?.day_of_week ?? "").trim().toLowerCase();
+    if (want) {
+      const hit = periodDates.find((d) => formatDate(d).weekday.toLowerCase() === want);
+      if (hit) return hit;
+    }
+    return periodDates[0];
+  }
+  if (type === "event" && source) {
+    const hit = periodDates.find((d) => occursOn(source as EventRow, d));
+    if (hit) return hit;
+    const base = source.event_date as string | null | undefined;
+    return base && periodDates.includes(base) ? base : periodDates[0];
+  }
+  return periodDates[0];
+}
+
+// deno-lint-ignore no-explicit-any
+function rowToDayItem(r: any, postDate: string, periodDates: string[]): DayItem | null {
+  const type = r.item_type ?? "event";
+  const multiDay = periodDates.length > 1;
+  let day: DayItem | null = null;
+  // deno-lint-ignore no-explicit-any
+  let source: any = null;
+
+  if (type === "release" && r.beer_releases_base) {
+    source = r.beer_releases_base;
+    const rel = source;
+    const primary = rel.b1 ?? rel.b2 ?? rel.b3 ?? null;
+    day = releaseToItem(rel);
+    if (primary) day = { ...day, brewery: breweryName(primary), brewery_handle: breweryHandle(primary) };
+  } else if (type === "deal" && r.happy_hour_deals) {
+    source = r.happy_hour_deals;
+    day = dealToItem(source, postDate);
+  } else if (type === "event" && r.events_base) {
+    source = r.events_base;
+    const e = source;
+    day = {
+      key: `event:${e.id}`,
+      type: "event",
+      id: e.id,
+      brewery_id: e.brewery_id,
+      brewery: breweryName(e.breweries),
+      brewery_handle: breweryHandle(e.breweries),
+      title: e.title,
+      sort_time: e.start_time,
+      time_label: formatTime(e.start_time),
+      meta: null,
+      description: e.description ?? null,
+      cost: Number(e.cost ?? 0) || 0,
+      recurring: !!(e.is_recurring || e.is_recurring_biweekly || e.is_recurring_monthly),
+      featured_by_brewery: !!e.featured,
+    };
+  }
+  if (!day) return null;
+
+  const occ = occurrenceDate(type, source, periodDates);
+  const rawTime = r.time_override || day.time_label;
+  const time_label = r.time_override
+    ? rawTime
+    : withDayPrefix(rawTime, occ, multiDay);
+
+  return {
+    ...day,
+    title: r.title_override || day.title,
+    time_label,
+    brewery: r.brewery_override || day.brewery,
+    description: r.description_override || day.description,
+  };
+}
+
 serve(async (req) => {
   const body = await req.json().catch(() => ({}));
+  const postId: string | undefined = typeof body.post_id === "string" ? body.post_id : undefined;
+  const captionOnly = body.caption_only === true;
+
+  if (postId && captionOnly) {
+    return await buildCaptionOnly(postId);
+  }
+  if (postId) {
+    return await rebuildFromAdminMarks(postId);
+  }
+
   const format: DraftFormat = parseDraftFormat(body.format ?? body.range);
   const rawDate: string = body.date ?? todayInTz();
   const city: string = body.city ?? "Colorado Springs";
-  const useLlm: boolean = body.use_llm ?? true;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) throw new HttpError(400, "date must be YYYY-MM-DD");
 
   const period = resolveDraftPeriod(format, rawDate);
@@ -82,7 +193,6 @@ serve(async (req) => {
   const weekdayInList = weekdays.join(",");
 
   const [eventRows, releaseRows, dealRows] = await Promise.all([
-    // one-time events on any day in range + recurring that started on/before the last day
     fetchAll((a, b) =>
       db.from("events_base").select("*, breweries(*)")
         .or(
@@ -93,7 +203,6 @@ serve(async (req) => {
       db.from("beer_releases_base").select(RELEASE_SELECT)
         .in("release_date", periodDates)
         .range(a, b), "Beer release"),
-    // dated deals for any day in range + weekly deals for those weekdays
     fetchAll((a, b) =>
       db.from("happy_hour_deals").select("*, breweries(*)")
         .or(
@@ -117,20 +226,15 @@ serve(async (req) => {
   let curation: Curation;
   let usedLlm = false;
   let warning: string | null = null;
-  if (useLlm) {
-    try {
-      curation = await curateWithLlm(items, date, city, periodCtx);
-      usedLlm = true;
-    } catch (e) {
-      warning = `LLM curation failed, used deterministic fallback: ${(e as Error).message}`;
-      curation = curateDeterministic(items, date, city, periodCtx);
-    }
-  } else {
+  try {
+    curation = await curateWithLlm(items, date, city, periodCtx);
+    usedLlm = true;
+  } catch (e) {
+    warning = `LLM curation failed, used deterministic fallback: ${(e as Error).message}`;
     curation = curateDeterministic(items, date, city, periodCtx);
   }
 
   const byKey = new Map(items.map((i) => [i.key, i]));
-  // Included items in rank order (featured picks first, then by tier), not time order.
   const includedItems = rankItems(
     curation.ordered_keys.map((k) => byKey.get(k)!).filter(Boolean),
     curation.featured_keys,
@@ -139,26 +243,9 @@ serve(async (req) => {
   const { data: brand } = await db
     .from("brand_profiles").select("id, promo_slides, promo_slide_urls").eq("is_default", true).limit(1).maybeSingle();
 
-  // Items that will get their own slide (same rule render-post uses). Only their breweries are tagged.
-  const slideItems = pickSlideItems(
-    includedItems.map((i) => ({ ...i, id: i.key })),
-    curation.featured_keys,
-    promoSlides(brand).length,
-  );
-  // Caption: written about the first CAPTION_ITEMS item slides, tagging those breweries in-sentence.
-  const lead = slideItems.slice(0, CAPTION_ITEMS);
-  let caption: string;
-  if (usedLlm) {
-    try {
-      caption = await captionWithLlm(lead, includedItems, date, city, periodCtx);
-    } catch (e) {
-      warning = `LLM caption failed, used template caption: ${(e as Error).message}`;
-      caption = captionDeterministic(lead, date, city, curation.blurbs, periodCtx);
-    }
-  } else {
-    caption = captionDeterministic(lead, date, city, curation.blurbs, periodCtx);
-  }
-  curation.caption = finalizeTags(caption, items, lead);
+  // Caption is a separate post-render step (Build Caption) so admins can finalize
+  // featured content first. Leave empty here.
+  curation.caption = "";
 
   const { data: post, error: postErr } = await db
     .from("social_posts")
@@ -167,7 +254,7 @@ serve(async (req) => {
       city,
       post_date: date,
       status: "draft",
-      caption: curation.caption,
+      caption: "",
       cover_line: coverLine(includedItems),
       brand_profile_id: brand?.id ?? null,
       used_llm: usedLlm,
@@ -177,7 +264,6 @@ serve(async (req) => {
     .single();
   if (postErr) throw new HttpError(500, `Insert post failed: ${postErr.message}`);
 
-  // Included items first (rank order), then excluded ones (also ranked) so the admin can switch them back on.
   const included = new Set(curation.ordered_keys);
   const featured = new Set(curation.featured_keys);
   const ordered = [...includedItems, ...rankItems(items.filter((i) => !included.has(i.key)))];
@@ -203,9 +289,191 @@ serve(async (req) => {
     format,
     city,
     found: { events: count("event"), releases: count("release"), deals: count("deal") },
-    events_found: items.length, // kept for the existing admin toast
+    events_found: items.length,
     included: includedItems.length,
     used_llm: usedLlm,
     warning,
   });
 });
+
+type ResolvedItem = { r: Record<string, unknown>; day: DayItem };
+
+async function loadResolvedItems(postId: string, date: string, periodDates: string[]) {
+  const db = adminClient();
+  const { data: rows, error: itemsErr } = await db
+    .from("social_post_items")
+    .select(ITEMS_SELECT)
+    .eq("post_id", postId)
+    .order("position", { ascending: true });
+  if (itemsErr) throw new HttpError(500, itemsErr.message);
+  if (!rows?.length) throw new HttpError(400, "Post has no items");
+
+  // deno-lint-ignore no-explicit-any
+  const resolved = (rows as any[])
+    .map((r) => {
+      const day = rowToDayItem(r, date, periodDates);
+      return day ? { r, day } : null;
+    })
+    .filter(Boolean) as ResolvedItem[];
+
+  const includedRaw = resolved.filter(({ r }) => r.included !== false).map(({ day }) => day);
+  if (includedRaw.length === 0) {
+    throw new HttpError(400, "Include at least one item");
+  }
+
+  const featuredKeys = resolved
+    .filter(({ r }) => r.included !== false && r.featured)
+    .sort((a, b) => Number(a.r.position ?? 0) - Number(b.r.position ?? 0))
+    .map(({ day }) => day.key);
+
+  const includedItems = rankItems(includedRaw, featuredKeys);
+  const excludedItems = rankItems(
+    resolved.filter(({ r }) => r.included === false).map(({ day }) => day),
+  );
+  const blurbs: Record<string, string> = {};
+  for (const { r, day } of resolved) {
+    const blurb = (r.short_description as string | null) ?? null;
+    if (blurb?.trim()) blurbs[day.key] = blurb.trim();
+  }
+
+  return {
+    resolved,
+    featuredKeys,
+    includedItems,
+    excludedItems,
+    allItems: [...includedItems, ...excludedItems],
+    blurbs,
+  };
+}
+
+async function writeInstagramCaption(opts: {
+  post: Record<string, unknown>;
+  includedItems: DayItem[];
+  allItems: DayItem[];
+  featuredKeys: string[];
+  blurbs: Record<string, string>;
+}): Promise<{ caption: string; usedLlm: boolean; warning: string | null }> {
+  const db = adminClient();
+  const date = String(opts.post.post_date);
+  const city = (opts.post.city as string | null) ?? "Colorado Springs";
+  const period = resolveDraftPeriod(parseDraftFormat(opts.post.format), date);
+  const periodCtx = { long: period.long, when: period.when };
+
+  const { data: brand } = opts.post.brand_profile_id
+    ? await db.from("brand_profiles").select("id, promo_slides, promo_slide_urls").eq("id", opts.post.brand_profile_id).maybeSingle()
+    : await db.from("brand_profiles").select("id, promo_slides, promo_slide_urls").eq("is_default", true).limit(1).maybeSingle();
+
+  const slideItems = pickSlideItems(
+    opts.includedItems.map((i) => ({ ...i, id: i.key })),
+    opts.featuredKeys,
+    promoSlides(brand).length,
+  );
+  const lead = slideItems.slice(0, CAPTION_ITEMS);
+
+  let warning: string | null = null;
+  let caption: string;
+  let usedLlm = false;
+  try {
+    caption = await captionWithLlm(lead, opts.includedItems, date, city, periodCtx);
+    usedLlm = true;
+  } catch (e) {
+    warning = `LLM caption failed, used template caption: ${(e as Error).message}`;
+    caption = captionDeterministic(lead, date, city, opts.blurbs, periodCtx);
+  }
+  caption = finalizeTags(caption, opts.allItems, lead);
+  return { caption, usedLlm, warning };
+}
+
+/** Post-render: regenerate Instagram caption from current featured/included marks. */
+async function buildCaptionOnly(postId: string) {
+  const db = adminClient();
+  const { data: post, error } = await db.from("social_posts").select("*").eq("id", postId).single();
+  if (error || !post) throw new HttpError(404, "Post not found");
+  if (["publishing", "published"].includes(post.status)) {
+    throw new HttpError(409, `Can't rebuild caption for a post that is ${post.status}`);
+  }
+
+  const date = String(post.post_date);
+  const period = resolveDraftPeriod(parseDraftFormat(post.format), date);
+  const loaded = await loadResolvedItems(postId, date, period.dates);
+  const { caption, usedLlm, warning } = await writeInstagramCaption({
+    post,
+    includedItems: loaded.includedItems,
+    allItems: loaded.allItems,
+    featuredKeys: loaded.featuredKeys,
+    blurbs: loaded.blurbs,
+  });
+
+  const { error: postErr } = await db
+    .from("social_posts")
+    .update({
+      caption,
+      used_llm: usedLlm || Boolean(post.used_llm),
+      error: warning,
+    })
+    .eq("id", postId);
+  if (postErr) throw new HttpError(500, `Update caption failed: ${postErr.message}`);
+
+  return json({
+    post_id: postId,
+    caption_only: true,
+    caption,
+    included: loaded.includedItems.length,
+    used_llm: usedLlm || Boolean(post.used_llm),
+    warning,
+  });
+}
+
+async function rebuildFromAdminMarks(postId: string) {
+  const db = adminClient();
+  const { data: post, error } = await db.from("social_posts").select("*").eq("id", postId).single();
+  if (error || !post) throw new HttpError(404, "Post not found");
+  if (["publishing", "published"].includes(post.status)) {
+    throw new HttpError(409, `Can't rebuild a post that is ${post.status}`);
+  }
+
+  const date = String(post.post_date);
+  const period = resolveDraftPeriod(parseDraftFormat(post.format), date);
+  const loaded = await loadResolvedItems(postId, date, period.dates);
+
+  const orderedKeys = loaded.allItems.map((i) => i.key);
+  const keyToRow = new Map(loaded.resolved.map(({ r, day }) => [day.key, r]));
+
+  // Re-order rows: included (ranked) first, then excluded — keep admin included/featured flags.
+  // Instagram caption is left alone (Build Caption is the separate post-render step).
+  for (let position = 0; position < orderedKeys.length; position++) {
+    const row = keyToRow.get(orderedKeys[position]);
+    if (!row?.id) continue;
+    const { error: updErr } = await db
+      .from("social_post_items")
+      .update({ position })
+      .eq("id", row.id);
+    if (updErr) throw new HttpError(500, `Update item order failed: ${updErr.message}`);
+  }
+
+  const { error: postErr } = await db
+    .from("social_posts")
+    .update({
+      cover_line: coverLine(loaded.includedItems),
+      status: "draft",
+      error: null,
+      image_urls: [],
+      slide_count: 0,
+      slide_specs: null,
+    })
+    .eq("id", postId);
+  if (postErr) throw new HttpError(500, `Update post failed: ${postErr.message}`);
+
+  const count = (t: string) => loaded.allItems.filter((i) => i.type === t).length;
+  return json({
+    post_id: postId,
+    rebuilt: true,
+    date,
+    dates: period.dates,
+    format: period.format,
+    city: (post.city as string | null) ?? "Colorado Springs",
+    found: { events: count("event"), releases: count("release"), deals: count("deal") },
+    included: loaded.includedItems.length,
+    used_llm: Boolean(post.used_llm),
+  });
+}

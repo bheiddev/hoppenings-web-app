@@ -23,10 +23,10 @@ export const PROMO_DEMO_FILES = {
 /** Source aspect of the iPhone screen recordings (1320×2868). */
 export const PROMO_DEMO_ASPECT = 2868 / 1320;
 
-/** Length of each demo in seconds (used to size Paid Ad scene duration). */
+/** Paid Ad scene length — demos play for this long then the player loops. */
 export const PROMO_DEMO_DURATION_SEC = {
-  tap_tracker: 20.35,
-  app: 15.53,
+  tap_tracker: 10,
+  app: 10,
 } as const;
 
 /**

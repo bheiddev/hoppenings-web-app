@@ -1,19 +1,20 @@
 'use client'
 
-// The reel: one SlideScene per slide spec, joined with short fades.
+// The reel: one SlideScene per slide spec, joined with beat-timed wipes.
 import './fonts.css'
 import type { ReactNode } from 'react'
 import { AbsoluteFill } from 'remotion'
 import { linearTiming, TransitionSeries } from '@remotion/transitions'
-import { fade } from '@remotion/transitions/fade'
+import { wipe } from '@remotion/transitions/wipe'
 import type { Brand } from './shared/templates'
+import { TRANSITION_FRAMES as BEAT_TRANSITION_FRAMES } from './anim/timing'
 import { sceneDuration, SlideScene, type ReelSpec } from './SlideScene'
 import { WaitForFonts } from './WaitForFonts'
 
 export const FPS = 30
 export const REEL_WIDTH = 1080
 export const REEL_HEIGHT = 1920
-export const TRANSITION_FRAMES = 18
+export const TRANSITION_FRAMES = BEAT_TRANSITION_FRAMES
 
 export interface DailyReelProps {
   specs: ReelSpec[] // from prepareSpecs(post.slide_specs)
@@ -30,16 +31,17 @@ export function reelDuration({ specs, brand }: DailyReelProps): number {
 export function DailyReel({ specs, brand }: DailyReelProps) {
   const children: ReactNode[] = []
   specs.forEach((spec, i) => {
+    const isLast = i === specs.length - 1
     children.push(
       <TransitionSeries.Sequence key={`s${i}`} durationInFrames={sceneDuration(spec, brand)}>
-        <SlideScene spec={spec} brand={brand} />
+        <SlideScene spec={spec} brand={brand} bridgeToNext={!isLast} />
       </TransitionSeries.Sequence>
     )
-    if (i < specs.length - 1) {
+    if (!isLast) {
       children.push(
         <TransitionSeries.Transition
           key={`t${i}`}
-          presentation={fade()}
+          presentation={wipe({ direction: 'from-left' })}
           timing={linearTiming({ durationInFrames: TRANSITION_FRAMES })}
         />
       )

@@ -1,10 +1,8 @@
 import { formatDate } from "./events.ts";
 
 // Pure slide planning: turns post items into an ordered list of slide specs.
-//   1. cover              "What's Hoppening? In <city>"
-//   2..n. featured items  one slide per starred item (same template)
-//   promo slides          Tap Tracker + app CTA (render-post inserts these)
-// Instagram carousels max out at 10 slides: 1 cover + 7 items + 2 promos.
+// Day arc: cover → New releases → Morning → Afternoon → Evening → Late night → promos.
+// Instagram carousels max out at 10 slides: 1 cover + middle (items + chapters) + 2 promos.
 
 export const MAX_SLIDES = 10; // Instagram carousel limit via the API
 
@@ -13,6 +11,8 @@ export const ITEMS_PER_SLIDE = 5;
 export const PER_SLIDE: Record<"event" | "release" | "deal", number> = { release: 5, event: 4, deal: 4 };
 
 export type SlideItemType = "event" | "release" | "deal";
+
+export type DaypartId = "releases" | "morning" | "afternoon" | "evening" | "late_night";
 
 export interface SlideItem {
   type: SlideItemType;
@@ -23,12 +23,14 @@ export interface SlideItem {
   meta?: string | null;       // releases: "Hazy IPA · 6.5% ABV"
   blurb?: string | null;      // events + happy hours: one-line description
   description?: string | null;
+  /** Clock time for dayparting ("HH:MM:SS"); null = all-day / release. */
+  sort_time?: string | null;
   // render-post resolves URLs; render-slide fetches them into imageData.
   image?: { url: string; fallback_url: string } | null;
   imageData?: string | null; // data: URI, set by render-slide just before rendering
 }
 
-/** Order the item slides appear in: beer releases always lead, then events, then happy hours. */
+/** @deprecated Prefer day-arc order via pickSlideItems / planSlides. */
 export const DISPLAY_ORDER: SlideItemType[] = ["release", "event", "deal"];
 /** Who gets a slot first when there isn't room for everything. */
 export const PRIORITY_ORDER: SlideItemType[] = ["release", "event", "deal"];
@@ -47,6 +49,23 @@ export const ITEM_LABELS: Record<SlideItemType, string> = {
   release: "Beer release",
   deal: "Happy hour",
 };
+
+/** Day-arc chapter titles (also used as featured labels for timed items). */
+export const DAYPART_META: Record<DaypartId, { title: string; label: string }> = {
+  releases: { title: "New releases", label: "Beer release" },
+  morning: { title: "In the morning", label: "In the morning" },
+  afternoon: { title: "This afternoon", label: "This afternoon" },
+  evening: { title: "This evening", label: "This evening" },
+  late_night: { title: "Late night", label: "Late night" },
+};
+
+export const DAYPART_ORDER: DaypartId[] = [
+  "releases",
+  "morning",
+  "afternoon",
+  "evening",
+  "late_night",
+];
 
 /** A small photo card on the cover, teasing one of the item slides ahead. */
 export interface CoverPreview {
@@ -80,10 +99,17 @@ export type SlideSpec =
     moreCount?: number;   // item slides not shown on the cover
   }
   | {
+    kind: "chapter";      // day-arc title card between groups
+    daypart: DaypartId;
+    title: string;
+    subtitle?: string | null;
+    dateEyebrow: string;
+  }
+  | {
     kind: "featured";     // one item, photo on top + text below
     n: number;            // 1-based, across all item slides
     of: number;
-    label?: string;       // "Featured", "Event", "Happy hour", "Beer release"
+    label?: string;       // daypart / "Beer release" / "Featured"
     itemId?: string;      // social_post_items.id (render-post uses it to attach the photo)
     dateEyebrow: string;
     item: SlideItem;
@@ -131,48 +157,131 @@ export interface PlanInput {
   whenWord?: string | null;
 }
 
-/** How many item slides fit after the cover and the end/promo slides. */
+/** How many middle slides fit after the cover and the end/promo slides (items + chapters). */
 export function itemSlots(staticTail?: number): number {
   const tail = staticTail && staticTail > 0 ? staticTail : 1; // promo slides, or the end slide
   return Math.max(0, MAX_SLIDES - 1 - tail);
 }
 
+/** Hour 0–23 from "HH:MM:SS" / "HH:MM"; null if unparseable. */
+export function hourFromSortTime(sortTime: string | null | undefined): number | null {
+  if (!sortTime) return null;
+  const m = String(sortTime).trim().match(/^(\d{1,2})(?::\d{2})?/);
+  if (!m) return null;
+  const h = Number(m[1]);
+  if (!Number.isFinite(h) || h < 0 || h > 23) return null;
+  return h;
+}
+
+/** Map an item onto the day-arc chapter. Releases always lead; untimed non-releases → evening. */
+export function daypartOf(item: { type: SlideItemType; sort_time?: string | null }): DaypartId {
+  if (item.type === "release") return "releases";
+  const hour = hourFromSortTime(item.sort_time ?? null);
+  if (hour === null) return "evening";
+  if (hour < 12) return "morning";
+  if (hour < 17) return "afternoon";
+  if (hour < 21) return "evening";
+  return "late_night";
+}
+
+function compareArcItems<T extends { title: string; sort_time?: string | null }>(a: T, b: T): number {
+  const ta = a.sort_time ?? "";
+  const tb = b.sort_time ?? "";
+  if (ta !== tb) return ta < tb ? -1 : 1;
+  return a.title.localeCompare(b.title);
+}
+
+/** Sort candidates into day-arc order (releases → morning → … → late night). */
+export function orderForDayArc<T extends { type: SlideItemType; title: string; sort_time?: string | null }>(
+  items: T[],
+): T[] {
+  const buckets: Record<DaypartId, T[]> = {
+    releases: [],
+    morning: [],
+    afternoon: [],
+    evening: [],
+    late_night: [],
+  };
+  for (const item of items) buckets[daypartOf(item)].push(item);
+  for (const id of DAYPART_ORDER) buckets[id].sort(compareArcItems);
+  return DAYPART_ORDER.flatMap((id) => buckets[id]);
+}
+
 /**
- * Which items get their own slide, in slide order.
- * If anything is starred: only starred items (unstarred are unlisted). Cap = itemSlots
- * (7 with cover + 2 promo ads). Order: releases → events → happy hours.
- * If nothing is starred: fill slots with the old auto-pick so drafts still have content.
- * build-draft uses this too, so the caption only tags breweries that are on the slides.
+ * Which items get their own slide, in day-arc order.
+ * If anything is starred: only starred items. Cap ignores chapter cards (planSlides
+ * applies the shared items+chapters budget). build-draft uses this for caption leads.
  */
-export function pickSlideItems<T extends { id: string; type: SlideItemType }>(
+export function pickSlideItems<T extends { id: string; type: SlideItemType; title: string; sort_time?: string | null }>(
   items: T[],
   featuredIds: string[],
   staticTail?: number,
 ): T[] {
   const starred = new Set(featuredIds);
-  let left = itemSlots(staticTail);
-  const picked: Record<SlideItemType, T[]> = { event: [], deal: [], release: [] };
+  const left = itemSlots(staticTail);
 
   if (starred.size > 0) {
-    for (const t of PRIORITY_ORDER) {
-      const ofType = items.filter((i) => i.type === t && starred.has(i.id));
-      picked[t] = ofType.slice(0, left);
-      left -= picked[t].length;
-    }
-    return DISPLAY_ORDER.flatMap((t) => picked[t]);
+    const pool = items.filter((i) => starred.has(i.id));
+    return orderForDayArc(pool).slice(0, left);
   }
 
   const ofType = (t: SlideItemType) => items.filter((i) => i.type === t);
-  const candidates: Record<SlideItemType, T[]> = {
-    event: ofType("event").slice(0, MAX_EVENTS),
-    deal: ofType("deal"),
-    release: ofType("release"),
+  // Prefer releases + a few events + deals, then arc-sort and cap.
+  const candidates = [
+    ...ofType("release"),
+    ...ofType("event").slice(0, MAX_EVENTS),
+    ...ofType("deal"),
+  ];
+  // Dedupe by id while preserving first occurrence.
+  const seen = new Set<string>();
+  const unique = candidates.filter((i) => {
+    if (seen.has(i.id)) return false;
+    seen.add(i.id);
+    return true;
+  });
+  return orderForDayArc(unique).slice(0, left);
+}
+
+/**
+ * Greedy fill: items + chapter title cards share the middle-slot budget.
+ * Returns ordered items that fit once chapter cards are reserved.
+ */
+export function pickDayArcWithChapters<
+  T extends { id: string; type: SlideItemType; title: string; sort_time?: string | null },
+>(
+  candidates: T[],
+  slots: number,
+): { items: T[]; groups: { daypart: DaypartId; items: T[] }[] } {
+  const ordered = orderForDayArc(candidates);
+  const byPart: Record<DaypartId, T[]> = {
+    releases: [],
+    morning: [],
+    afternoon: [],
+    evening: [],
+    late_night: [],
   };
-  for (const t of PRIORITY_ORDER) {
-    picked[t] = candidates[t].slice(0, left);
-    left -= picked[t].length;
+  for (const item of ordered) byPart[daypartOf(item)].push(item);
+
+  let left = slots;
+  const groups: { daypart: DaypartId; items: T[] }[] = [];
+  const items: T[] = [];
+
+  for (const daypart of DAYPART_ORDER) {
+    const pool = byPart[daypart];
+    if (!pool.length) continue;
+    if (left < 2) break; // need chapter + at least one item
+    left -= 1; // chapter card
+    const taken: T[] = [];
+    for (const item of pool) {
+      if (left <= 0) break;
+      taken.push(item);
+      items.push(item);
+      left -= 1;
+    }
+    if (taken.length) groups.push({ daypart, items: taken });
   }
-  return DISPLAY_ORDER.flatMap((t) => picked[t]);
+
+  return { items, groups };
 }
 
 export function planSlides(p: PlanInput): SlideSpec[] {
@@ -182,12 +291,27 @@ export function planSlides(p: PlanInput): SlideSpec[] {
   const longEyebrow = (p.coverEyebrow?.trim() ||
     `${d.weekday.toUpperCase()} · ${d.short.split(", ")[1].toUpperCase()}`); // "SATURDAY · NOV 21"
   const when = p.whenWord?.trim() || "today";
+  const weekday = d.weekday;
 
   const starred = new Set(p.featuredIds);
-  const shown = pickSlideItems(p.items, p.featuredIds, p.staticTail);
+  const slots = itemSlots(p.staticTail);
+
+  // Candidate pool (starred-only when stars exist), then shared items+chapters budget.
+  const pool = (() => {
+    if (starred.size > 0) return p.items.filter((i) => starred.has(i.id));
+    const ofType = (t: SlideItemType) => p.items.filter((i) => i.type === t);
+    const seen = new Set<string>();
+    return [...ofType("release"), ...ofType("event").slice(0, MAX_EVENTS), ...ofType("deal")].filter((i) => {
+      if (seen.has(i.id)) return false;
+      seen.add(i.id);
+      return true;
+    });
+  })();
+
+  const { items: shown, groups } = pickDayArcWithChapters(pool, slots);
 
   // Cover hero: a beer release always wins when there is one; otherwise the top starred event
-  // (the AI's best pick), else the top event. The "Also today" list mixes types, in slide order.
+  // (the AI's best pick), else the top event. The "Also today" list mixes types, in arc order.
   const hero = shown.find((i) => i.type === "release") ??
     shown.find((i) => i.type === "event" && starred.has(i.id)) ?? shown.find((i) => i.type === "event") ?? shown[0];
   const others = shown.filter((i) => i !== hero);
@@ -216,13 +340,29 @@ export function planSlides(p: PlanInput): SlideSpec[] {
     moreCount: Math.max(0, shown.length - previews.length),
   }];
 
-  shown.forEach((item, i) => {
+  let featuredN = 0;
+  for (const group of groups) {
+    const meta = DAYPART_META[group.daypart];
     slides.push({
-      kind: "featured", n: i + 1, of: shown.length,
-      label: starred.has(item.id) ? "Featured" : ITEM_LABELS[item.type],
-      itemId: item.id, dateEyebrow, item: strip(item, true),
+      kind: "chapter",
+      daypart: group.daypart,
+      title: meta.title,
+      subtitle: `${city} · ${weekday}`,
+      dateEyebrow: longEyebrow,
     });
-  });
+    for (const item of group.items) {
+      featuredN += 1;
+      slides.push({
+        kind: "featured",
+        n: featuredN,
+        of: shown.length,
+        label: meta.label,
+        itemId: item.id,
+        dateEyebrow,
+        item: strip(item, true),
+      });
+    }
+  }
 
   if (!(p.staticTail && p.staticTail > 0)) slides.push({ kind: "end", city, cta: p.cta, handle: p.handle });
   return slides;
@@ -232,7 +372,7 @@ function strip(i: SlideItem, withImage = false): SlideItem {
   return {
     type: i.type, time: i.time, title: i.title, brewery: i.brewery, price: i.price,
     meta: i.meta ?? null, blurb: i.blurb ?? null, description: i.description ?? null,
+    sort_time: i.sort_time ?? null,
     ...(withImage ? { image: i.image ?? null } : {}),
   };
 }
-

@@ -160,6 +160,7 @@ serve(async (req) => {
       // one-line blurb on lineup slides (events + happy hours); older posts fall back to the description
       blurb: d.type === "release" ? null : (r.short_description ?? shortBlurb(d.description)),
       description: r.description_override || d.description || null,
+      sort_time: d.sort_time ?? null,
       image: null, // filled in after planning, only for items that get a slide
     };
   });

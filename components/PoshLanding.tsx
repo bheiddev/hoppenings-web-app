@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { Colors } from '@/lib/colors'
+import { AuthNavActions } from '@/components/AuthNavActions'
 import {
   PoshBreweryCarousel,
   PoshBreweryCarouselMobile,
@@ -44,6 +45,12 @@ export function PoshLanding({
       style={{ backgroundColor: Colors.primaryDark }}
     >
       {children}
+
+      <header className="absolute inset-x-0 top-0 z-20">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-end px-6 sm:px-10 lg:px-12">
+          <AuthNavActions />
+        </div>
+      </header>
 
       <div className="pointer-events-none absolute inset-0" aria-hidden>
         <div

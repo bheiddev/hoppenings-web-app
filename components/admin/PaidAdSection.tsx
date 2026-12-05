@@ -15,15 +15,7 @@ import {
 import { brandFromRow, prepareSpecs } from '@/components/reels/prepare'
 import { useExportReelMp4 } from '@/components/reels/useBuildReel'
 import type { ReelSpec } from '@/components/reels/SlideScene'
-import {
-  APP_PROMO_PARAM_META,
-  DEFAULT_APP_PROMO_LAYOUT,
-  DEFAULT_TAP_TRACKER_LAYOUT,
-  TAP_TRACKER_PARAM_META,
-  type AppPromoLayout,
-  type Brand,
-  type TapTrackerLayout,
-} from '@/components/reels/shared/templates'
+import type { Brand } from '@/components/reels/shared/templates'
 import { SocialToasts, type SocialToast } from '@/components/admin/social/SocialToasts'
 import { getSupabaseBrowser } from '@/lib/supabaseBrowser'
 import {
@@ -38,8 +30,6 @@ const Player = dynamic(
   () => import('@remotion/player').then((m) => m.Player),
   { ssr: false, loading: () => <div style={{ color: Colors.textMuted }}>Loading preview…</div> }
 )
-
-const STORAGE_KEY = 'hoppenings.paidAd.layout.v1'
 
 type PromoVariant = 'tap_tracker' | 'app'
 
@@ -108,30 +98,7 @@ function promoSpec(
   }
 }
 
-function loadStoredLayouts(): {
-  tap: TapTrackerLayout
-  app: AppPromoLayout
-} {
-  if (typeof window === 'undefined') {
-    return { tap: { ...DEFAULT_TAP_TRACKER_LAYOUT }, app: { ...DEFAULT_APP_PROMO_LAYOUT } }
-  }
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    if (!raw) return { tap: { ...DEFAULT_TAP_TRACKER_LAYOUT }, app: { ...DEFAULT_APP_PROMO_LAYOUT } }
-    const parsed = JSON.parse(raw) as {
-      tap?: Partial<TapTrackerLayout>
-      app?: Partial<AppPromoLayout>
-    }
-    return {
-      tap: { ...DEFAULT_TAP_TRACKER_LAYOUT, ...(parsed.tap ?? {}) },
-      app: { ...DEFAULT_APP_PROMO_LAYOUT, ...(parsed.app ?? {}) },
-    }
-  } catch {
-    return { tap: { ...DEFAULT_TAP_TRACKER_LAYOUT }, app: { ...DEFAULT_APP_PROMO_LAYOUT } }
-  }
-}
-
-/** Meta Reels/Stories: keep key UI out of top ~14%, bottom ~35%, sides ~6%. */
+/** Match PostReelPanel / reel slide safe band: top 10% · bottom 21.9% · right 13%. */
 function MetaSafeZoneOverlay() {
   return (
     <div
@@ -139,152 +106,12 @@ function MetaSafeZoneOverlay() {
       aria-hidden
       style={{
         background: `
-          linear-gradient(to bottom, rgba(248,199,1,0.28) 0, rgba(248,199,1,0.28) 14%, transparent 14%),
-          linear-gradient(to top, rgba(248,199,1,0.32) 0, rgba(248,199,1,0.32) 35%, transparent 35%),
-          linear-gradient(to right, rgba(248,199,1,0.22) 0, rgba(248,199,1,0.22) 6%, transparent 6%),
-          linear-gradient(to left, rgba(248,199,1,0.22) 0, rgba(248,199,1,0.22) 6%, transparent 6%)
+          linear-gradient(to bottom, rgba(248,199,1,0.25) 0, rgba(248,199,1,0.25) 10%, transparent 10%),
+          linear-gradient(to top, rgba(248,199,1,0.28) 0, rgba(248,199,1,0.28) 21.9%, transparent 21.9%),
+          linear-gradient(to left, rgba(248,199,1,0.22) 0, rgba(248,199,1,0.22) 13%, transparent 13%)
         `,
       }}
     />
-  )
-}
-
-function ParamSlider({
-  label,
-  value,
-  min,
-  max,
-  step = 1,
-  onChange,
-}: {
-  label: string
-  value: number
-  min: number
-  max: number
-  step?: number
-  onChange: (n: number) => void
-}) {
-  return (
-    <label className="flex flex-col gap-1 text-xs min-w-0" style={{ color: Colors.textSecondary }}>
-      <span className="flex items-start justify-between gap-2">
-        <span className="leading-snug flex-1 min-w-0">{label}</span>
-        <input
-          type="number"
-          value={value}
-          min={min}
-          max={max}
-          step={step}
-          onChange={(e) => onChange(Number(e.target.value))}
-          className="w-[5rem] shrink-0 rounded border px-1 py-0.5 text-right text-xs"
-          style={{
-            borderColor: Colors.dividerLight,
-            color: Colors.textDark,
-            backgroundColor: Colors.surface,
-          }}
-        />
-      </span>
-      <input
-        type="range"
-        value={value}
-        min={min}
-        max={max}
-        step={step}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full"
-      />
-    </label>
-  )
-}
-
-function TapLayoutControls({
-  layout,
-  onChange,
-  onReset,
-}: {
-  layout: TapTrackerLayout
-  onChange: <K extends keyof TapTrackerLayout>(key: K, value: TapTrackerLayout[K]) => void
-  onReset: () => void
-}) {
-  const keys = Object.keys(TAP_TRACKER_PARAM_META) as (keyof TapTrackerLayout)[]
-  return (
-    <div className="space-y-3 min-w-0 flex-1">
-      <div className="flex items-center justify-between gap-2">
-        <h3
-          className="text-sm font-semibold"
-          style={{ color: Colors.textDark, fontFamily: 'var(--font-fjalla-one)' }}
-        >
-          Layout
-        </h3>
-        <AdminButton variant="cancel" onClick={onReset}>
-          Reset defaults
-        </AdminButton>
-      </div>
-      <p className="text-xs" style={{ color: Colors.textMuted }}>
-        Live tweaks · saved in this browser
-      </p>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3 max-h-[560px] overflow-y-auto pr-1">
-        {keys.map((key) => {
-          const meta = TAP_TRACKER_PARAM_META[key]
-          return (
-            <ParamSlider
-              key={key}
-              label={meta.label}
-              value={layout[key]}
-              min={meta.min}
-              max={meta.max}
-              step={meta.step ?? 1}
-              onChange={(n) => onChange(key, n)}
-            />
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-function AppLayoutControls({
-  layout,
-  onChange,
-  onReset,
-}: {
-  layout: AppPromoLayout
-  onChange: <K extends keyof AppPromoLayout>(key: K, value: AppPromoLayout[K]) => void
-  onReset: () => void
-}) {
-  const keys = Object.keys(APP_PROMO_PARAM_META) as (keyof AppPromoLayout)[]
-  return (
-    <div className="space-y-3 min-w-0 flex-1">
-      <div className="flex items-center justify-between gap-2">
-        <h3
-          className="text-sm font-semibold"
-          style={{ color: Colors.textDark, fontFamily: 'var(--font-fjalla-one)' }}
-        >
-          Layout
-        </h3>
-        <AdminButton variant="cancel" onClick={onReset}>
-          Reset defaults
-        </AdminButton>
-      </div>
-      <p className="text-xs" style={{ color: Colors.textMuted }}>
-        Live tweaks · saved in this browser
-      </p>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3 max-h-[560px] overflow-y-auto pr-1">
-        {keys.map((key) => {
-          const meta = APP_PROMO_PARAM_META[key]
-          return (
-            <ParamSlider
-              key={key}
-              label={meta.label}
-              value={layout[key]}
-              min={meta.min}
-              max={meta.max}
-              step={meta.step ?? 1}
-              onChange={(n) => onChange(key, n)}
-            />
-          )
-        })}
-      </div>
-    </div>
   )
 }
 
@@ -309,8 +136,8 @@ function AdPreviewCard({
   const durationInFrames = props ? reelDuration(props) : FPS
 
   return (
-    <div className="space-y-3 min-w-0 w-full max-w-[320px] shrink-0">
-      <div>
+    <div className="space-y-3 w-[300px] shrink-0">
+      <div className="min-h-[52px]">
         <h3
           className="text-sm font-semibold"
           style={{ color: Colors.textDark, fontFamily: 'var(--font-fjalla-one)' }}
@@ -322,14 +149,13 @@ function AdPreviewCard({
         </p>
       </div>
 
-      <div className="relative w-full min-w-0">
+      <div className="relative w-full">
         <div
-          className="rounded border overflow-hidden"
+          className="relative w-full rounded border overflow-hidden"
           style={{
+            aspectRatio: '9 / 16',
             borderColor: Colors.dividerLight,
             backgroundColor: Colors.surfaceDark,
-            lineHeight: 0,
-            contain: 'layout paint',
           }}
         >
           {props ? (
@@ -340,7 +166,12 @@ function AdPreviewCard({
               compositionWidth={REEL_WIDTH}
               compositionHeight={REEL_HEIGHT}
               fps={FPS}
-              style={{ width: '100%', maxWidth: '100%', overflow: 'hidden' }}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+              }}
               controls
               loop
               autoPlay
@@ -348,8 +179,8 @@ function AdPreviewCard({
             />
           ) : (
             <div
-              className="flex items-center justify-center text-sm"
-              style={{ aspectRatio: '9 / 16', color: Colors.textMuted }}
+              className="absolute inset-0 flex items-center justify-center text-sm"
+              style={{ color: Colors.textMuted }}
             >
               {preparing ? 'Preparing…' : 'Load ads to preview'}
             </div>
@@ -379,7 +210,6 @@ export function PaidAdSection({ cities = [] }: { cities?: string[] }) {
     cityOptions.find((c) => c.localeCompare('Colorado Springs', undefined, { sensitivity: 'base' }) === 0) ??
     cityOptions[0]
 
-  const stored = useMemo(() => loadStoredLayouts(), [])
   const [city, setCity] = useState(defaultCity)
   const [brand, setBrand] = useState<BrandProfile | null>(null)
   const [loadingBrand, setLoadingBrand] = useState(true)
@@ -388,8 +218,6 @@ export function PaidAdSection({ cities = [] }: { cities?: string[] }) {
   const [baseBrand, setBaseBrand] = useState<Brand | null>(null)
   const [tapSpecs, setTapSpecs] = useState<ReelSpec[] | null>(null)
   const [appSpecs, setAppSpecs] = useState<ReelSpec[] | null>(null)
-  const [tapLayout, setTapLayout] = useState<TapTrackerLayout>(stored.tap)
-  const [appLayout, setAppLayout] = useState<AppPromoLayout>(stored.app)
   const [showSafeZones, setShowSafeZones] = useState(true)
   const [toasts, setToasts] = useState<SocialToast[]>([])
   const toastSeq = useRef(0)
@@ -400,17 +228,6 @@ export function PaidAdSection({ cities = [] }: { cities?: string[] }) {
   useEffect(() => {
     if (!cityOptions.includes(city)) setCity(defaultCity)
   }, [cityOptions, defaultCity, city])
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ tap: tapLayout, app: appLayout })
-      )
-    } catch {
-      /* ignore quota */
-    }
-  }, [tapLayout, appLayout])
 
   const toast = useCallback((kind: SocialToast['kind'], message: string) => {
     const id = `t-${++toastSeq.current}`
@@ -445,26 +262,15 @@ export function PaidAdSection({ cities = [] }: { cities?: string[] }) {
     void loadBrand()
   }, [loadBrand])
 
-  const brandWithLayout = useCallback(
-    (base: Brand): Brand => ({
-      ...base,
-      promoLayout: {
-        tap_tracker: tapLayout,
-        app: appLayout,
-      },
-    }),
-    [tapLayout, appLayout]
-  )
-
   const tapProps: DailyReelProps | null = useMemo(() => {
     if (!baseBrand || !tapSpecs) return null
-    return { specs: tapSpecs, brand: brandWithLayout(baseBrand) }
-  }, [baseBrand, tapSpecs, brandWithLayout])
+    return { specs: tapSpecs, brand: baseBrand }
+  }, [baseBrand, tapSpecs])
 
   const appProps: DailyReelProps | null = useMemo(() => {
     if (!baseBrand || !appSpecs) return null
-    return { specs: appSpecs, brand: brandWithLayout(baseBrand) }
-  }, [baseBrand, appSpecs, brandWithLayout])
+    return { specs: appSpecs, brand: baseBrand }
+  }, [baseBrand, appSpecs])
 
   const handleLoadAds = useCallback(async () => {
     setPreparing(true)
@@ -532,8 +338,7 @@ export function PaidAdSection({ cities = [] }: { cities?: string[] }) {
           Paid Ad
         </h2>
         <p className="text-sm mt-1" style={{ color: Colors.textSecondary }}>
-          Preview and download Meta Reels/Stories ads (9:16 MP4). Tweak every layout param live —
-          changes apply to preview and MP4 export.
+          Preview and download Meta Reels/Stories ads (9:16 MP4).
         </p>
       </div>
 
@@ -632,9 +437,9 @@ export function PaidAdSection({ cities = [] }: { cities?: string[] }) {
         </div>
       ) : null}
 
-      <div className="space-y-6">
+      <div className="flex flex-wrap gap-6 items-start">
         <div
-          className="rounded-lg border p-4 flex flex-col lg:flex-row gap-6 items-start"
+          className="rounded-lg border p-4"
           style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surface }}
         >
           <AdPreviewCard
@@ -646,15 +451,10 @@ export function PaidAdSection({ cities = [] }: { cities?: string[] }) {
             exportDisabled={exportBusy}
             onDownload={() => void handleDownload('tap_tracker')}
           />
-          <TapLayoutControls
-            layout={tapLayout}
-            onChange={(key, value) => setTapLayout((prev) => ({ ...prev, [key]: value }))}
-            onReset={() => setTapLayout({ ...DEFAULT_TAP_TRACKER_LAYOUT })}
-          />
         </div>
 
         <div
-          className="rounded-lg border p-4 flex flex-col lg:flex-row gap-6 items-start"
+          className="rounded-lg border p-4"
           style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surface }}
         >
           <AdPreviewCard
@@ -665,11 +465,6 @@ export function PaidAdSection({ cities = [] }: { cities?: string[] }) {
             exporting={exporting}
             exportDisabled={exportBusy}
             onDownload={() => void handleDownload('app')}
-          />
-          <AppLayoutControls
-            layout={appLayout}
-            onChange={(key, value) => setAppLayout((prev) => ({ ...prev, [key]: value }))}
-            onReset={() => setAppLayout({ ...DEFAULT_APP_PROMO_LAYOUT })}
           />
         </div>
       </div>

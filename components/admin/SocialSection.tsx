@@ -5,18 +5,12 @@ import { Colors } from '@/lib/colors'
 import { AdminButton, AdminSpinner } from '@/components/breweriesEventsAdminButtons'
 import { getSupabaseBrowser } from '@/lib/supabaseBrowser'
 import {
-  listBreweryFolderImages,
-  uploadBreweryImageForSocial,
-} from '@/app/admin/actions'
-import {
   APP_MOCKUP_MAX_BYTES,
   DEFAULT_BRAND_COLORS,
-  FEATURED_DESC_SUGGEST,
   IG_CAPTION_LIMIT,
   ITEMS_SELECT,
   ITEM_TYPE_LABEL,
   MAX_FEATURED,
-  MAX_UPLOAD_BYTES,
   SHORT_DESC_LIMIT,
   SOCIAL_CITIES_FALLBACK,
   buildDraftToastMessage,
@@ -25,7 +19,6 @@ import {
   functionErrorMessage,
   itemBreweryPlaceholder,
   itemCostBadge,
-  itemDescription,
   itemOriginalDescription,
   itemSecondLine,
   itemTimeLabel,
@@ -33,7 +26,6 @@ import {
   itemTitle,
   itemTitlePlaceholder,
   itemTypeOf,
-  primaryBrewery,
   type BrandColors,
   type BrandFonts,
   type BrandProfile,
@@ -46,11 +38,10 @@ import {
   DRAFT_FORMAT_OPTIONS,
   type DraftFormat,
   draftFormatLabel,
-  draftRangeLabel,
   snapDraftDate,
 } from '@/lib/draftFormats'
 import { SocialToasts, type SocialToast } from '@/components/admin/social/SocialToasts'
-import { PostReelPanel } from '@/components/admin/social/PostReelPanel'
+import { PostReelPanel, type ReelTopActions } from '@/components/admin/social/PostReelPanel'
 
 const inputStyle = {
   borderColor: Colors.dividerLight,
@@ -157,8 +148,8 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
   const [draftFormat, setDraftFormat] = useState<DraftFormat>('daily')
   const [draftDate, setDraftDate] = useState(() => snapDraftDate('daily', denverToday()))
   const [draftCity, setDraftCity] = useState(defaultCity)
-  const [useLlm, setUseLlm] = useState(true)
-  const draftRangeHint = draftRangeLabel(draftFormat, draftDate)
+  /** Included item ids when the selected post was last loaded / rebuilt — used to show Rebuild. */
+  const [baselineIncluded, setBaselineIncluded] = useState('')
 
   useEffect(() => {
     if (!cityOptions.includes(draftCity)) {
@@ -167,6 +158,7 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
   }, [cityOptions, defaultCity, draftCity])
 
   const [caption, setCaption] = useState('')
+  const [captionVisible, setCaptionVisible] = useState(false)
   const [editingItemId, setEditingItemId] = useState<string | null>(null)
 
   const [slidesStale, setSlidesStale] = useState(false)
@@ -174,6 +166,7 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
   const [captionDirty, setCaptionDirty] = useState(false)
 
   const [building, setBuilding] = useState(false)
+  const [buildingCaption, setBuildingCaption] = useState(false)
   const [rendering, setRendering] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const [savingCaption, setSavingCaption] = useState(false)
@@ -184,9 +177,9 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
 
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
   const [publishConfirm, setPublishConfirm] = useState(false)
-  const [photoPickerItemId, setPhotoPickerItemId] = useState<string | null>(null)
   const [brandOpen, setBrandOpen] = useState(false)
   const [toasts, setToasts] = useState<SocialToast[]>([])
+  const [reelActions, setReelActions] = useState<ReelTopActions | null>(null)
   const toastSeq = useRef(0)
 
   const selected = useMemo(
@@ -248,10 +241,19 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
       if (error) {
         toast('error', error.message)
         setLocalItems([])
+        setBaselineIncluded('')
         setLoadingDetail(false)
         return
       }
-      setLocalItems((data ?? []).map((r) => normalizeItem(r as Record<string, unknown>)))
+      const normalized = (data ?? []).map((r) => normalizeItem(r as Record<string, unknown>))
+      setLocalItems(normalized)
+      setBaselineIncluded(
+        normalized
+          .filter((i) => i.included)
+          .map((i) => i.id)
+          .sort()
+          .join(',')
+      )
       setItemsDirty(false)
       setLoadingDetail(false)
     },
@@ -262,6 +264,7 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
     async (post: SocialPost) => {
       setSelectedId(post.id)
       setCaption(post.caption ?? '')
+      setCaptionVisible(Boolean(post.caption?.trim()))
       setCaptionDirty(false)
       setSlidesStale(false)
       setEditingItemId(null)
@@ -308,6 +311,21 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
     return { data, errorMsg: null }
   }
 
+  async function selectBuiltPost(postId: string) {
+    const supabase = getSupabaseBrowser()
+    const { data: postRow } = await supabase
+      .from('social_posts')
+      .select('*')
+      .eq('id', postId)
+      .maybeSingle()
+    if (postRow) {
+      await selectPost(normalizePost(postRow as Record<string, unknown>))
+    } else {
+      setSelectedId(postId)
+      await loadItems(postId)
+    }
+  }
+
   async function handleBuildDraft() {
     if (building) return
     setBuilding(true)
@@ -315,7 +333,6 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
       const { data, errorMsg } = await invokeAndRefresh('build-draft', {
         date: snapDraftDate(draftFormat, draftDate),
         city: draftCity,
-        use_llm: useLlm,
         format: draftFormat,
       })
       if (errorMsg) return
@@ -328,22 +345,80 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
       toast('success', buildDraftToastMessage(result))
       if (result.warning) toast('warning', result.warning)
       await refreshPosts()
-      if (result.post_id) {
-        const supabase = getSupabaseBrowser()
-        const { data: postRow } = await supabase
-          .from('social_posts')
-          .select('*')
-          .eq('id', result.post_id)
-          .maybeSingle()
-        if (postRow) {
-          await selectPost(normalizePost(postRow as Record<string, unknown>))
-        } else {
-          setSelectedId(result.post_id)
-          await loadItems(result.post_id)
-        }
-      }
+      if (result.post_id) await selectBuiltPost(result.post_id)
     } finally {
       setBuilding(false)
+    }
+  }
+
+  async function handleRebuildDraft() {
+    if (!selected || building) return
+    if (['publishing', 'published'].includes(selected.status)) return
+    setBuilding(true)
+    try {
+      if (itemsDirty) {
+        const ok = await saveItems({ quiet: true })
+        if (!ok) return
+      }
+      const { data, errorMsg } = await invokeAndRefresh('build-draft', {
+        post_id: selected.id,
+      })
+      if (errorMsg) return
+      const result = data as {
+        post_id?: string
+        found?: { events?: number; releases?: number; deals?: number }
+        included?: number
+        rebuilt?: boolean
+        warning?: string
+      }
+      toast('success', buildDraftToastMessage({ ...result, rebuilt: true }))
+      if (result.warning) toast('warning', result.warning)
+      setSlidesStale(true)
+      await refreshPosts()
+      await selectBuiltPost(selected.id)
+    } finally {
+      setBuilding(false)
+    }
+  }
+
+  async function handleBuildCaption() {
+    if (!selected || buildingCaption) return
+    if (['publishing', 'published'].includes(selected.status)) return
+    setBuildingCaption(true)
+    try {
+      if (itemsDirty) {
+        const ok = await saveItems({ quiet: true })
+        if (!ok) return
+      }
+      const { data, errorMsg } = await invokeAndRefresh('build-draft', {
+        post_id: selected.id,
+        caption_only: true,
+      })
+      if (errorMsg) return
+      const result = data as { caption?: string; warning?: string }
+      if (result.warning) toast('warning', result.warning)
+      toast('success', 'Instagram caption built')
+      setCaptionDirty(false)
+      setCaptionVisible(true)
+      await refreshPosts()
+      const supabase = getSupabaseBrowser()
+      const { data: postRow } = await supabase
+        .from('social_posts')
+        .select('*')
+        .eq('id', selected.id)
+        .maybeSingle()
+      if (postRow) {
+        const normalized = normalizePost(postRow as Record<string, unknown>)
+        setPosts((prev) => {
+          const others = prev.filter((p) => p.id !== normalized.id)
+          return [normalized, ...others]
+        })
+        setCaption(normalized.caption ?? '')
+        setCaptionDirty(false)
+        setCaptionVisible(Boolean(normalized.caption?.trim()))
+      }
+    } finally {
+      setBuildingCaption(false)
     }
   }
 
@@ -368,7 +443,7 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
     }
   }
 
-  async function saveItems() {
+  async function saveItems(opts?: { quiet?: boolean }) {
     if (!selected || savingItems) return false
     setSavingItems(true)
     try {
@@ -395,7 +470,7 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
       }
       setItemsDirty(false)
       setSlidesStale(true)
-      toast('success', 'Items saved')
+      if (!opts?.quiet) toast('success', 'Items saved')
       await refreshPosts()
       return true
     } finally {
@@ -528,14 +603,40 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
 
   const isPublished = selected?.status === 'published'
   const hasUnsaved = captionDirty || itemsDirty
+  const hasRendered = (selected?.image_urls?.length ?? 0) > 0
   const canRender =
     !!selected && !['publishing', 'published'].includes(selected.status) && !rendering
+  const showReRender = hasRendered || slidesStale
+  const canBuildCaption =
+    !!selected &&
+    hasRendered &&
+    !['publishing', 'published', 'rendering'].includes(selected.status) &&
+    !buildingCaption &&
+    !rendering
+  const liveCaption = captionDirty ? caption : selected?.caption ?? caption
   const canPublish =
     !!selected &&
     ['pending_review', 'approved', 'failed', 'draft'].includes(selected.status) &&
-    (selected.image_urls?.length ?? 0) > 0 &&
+    hasRendered &&
+    Boolean(liveCaption?.trim()) &&
     !hasUnsaved &&
-    !publishing
+    !publishing &&
+    !slidesStale
+
+  const currentIncludedKey = useMemo(
+    () =>
+      localItems
+        .filter((i) => i.included)
+        .map((i) => i.id)
+        .sort()
+        .join(','),
+    [localItems]
+  )
+  const needsRebuild =
+    !!selected &&
+    !['publishing', 'published'].includes(selected.status) &&
+    baselineIncluded !== '' &&
+    currentIncludedKey !== baselineIncluded
 
   const featuredItems = useMemo(
     () => localItems.filter((i) => i.featured).sort((a, b) => a.position - b.position),
@@ -558,8 +659,8 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
           Social
         </h2>
         <p className="mt-1 text-sm max-w-3xl" style={{ color: Colors.textSecondary }}>
-          Build an Instagram carousel from events, beer releases, and happy hours for a day,
-          weekend, or midweek stretch, then publish to @hoppenings.
+          Build a draft, adjust featured content, render slides, then Build Caption to write the
+          Instagram caption (with brewery tags) before publishing to @hoppenings.
         </p>
       </div>
 
@@ -599,9 +700,6 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
             className="px-3 py-2 border rounded text-sm"
             style={inputStyle}
           />
-          <p className="mt-1 text-[11px] leading-tight" style={{ color: Colors.textSecondary }}>
-            {draftRangeHint}
-          </p>
         </div>
         <div>
           <label className="block text-xs font-medium mb-1" style={{ color: Colors.textSecondary }}>
@@ -620,16 +718,312 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
             ))}
           </select>
         </div>
-        <label className="flex items-center gap-2 text-sm pb-2" style={{ color: Colors.textDark }}>
-          <input type="checkbox" checked={useLlm} onChange={(e) => setUseLlm(e.target.checked)} />
-          Use AI curation
-        </label>
-        <AdminButton variant="save" loading={building} disabled={building} onClick={handleBuildDraft}>
-          Build draft
-        </AdminButton>
+        <div className="flex flex-wrap items-center gap-2 pb-0.5">
+          <AdminButton
+            variant="save"
+            loading={building}
+            disabled={building}
+            onClick={() => void (needsRebuild ? handleRebuildDraft() : handleBuildDraft())}
+          >
+            {needsRebuild ? 'Rebuild draft' : 'Build draft'}
+          </AdminButton>
+          <AdminButton
+            variant="save"
+            loading={rendering}
+            disabled={!canRender}
+            onClick={() => void handleRender()}
+          >
+            {showReRender ? 'Re-render' : 'Render'}
+          </AdminButton>
+          <AdminButton
+            variant="save"
+            loading={buildingCaption}
+            disabled={!canBuildCaption}
+            onClick={() => void handleBuildCaption()}
+          >
+            Build Caption
+          </AdminButton>
+          <AdminButton
+            variant="save"
+            loading={publishing}
+            disabled={!canPublish}
+            onClick={() => setPublishConfirm(true)}
+          >
+            Publish to Instagram
+          </AdminButton>
+          <AdminButton
+            variant="save"
+            loading={Boolean(reelActions?.building || reelActions?.preparing)}
+            disabled={!reelActions?.canBuild}
+            onClick={() => reelActions?.onBuild()}
+          >
+            {reelActions?.building ? `Build reel ${reelActions.progress}%` : 'Build reel'}
+          </AdminButton>
+          <AdminButton
+            variant="save"
+            loading={Boolean(reelActions?.publishing)}
+            disabled={!reelActions?.canPublish}
+            onClick={() => reelActions?.onPublish()}
+          >
+            Publish reel
+          </AdminButton>
+          {itemsDirty && !isPublished ? (
+            <AdminButton
+              variant="save"
+              loading={savingItems}
+              disabled={savingItems}
+              onClick={() => void saveItems()}
+            >
+              Save items
+            </AdminButton>
+          ) : null}
+          {captionVisible && captionDirty && !isPublished ? (
+            <AdminButton
+              variant="save"
+              loading={savingCaption}
+              disabled={savingCaption}
+              onClick={() => void saveCaption()}
+            >
+              Save caption
+            </AdminButton>
+          ) : null}
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)] gap-4">
+      <div className="space-y-4">
+        <div
+          className="rounded-lg border p-4 space-y-5 min-h-[320px] min-w-0 overflow-x-hidden"
+          style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surface }}
+        >
+          {!selected ? (
+            <p className="text-sm" style={{ color: Colors.textSecondary }}>
+              Select a post to review and edit.
+            </p>
+          ) : loadingDetail ? (
+            <div className="flex items-center gap-2 text-sm" style={{ color: Colors.textSecondary }}>
+              <AdminSpinner /> Loading post…
+            </div>
+          ) : (
+            <>
+              {selected.error ? (
+                <div
+                  className="rounded border px-3 py-2 text-sm"
+                  style={{ borderColor: Colors.error, backgroundColor: '#FEE2E2', color: Colors.error }}
+                >
+                  {selected.error}
+                </div>
+              ) : null}
+
+              {slidesStale && selected.status !== 'published' ? (
+                <div
+                  className="rounded border px-3 py-2 text-sm"
+                  style={{
+                    borderColor: Colors.warning,
+                    backgroundColor: '#FFF8E7',
+                    color: '#856404',
+                  }}
+                >
+                  Slides are out of date. Re-render to see changes.
+                </div>
+              ) : null}
+
+              {/* Items first */}
+              <div className="space-y-5">
+                <ItemTypeSection
+                  title="New releases"
+                  section={releases}
+                  isPublished={isPublished}
+                  editingItemId={editingItemId}
+                  setEditingItemId={setEditingItemId}
+                  onMove={moveItemWithinType}
+                  onToggleIncluded={toggleIncluded}
+                  onToggleFeatured={toggleFeatured}
+                  onUpdate={updateItem}
+                />
+                <ItemTypeSection
+                  title="Events"
+                  section={events}
+                  isPublished={isPublished}
+                  editingItemId={editingItemId}
+                  setEditingItemId={setEditingItemId}
+                  onMove={moveItemWithinType}
+                  onToggleIncluded={toggleIncluded}
+                  onToggleFeatured={toggleFeatured}
+                  onUpdate={updateItem}
+                />
+                <ItemTypeSection
+                  title="Happy hours"
+                  section={deals}
+                  isPublished={isPublished}
+                  editingItemId={editingItemId}
+                  setEditingItemId={setEditingItemId}
+                  onMove={moveItemWithinType}
+                  onToggleIncluded={toggleIncluded}
+                  onToggleFeatured={toggleFeatured}
+                  onUpdate={updateItem}
+                />
+              </div>
+
+              {/* Featured — compact photos, caption fields arrow-navigable */}
+              {featuredItems.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {featuredItems.map((item, index) => {
+                    const photo = featuredPhotoUrl(item)
+                    const desc = item.description_override ?? ''
+                    const type = itemTypeOf(item)
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex flex-col gap-2 rounded border p-3 min-w-0"
+                        style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surfaceLight }}
+                      >
+                        <div
+                          className="h-16 w-full rounded border overflow-hidden flex items-center justify-center text-[10px]"
+                          style={{
+                            borderColor: Colors.dividerLight,
+                            backgroundColor: Colors.surface,
+                            color: Colors.textMuted,
+                          }}
+                        >
+                          {photo ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={photo} alt="" className="h-full w-full object-cover" />
+                          ) : (
+                            'No photo'
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded"
+                              style={{ backgroundColor: Colors.dividerLight, color: Colors.textDark }}
+                            >
+                              {ITEM_TYPE_LABEL[type]}
+                            </span>
+                            <span className="text-sm font-semibold truncate" style={{ color: Colors.textDark }}>
+                              {itemTitle(item)}
+                            </span>
+                          </div>
+                          <p className="text-xs truncate" style={{ color: Colors.textSecondary }}>
+                            {itemSecondLine(item)}
+                          </p>
+                        </div>
+                        <textarea
+                          data-featured-caption={index}
+                          disabled={isPublished}
+                          value={desc}
+                          placeholder={itemOriginalDescription(item)}
+                          onChange={(e) =>
+                            updateItem(item.id, {
+                              description_override: e.target.value.trim() ? e.target.value : null,
+                            })
+                          }
+                          onKeyDown={(e) => {
+                            const el = e.currentTarget
+                            const atStart = el.selectionStart === 0 && el.selectionEnd === 0
+                            const atEnd =
+                              el.selectionStart === el.value.length &&
+                              el.selectionEnd === el.value.length
+                            const focusCaption = (i: number, place: 'start' | 'end') => {
+                              const target = document.querySelector<HTMLTextAreaElement>(
+                                `textarea[data-featured-caption="${i}"]`
+                              )
+                              if (!target) return
+                              target.focus()
+                              const len = target.value.length
+                              const pos = place === 'end' ? len : 0
+                              target.setSelectionRange(pos, pos)
+                            }
+                            if (
+                              (e.key === 'ArrowUp' || e.key === 'ArrowLeft') &&
+                              atStart &&
+                              index > 0
+                            ) {
+                              e.preventDefault()
+                              focusCaption(index - 1, 'end')
+                            } else if (
+                              (e.key === 'ArrowDown' || e.key === 'ArrowRight') &&
+                              atEnd &&
+                              index < featuredItems.length - 1
+                            ) {
+                              e.preventDefault()
+                              focusCaption(index + 1, 'start')
+                            }
+                          }}
+                          rows={3}
+                          className="mt-auto w-full px-2 py-1.5 border rounded text-sm"
+                          style={inputStyle}
+                        />
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : null}
+
+              {(selected.image_urls?.length ?? 0) > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {selected.image_urls.map((url, i) => (
+                    <button
+                      key={`${url}-${i}`}
+                      type="button"
+                      onClick={() => setLightboxUrl(url)}
+                      className="rounded border overflow-hidden w-[calc(50%-0.25rem)] sm:w-[140px] md:w-[160px]"
+                      style={{
+                        aspectRatio: '4 / 5',
+                        borderColor: Colors.dividerLight,
+                      }}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={url}
+                        alt={`Slide ${i + 1}`}
+                        className="h-full w-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+
+              <PostReelPanel
+                post={selected}
+                brand={brand}
+                onPostUpdated={async () => {
+                  await refreshPosts()
+                }}
+                toast={toast}
+                onTopActionsChange={setReelActions}
+              />
+
+              {captionVisible ? (
+                <div>
+                  <textarea
+                    value={caption}
+                    disabled={isPublished}
+                    onChange={(e) => {
+                      setCaption(e.target.value)
+                      setCaptionDirty(true)
+                    }}
+                    rows={5}
+                    className="w-full px-3 py-2 border rounded text-sm"
+                    style={inputStyle}
+                    aria-label="Instagram caption"
+                  />
+                  <div className="mt-1 text-right text-xs">
+                    <span
+                      style={{
+                        color:
+                          caption.length > IG_CAPTION_LIMIT ? Colors.error : Colors.textSecondary,
+                      }}
+                    >
+                      {caption.length} / {IG_CAPTION_LIMIT}
+                    </span>
+                  </div>
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+
         <div
           className="rounded-lg border overflow-hidden min-w-0"
           style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surface }}
@@ -654,18 +1048,15 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
               No posts yet. Build a draft to start.
             </p>
           ) : (
-            <ul className="max-h-[720px] overflow-y-auto divide-y" style={{ borderColor: Colors.dividerLight }}>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 divide-y sm:divide-y-0 sm:gap-px max-h-[360px] overflow-y-auto" style={{ backgroundColor: Colors.dividerLight }}>
               {posts.map((p) => {
                 const selectedRow = p.id === selectedId
                 return (
-                  <li key={p.id}>
+                  <li key={p.id} style={{ backgroundColor: selectedRow ? Colors.surfaceLight : Colors.surface }}>
                     <button
                       type="button"
                       onClick={() => void selectPost(p)}
                       className="w-full text-left px-3 py-2.5 hover:opacity-90 transition-opacity"
-                      style={{
-                        backgroundColor: selectedRow ? Colors.surfaceLight : Colors.surface,
-                      }}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-semibold" style={{ color: Colors.textDark }}>
@@ -704,394 +1095,11 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
                           </span>
                         ) : null}
                       </div>
-                      <div className="text-[11px] mt-0.5" style={{ color: Colors.textMuted }}>
-                        {p.created_at
-                          ? new Date(p.created_at).toLocaleString('en-US', {
-                              timeZone: 'America/Denver',
-                              month: 'short',
-                              day: 'numeric',
-                              hour: 'numeric',
-                              minute: '2-digit',
-                            })
-                          : ''}
-                      </div>
                     </button>
                   </li>
                 )
               })}
             </ul>
-          )}
-        </div>
-
-        <div
-          className="rounded-lg border p-4 space-y-5 min-h-[320px] min-w-0 overflow-x-hidden"
-          style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surface }}
-        >
-          {!selected ? (
-            <p className="text-sm" style={{ color: Colors.textSecondary }}>
-              Select a post to review and edit.
-            </p>
-          ) : loadingDetail ? (
-            <div className="flex items-center gap-2 text-sm" style={{ color: Colors.textSecondary }}>
-              <AdminSpinner /> Loading post…
-            </div>
-          ) : (
-            <>
-              {selected.error ? (
-                <div
-                  className="rounded border px-3 py-2 text-sm"
-                  style={{ borderColor: Colors.error, backgroundColor: '#FEE2E2', color: Colors.error }}
-                >
-                  {selected.error}
-                </div>
-              ) : null}
-
-              {slidesStale && selected.status !== 'published' ? (
-                <div
-                  className="rounded border px-3 py-2 text-sm"
-                  style={{
-                    borderColor: Colors.warning,
-                    backgroundColor: '#FFF8E7',
-                    color: '#856404',
-                  }}
-                >
-                  Slides are out of date. Re-render to see changes.
-                </div>
-              ) : null}
-
-              {selected.permalink ? (
-                <div className="mb-2">
-                  <a
-                    href={selected.permalink}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-sm font-semibold underline"
-                    style={{ color: Colors.primary }}
-                  >
-                    View on Instagram
-                  </a>
-                </div>
-              ) : null}
-
-              {/* Slides */}
-              <div>
-                <h3
-                  className="text-sm font-semibold mb-2"
-                  style={{ color: Colors.textDark, fontFamily: 'var(--font-fjalla-one)' }}
-                >
-                  Slides
-                </h3>
-                {(selected.image_urls?.length ?? 0) === 0 ? (
-                  <p className="text-sm" style={{ color: Colors.textMuted }}>
-                    Not rendered yet
-                  </p>
-                ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {selected.image_urls.map((url, i) => (
-                      <button
-                        key={`${url}-${i}`}
-                        type="button"
-                        onClick={() => setLightboxUrl(url)}
-                        className="rounded border overflow-hidden w-[calc(50%-0.25rem)] sm:w-[160px] md:w-[200px] lg:w-[220px]"
-                        style={{
-                          aspectRatio: '4 / 5',
-                          borderColor: Colors.dividerLight,
-                        }}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={url}
-                          alt={`Slide ${i + 1}`}
-                          className="h-full w-full object-cover"
-                        />
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <PostReelPanel
-                post={selected}
-                brand={brand}
-                onPostUpdated={async () => {
-                  await refreshPosts()
-                }}
-                toast={toast}
-              />
-
-              {/* Caption */}
-              <div>
-                <label className="block text-sm font-medium mb-1" style={{ color: Colors.textDark }}>
-                  Caption
-                </label>
-                <textarea
-                  value={caption}
-                  disabled={isPublished}
-                  onChange={(e) => {
-                    setCaption(e.target.value)
-                    setCaptionDirty(true)
-                  }}
-                  rows={5}
-                  className="w-full px-3 py-2 border rounded text-sm"
-                  style={inputStyle}
-                />
-                <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span style={{ color: Colors.textMuted }}>
-                    The first ~125 characters show before &apos;more&apos;.
-                  </span>
-                  <span
-                    style={{
-                      color: caption.length > IG_CAPTION_LIMIT ? Colors.error : Colors.textSecondary,
-                    }}
-                  >
-                    {caption.length} / {IG_CAPTION_LIMIT}
-                  </span>
-                </div>
-                {!isPublished ? (
-                  <div className="mt-2">
-                    <AdminButton
-                      variant="save"
-                      loading={savingCaption}
-                      disabled={!captionDirty || savingCaption}
-                      onClick={() => void saveCaption()}
-                    >
-                      Save caption
-                    </AdminButton>
-                  </div>
-                ) : null}
-              </div>
-
-              {/* Featured */}
-              <div>
-                <h3
-                  className="text-sm font-semibold mb-2"
-                  style={{ color: Colors.textDark, fontFamily: 'var(--font-fjalla-one)' }}
-                >
-                  Featured ({featuredItems.length} of {MAX_FEATURED})
-                </h3>
-                {featuredItems.length === 0 ? (
-                  <p className="text-xs" style={{ color: Colors.textMuted }}>
-                    Star up to {MAX_FEATURED} items for their own slides (cover + Tap Tracker + app ads fill the rest). Unstarred items stay off the carousel.
-                  </p>
-                ) : (
-                  <div className="space-y-4">
-                    {featuredItems.map((item) => {
-                      const photo = featuredPhotoUrl(item)
-                      const desc = item.description_override ?? ''
-                      const type = itemTypeOf(item)
-                      return (
-                        <div
-                          key={item.id}
-                          className="flex flex-wrap gap-3 rounded border p-3"
-                          style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surfaceLight }}
-                        >
-                          <div className="w-[120px] space-y-1">
-                            <div
-                              className="aspect-[4/5] rounded border overflow-hidden flex items-center justify-center text-[11px] text-center px-2"
-                              style={{
-                                borderColor: Colors.dividerLight,
-                                backgroundColor: Colors.surface,
-                                color: Colors.textMuted,
-                              }}
-                            >
-                              {photo ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img src={photo} alt="" className="h-full w-full object-cover" />
-                              ) : (
-                                'No photo: text-only slide'
-                              )}
-                            </div>
-                            {!isPublished ? (
-                              <div className="flex flex-wrap gap-1">
-                                <AdminButton
-                                  variant="edit"
-                                  onClick={() => setPhotoPickerItemId(item.id)}
-                                >
-                                  Change photo
-                                </AdminButton>
-                                {item.image_override_url ? (
-                                  <button
-                                    type="button"
-                                    className="text-[11px] underline"
-                                    style={{ color: Colors.textSecondary }}
-                                    onClick={() =>
-                                      updateItem(item.id, { image_override_url: null })
-                                    }
-                                  >
-                                    Reset
-                                  </button>
-                                ) : null}
-                              </div>
-                            ) : null}
-                          </div>
-                          <div className="flex-1 min-w-[200px] space-y-2">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span
-                                className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded"
-                                style={{ backgroundColor: Colors.dividerLight, color: Colors.textDark }}
-                              >
-                                {ITEM_TYPE_LABEL[type]}
-                              </span>
-                              <span className="text-sm font-semibold" style={{ color: Colors.textDark }}>
-                                {itemTitle(item)}
-                              </span>
-                            </div>
-                            <p className="text-xs" style={{ color: Colors.textSecondary }}>
-                              {itemSecondLine(item)}
-                            </p>
-                            <div>
-                              <div className="flex items-center justify-between gap-2">
-                                <label className="text-xs" style={{ color: Colors.textSecondary }}>
-                                  Description (featured slide)
-                                </label>
-                                {item.description_override != null && !isPublished ? (
-                                  <button
-                                    type="button"
-                                    className="text-[11px] underline"
-                                    style={{ color: Colors.textMuted }}
-                                    onClick={() =>
-                                      updateItem(item.id, { description_override: null })
-                                    }
-                                  >
-                                    reset
-                                  </button>
-                                ) : null}
-                              </div>
-                              <textarea
-                                disabled={isPublished}
-                                value={desc}
-                                placeholder={itemOriginalDescription(item)}
-                                onChange={(e) =>
-                                  updateItem(item.id, {
-                                    description_override: e.target.value.trim()
-                                      ? e.target.value
-                                      : null,
-                                  })
-                                }
-                                rows={3}
-                                className="w-full px-2 py-1.5 border rounded text-sm"
-                                style={inputStyle}
-                              />
-                              <p
-                                className="text-[11px] mt-0.5 text-right"
-                                style={{
-                                  color:
-                                    (desc || itemDescription(item)).length > FEATURED_DESC_SUGGEST
-                                      ? Colors.warning
-                                      : Colors.textMuted,
-                                }}
-                              >
-                                {(desc || itemDescription(item)).length} chars · suggest under ~
-                                {FEATURED_DESC_SUGGEST}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Items sections */}
-              <div className="space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3
-                    className="text-sm font-semibold"
-                    style={{ color: Colors.textDark, fontFamily: 'var(--font-fjalla-one)' }}
-                  >
-                    Items
-                  </h3>
-                  {!isPublished ? (
-                    <AdminButton
-                      variant="save"
-                      loading={savingItems}
-                      disabled={!itemsDirty || savingItems}
-                      onClick={() => void saveItems()}
-                    >
-                      Save items
-                    </AdminButton>
-                  ) : null}
-                </div>
-
-                <ItemTypeSection
-                  title="New releases"
-                  section={releases}
-                  isPublished={isPublished}
-                  editingItemId={editingItemId}
-                  setEditingItemId={setEditingItemId}
-                  onMove={moveItemWithinType}
-                  onToggleIncluded={toggleIncluded}
-                  onToggleFeatured={toggleFeatured}
-                  onUpdate={updateItem}
-                />
-                <ItemTypeSection
-                  title="Events"
-                  section={events}
-                  isPublished={isPublished}
-                  editingItemId={editingItemId}
-                  setEditingItemId={setEditingItemId}
-                  onMove={moveItemWithinType}
-                  onToggleIncluded={toggleIncluded}
-                  onToggleFeatured={toggleFeatured}
-                  onUpdate={updateItem}
-                />
-                <ItemTypeSection
-                  title="Happy hours"
-                  section={deals}
-                  isPublished={isPublished}
-                  editingItemId={editingItemId}
-                  setEditingItemId={setEditingItemId}
-                  onMove={moveItemWithinType}
-                  onToggleIncluded={toggleIncluded}
-                  onToggleFeatured={toggleFeatured}
-                  onUpdate={updateItem}
-                />
-              </div>
-
-              <div
-                className="flex flex-wrap gap-2 pt-2 border-t"
-                style={{ borderColor: Colors.dividerLight }}
-              >
-                {!isPublished ? (
-                  <>
-                    <AdminButton
-                      variant="add"
-                      loading={rendering}
-                      disabled={!canRender}
-                      onClick={() => void handleRender()}
-                    >
-                      {(selected.image_urls?.length ?? 0) > 0 ? 'Re-render' : 'Render'}
-                    </AdminButton>
-                    <AdminButton
-                      variant="save"
-                      loading={publishing}
-                      disabled={!canPublish}
-                      onClick={() => setPublishConfirm(true)}
-                    >
-                      Publish to Instagram
-                    </AdminButton>
-                  </>
-                ) : (
-                  <p className="text-sm" style={{ color: Colors.success }}>
-                    Published
-                    {selected.permalink ? (
-                      <>
-                        {' · '}
-                        <a
-                          href={selected.permalink}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="underline font-semibold"
-                        >
-                          View on Instagram
-                        </a>
-                      </>
-                    ) : null}
-                  </p>
-                )}
-              </div>
-            </>
           )}
         </div>
       </div>
@@ -1205,21 +1213,6 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
         </div>
       ) : null}
 
-      {(() => {
-        const pickerItem = localItems.find((i) => i.id === photoPickerItemId)
-        if (!pickerItem || !photoPickerItemId) return null
-        return (
-          <PhotoPickerModal
-            item={pickerItem}
-            onClose={() => setPhotoPickerItemId(null)}
-            onPick={(url) => {
-              updateItem(photoPickerItemId, { image_override_url: url })
-              setPhotoPickerItemId(null)
-            }}
-            toast={toast}
-          />
-        )
-      })()}
     </section>
   )
 }
@@ -1487,165 +1480,6 @@ function ItemOverrideEditor({
           </p>
         </div>
       ) : null}
-    </div>
-  )
-}
-
-function PhotoPickerModal({
-  item,
-  onClose,
-  onPick,
-  toast,
-}: {
-  item: SocialPostItem
-  onClose: () => void
-  onPick: (url: string) => void
-  toast: (kind: SocialToast['kind'], message: string) => void
-}) {
-  const brewery = primaryBrewery(item)
-  const [images, setImages] = useState<{ path: string; url: string }[]>([])
-  const [loading, setLoading] = useState(true)
-  const [uploading, setUploading] = useState(false)
-  const fileRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    async function load() {
-      if (!brewery?.id) {
-        setLoading(false)
-        return
-      }
-      const res = await listBreweryFolderImages(brewery.id)
-      if (cancelled) return
-      if (!res.ok) toast('error', res.error)
-      setImages(res.images)
-      setLoading(false)
-    }
-    void load()
-    return () => {
-      cancelled = true
-    }
-  }, [brewery?.id, toast])
-
-  async function onUpload(file: File) {
-    if (!brewery?.id) return
-    if (file.size > MAX_UPLOAD_BYTES) {
-      toast('error', 'Image must be under 6 MB')
-      return
-    }
-    const type = (file.type || '').toLowerCase()
-    const name = file.name.toLowerCase()
-    if (type === 'image/avif' || type === 'image/gif' || /\.(avif|gif)$/.test(name)) {
-      toast('error', 'AVIF and GIF are not supported')
-      return
-    }
-    const ok =
-      type === 'image/jpeg' ||
-      type === 'image/jpg' ||
-      type === 'image/png' ||
-      type === 'image/webp' ||
-      /\.(jpe?g|png|webp)$/.test(name)
-    if (!ok) {
-      toast('error', 'Only JPEG, PNG, or WebP are supported')
-      return
-    }
-    setUploading(true)
-    try {
-      const fd = new FormData()
-      fd.set('brewery_id', brewery.id)
-      fd.set('file', file)
-      const res = await uploadBreweryImageForSocial(fd)
-      if (!res.ok) {
-        toast('error', res.error)
-        return
-      }
-      onPick(res.url)
-    } finally {
-      setUploading(false)
-    }
-  }
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: Colors.overlayDark }}
-      role="dialog"
-      aria-modal
-    >
-      <div
-        className="w-full max-w-lg rounded-lg border p-4 space-y-3 max-h-[90vh] overflow-y-auto"
-        style={{ backgroundColor: Colors.surface, borderColor: Colors.dividerLight }}
-      >
-        <div className="flex items-center justify-between">
-          <h3
-            className="text-lg font-bold"
-            style={{ color: Colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
-          >
-            Change photo
-          </h3>
-          <AdminButton variant="cancel" onClick={onClose}>
-            Close
-          </AdminButton>
-        </div>
-        <p className="text-xs" style={{ color: Colors.textSecondary }}>
-          {brewery?.name || 'Brewery'} · JPEG / PNG / WebP under 6 MB
-        </p>
-        {brewery?.image_url ? (
-          <button
-            type="button"
-            onClick={() => onPick(brewery.image_url!)}
-            className="flex items-center gap-2 rounded border p-2 w-full text-left hover:opacity-90"
-            style={{ borderColor: Colors.dividerLight }}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={brewery.image_url} alt="" className="h-14 w-14 object-cover rounded" />
-            <span className="text-sm" style={{ color: Colors.textDark }}>
-              Current brewery photo
-            </span>
-          </button>
-        ) : null}
-        {loading ? (
-          <div className="flex items-center gap-2 text-sm" style={{ color: Colors.textSecondary }}>
-            <AdminSpinner /> Loading gallery…
-          </div>
-        ) : (
-          <div className="grid grid-cols-3 gap-2">
-            {images.map((img) => (
-              <button
-                key={img.path}
-                type="button"
-                onClick={() => onPick(img.url)}
-                className="aspect-square rounded border overflow-hidden"
-                style={{ borderColor: Colors.dividerLight }}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={img.url} alt="" className="h-full w-full object-cover" />
-              </button>
-            ))}
-          </div>
-        )}
-        <div>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0]
-              if (f) void onUpload(f)
-              e.target.value = ''
-            }}
-          />
-          <AdminButton
-            variant="add"
-            loading={uploading}
-            disabled={uploading || !brewery?.id}
-            onClick={() => fileRef.current?.click()}
-          >
-            Upload new
-          </AdminButton>
-        </div>
-      </div>
     </div>
   )
 }

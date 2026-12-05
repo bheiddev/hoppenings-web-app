@@ -10,7 +10,6 @@ import {
   deleteUserTapTrackerByUserId,
 } from '@/app/admin/actions'
 import { AdminLineChart } from '@/components/admin/AdminLineChart'
-import { ClearCouponTapTrackerTestDataButton } from '@/components/admin/ClearCouponTapTrackerTestDataButton'
 import { AdminButton } from '@/components/breweriesEventsAdminButtons'
 import { Colors } from '@/lib/colors'
 import type {
@@ -822,17 +821,10 @@ export function CouponsTapTrackersSection({ result }: { result: CouponsTapTracke
         <p className="mt-1 text-sm max-w-3xl" style={{ color: Colors.textSecondary }}>
           Usage is based on completed tap trackers: status <code className="text-xs">closed</code>{' '}
           with <code className="text-xs">visits_counted = visits_required</code> means a reward
-          coupon was awarded. Every row has Delete. Person rows remove that user's related
-          records; clear-all wipes all test usage.
+          coupon was awarded. Every row has Delete. Person rows remove that user&apos;s related
+          records.
         </p>
       </div>
-
-      <ClearCouponTapTrackerTestDataButton
-        couponsAwarded={summary.couponsAwarded}
-        couponsRedeemed={summary.couponsRedeemed}
-        tapTrackerRuns={tapTrackers.length}
-        enrollments={enrollments.length}
-      />
 
       <div
         className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between rounded-lg border px-4 py-3"

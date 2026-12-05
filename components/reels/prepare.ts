@@ -41,14 +41,69 @@ function demotePromosToStatic(specs: ReelSpec[], brand: PromoBrand): ReelSpec[] 
   })
 }
 
+/**
+ * For social reels: drop the carousel’s static ad JPEGs / existing promo specs and
+ * inject the two Paid Ad templates (tap tracker @ position 4, app last) as-is.
+ * Carousel/render-post keeps using static storage ads unchanged.
+ */
+export function injectPaidAds(
+  specs: ReelSpec[],
+  opts?: { city?: string | null; cta?: string | null; handle?: string | null }
+): ReelSpec[] {
+  const city = (opts?.city ?? '').trim() || 'Colorado Springs'
+  const cta = opts?.cta?.trim() || 'Get the app · Link in bio'
+  const handle = opts?.handle?.trim() || '@hoppenings'
+
+  const content = specs.filter((s) => {
+    if (s.kind === 'promo') return false
+    if (s.kind === 'static' && variantFromUrl(s.url)) return false
+    return true
+  })
+
+  const tap: ReelSpec = {
+    kind: 'promo',
+    variant: 'tap_tracker',
+    city,
+    cta,
+    handle,
+  }
+  const app: ReelSpec = {
+    kind: 'promo',
+    variant: 'app',
+    city,
+    cta,
+    handle,
+  }
+
+  const out = [...content]
+  // Match carousel placePromos: tap-tracker at 1-based position 4 → index 3.
+  out.splice(Math.min(3, out.length), 0, tap)
+  out.push(app)
+  return out
+}
+
 /** Deep-copies specs and fills imageData from image.url / image.fallback_url. */
 export async function prepareSpecs(
   specs: ReelSpec[],
   brand?: PromoBrand,
-  opts?: { demotePromos?: boolean }
+  opts?: {
+    demotePromos?: boolean
+    /** Replace static carousel ads with animated Paid Ad templates (social reels). */
+    injectPaidAds?: boolean
+    city?: string | null
+  }
 ): Promise<ReelSpec[]> {
-  const demote = opts?.demotePromos !== false
-  const preferred = demote ? demotePromosToStatic(specs, brand ?? null) : specs
+  let preferred = specs
+  if (opts?.injectPaidAds) {
+    preferred = injectPaidAds(specs, {
+      city: opts.city,
+      cta: brand?.cta_text,
+      handle: brand?.handle,
+    })
+  } else if (opts?.demotePromos !== false) {
+    preferred = demotePromosToStatic(specs, brand ?? null)
+  }
+
   const out = structuredClone(preferred) as ReelSpec[]
   await Promise.all(
     out.map(async (s) => {

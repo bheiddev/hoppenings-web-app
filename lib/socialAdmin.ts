@@ -138,7 +138,6 @@ export type BrandProfile = {
 export const SOCIAL_CITIES_FALLBACK = ['Colorado Springs'] as const
 
 export const IG_CAPTION_LIMIT = 2200
-export const FEATURED_DESC_SUGGEST = 160
 export const SHORT_DESC_LIMIT = 64
 /** Cover + 2 promo ads leave 7 item slots in a 10-slide Instagram carousel. */
 export const MAX_FEATURED = 7
@@ -418,10 +417,14 @@ export function functionErrorMessage(data: unknown, error: { message?: string } 
 export function buildDraftToastMessage(result: {
   found?: { events?: number; releases?: number; deals?: number }
   included?: number
+  rebuilt?: boolean
 }): string {
+  const included = result.included ?? 0
+  if (result.rebuilt) {
+    return `Rebuilt draft · ${included} included · caption refreshed`
+  }
   const events = result.found?.events ?? 0
   const releases = result.found?.releases ?? 0
   const deals = result.found?.deals ?? 0
-  const included = result.included ?? 0
   return `${events} events · ${releases} releases · ${deals} happy hours (${included} included)`
 }

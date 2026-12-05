@@ -4,9 +4,10 @@
 // exactly the slide's layout. The only exception is "zoom" on <img>, which gets a clipping box
 // of the image's own size so the photo can scale without spilling over neighbouring content.
 import React from "react";
-import { Img, OffthreadVideo } from "remotion";
+import { Video } from "@remotion/media";
+import { Img, Sequence } from "remotion";
 import type { Anim } from "../shared/templates";
-import { animStyle, wordStyle, type AnimStyle } from "./timing";
+import { animStyle, startFrame, wordStyle, type AnimStyle } from "./timing";
 
 type Node = { type: string; props: Record<string, unknown> } | string | number | null | undefined | false | Node[];
 
@@ -50,10 +51,10 @@ export function toReact(node: Node, ctx: AnimCtx, key?: React.Key): React.ReactN
       <Img key={key} src={rest.src as string} width={rest.width as number} height={rest.height as number}
         style={merge(style, extra)} />
     );
-    if (a?.kind === "zoom") {
+    if (a?.kind === "zoom" || a?.kind === "focus") {
       const w = (style?.width ?? rest.width) as number;
       const h = (style?.height ?? rest.height) as number;
-      // Clip box with the image's own size and corners; the image scales inside it.
+      // Clip box with the image's own size and corners; the image scales/blurs inside it.
       return (
         <div key={key} style={{
           display: "flex", width: w, height: h, flexShrink: 0, overflow: "hidden",
@@ -68,24 +69,71 @@ export function toReact(node: Node, ctx: AnimCtx, key?: React.Key): React.ReactN
     return img(a ? animStyle(a, ctx.frame, ctx.fps) : {});
   }
 
-  // Screen-recording demos for Paid Ads — Remotion OffthreadVideo (muted, loops with the scene).
+  // Screen-recording demos for Paid Ads — start playback when the slide-in begins.
   if (node.type === "video") {
     const w = (style?.width ?? rest.width) as number;
     const h = (style?.height ?? rest.height) as number;
     const videoStyle = merge(style, a ? animStyle(a, ctx.frame, ctx.fps) : {});
+    const { objectFit: _objectFit, ...restVideoStyle } = videoStyle;
+    const mediaStyle: React.CSSProperties = {
+      ...restVideoStyle,
+      width: w,
+      height: h,
+    };
+    const poster = rest.poster as string | undefined;
+    // Delay playback until the attached slide/rise/etc. animation starts.
+    const playFrom = a && ctx.animate !== false ? startFrame(a) : 0;
+
+    if (ctx.animate === false && poster) {
+      return (
+        <Img
+          key={key}
+          src={poster}
+          width={w}
+          height={h}
+          style={{ ...mediaStyle, objectFit: 'cover' }}
+        />
+      );
+    }
+
+    // Hold poster while waiting to slide in (off-screen anyway during lead frames).
+    if (ctx.frame < playFrom && poster) {
+      return (
+        <Img
+          key={key}
+          src={poster}
+          width={w}
+          height={h}
+          style={{ ...mediaStyle, objectFit: 'cover' }}
+        />
+      );
+    }
+
+    // @remotion/media Video is required for @remotion/web-renderer (MP4 download).
     return (
-      <OffthreadVideo
-        key={key}
-        src={rest.src as string}
-        muted
-        acceptableTimeShiftInSeconds={0.45}
-        style={{
-          ...videoStyle,
-          width: w,
-          height: h,
-          objectFit: (videoStyle.objectFit as React.CSSProperties['objectFit']) ?? 'cover',
-        }}
-      />
+      <Sequence key={key} from={playFrom} layout="none">
+        <Video
+          src={rest.src as string}
+          muted
+          objectFit="cover"
+          style={mediaStyle}
+        />
+      </Sequence>
+    );
+  }
+
+  // One-at-a-time child cycle (e.g. participating brewery logos).
+  if (a?.kind === "cycle") {
+    const kids = (
+      Array.isArray(children) ? children : children != null ? [children] : []
+    ) as Node[];
+    const n = Math.max(1, kids.length);
+    const interval = Math.max(1, Math.round((a.intervalSec ?? 1) * ctx.fps));
+    const idx = ctx.animate === false ? 0 : Math.floor(ctx.frame / interval) % n;
+    return React.createElement(
+      node.type,
+      { key, ...rest, style },
+      toReact(kids[idx], ctx),
     );
   }
 

@@ -8,10 +8,10 @@ import {
 
 export type { AppPromoLayout, PromoLayoutOverrides, TapTrackerLayout } from "./promoLayout.ts";
 export {
-  APP_PROMO_PARAM_META,
   DEFAULT_APP_PROMO_LAYOUT,
   DEFAULT_TAP_TRACKER_LAYOUT,
-  TAP_TRACKER_PARAM_META,
+  REEL_SAFE_BOTTOM,
+  REEL_SAFE_TOP,
   resolveAppPromoLayout,
   resolveTapTrackerLayout,
 } from "./promoLayout.ts";
@@ -118,11 +118,22 @@ function img(src: string, height: number, extra: Record<string, unknown> = {}): 
 // Reel animation tags. The JPEG render ignores them (stripAnim runs before Satori); the admin's
 // Remotion adapter reads them to animate each tagged element INTO its static position.
 //   kind:   fade | rise (up + fade) | slide (sideways) | pop (scale) | wipe (scaleX from left)
-//           | words (word-by-word blur-in, for text nodes) | zoom (slow settle on photos)
+//           | words (word-by-word blur-in, for text nodes) | zoom (Ken Burns) | focus (blur→sharp)
 //   order:  choreography step; the adapter starts it at order * ORDER_FRAMES (6) frames
 //   offset: extra frames on top of that (for staggered rows)
 // ---------------------------------------------------------------------------
-export type AnimKind = "fade" | "rise" | "slide" | "pop" | "wipe" | "words" | "zoom" | "marquee";
+export type AnimKind =
+  | "fade"
+  | "rise"
+  | "slide"
+  | "pop"
+  | "pulse"
+  | "wipe"
+  | "words"
+  | "zoom"
+  | "focus"
+  | "marquee"
+  | "cycle";
 export interface Anim {
   kind: AnimKind;
   order: number;
@@ -132,6 +143,8 @@ export interface Anim {
   distance?: number;
   /** Marquee: pixels per frame (default ~0.35 ≈ slow). */
   speed?: number;
+  /** Cycle: seconds each child stays visible (default 1). */
+  intervalSec?: number;
 }
 function anim<T extends El | null>(el: T, a: Anim): T {
   if (el) el.props.anim = a;
@@ -172,8 +185,20 @@ export function stripAnim(node: unknown): unknown {
       },
     };
   }
-  const { anim: _a, children, ...props } = el.props ?? {};
-  return { ...el, props: { ...props, ...(children === undefined ? {} : { children: stripAnim(children) }) } };
+  const { anim: a, children, ...props } = el.props ?? {};
+  // Cycle carousels → keep only the first child for static JPEG frames.
+  let nextChildren = children;
+  if (a?.kind === "cycle") {
+    const kids = Array.isArray(children) ? children : children != null ? [children] : [];
+    nextChildren = kids[0];
+  }
+  return {
+    ...el,
+    props: {
+      ...props,
+      ...(nextChildren === undefined ? {} : { children: stripAnim(nextChildren) }),
+    },
+  };
 }
 
 /** "#F9F7F2" + 0.78 -> "rgba(249, 247, 242, 0.78)" */
@@ -436,15 +461,33 @@ function featuredHeader(b: Brand, s: Extract<SlideSpec, { kind: "featured" }>): 
   ), { kind: "fade", order: 0 });
 }
 
+/** Slightly smaller type for long brewery / collab names so they can wrap cleanly. */
+function featuredBrewerySize(name: string): number {
+  const n = name.trim().length;
+  if (n > 36) return ts(30);
+  if (n > 28) return ts(32);
+  if (n > 22) return ts(34);
+  return ts(38);
+}
+
 function featuredBrewery(b: Brand, name: string): El {
-  // flexShrink: 0 on every child — browser flex can otherwise squash this row under the title
-  // (Satori is more forgiving), which showed up as a thin gold dash with clipped brewery text.
+  // Allow up to 2 lines — nowrap + overflow:hidden was clipping dual-location / collab names.
+  const fontSize = featuredBrewerySize(name);
+  const lineH = 1.2;
+  const nameW = WIDTH - PAD * 2 - 60; // full content width minus gold dash + gap
+  const lines = Math.min(2, Math.max(1, estLines(name, fontSize, 0.55, nameW)));
   return h("div", {
-    alignItems: "center", flexShrink: 0, width: "100%", fontWeight: 700, fontSize: ts(38),
+    alignItems: "flex-start", flexShrink: 0, width: "100%", fontWeight: 700, fontSize,
     letterSpacing: "0.06em", textTransform: "uppercase", color: alpha(b.colors.cream, 0.78),
   },
-    h("div", { width: 40, height: 4, flexShrink: 0, backgroundColor: b.colors.accent, marginRight: 20 }),
-    h("div", { flexShrink: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden" }, name),
+    h("div", {
+      width: 40, height: 4, flexShrink: 0, backgroundColor: b.colors.accent,
+      marginRight: 20, marginTop: Math.round(fontSize * 0.5),
+    }),
+    h("div", {
+      flexShrink: 1, minWidth: 0, flexGrow: 1, width: nameW, lineHeight: lineH,
+      maxHeight: Math.ceil(fontSize * lineH * lines) + 2, overflow: "hidden",
+    }, name),
   );
 }
 
@@ -521,7 +564,10 @@ function featuredWithPhoto(b: Brand, s: Extract<SlideSpec, { kind: "featured" }>
 
   // Roomier copy band under the shorter photo.
   const top = 40, bottom = 48;
-  const used = 64 /* time row */ + 12 + titleLines * titleSize * 0.98 + 18 + 42 /* brewery */ +
+  const brewerySize = featuredBrewerySize(it.brewery);
+  const breweryLines = Math.min(2, Math.max(1, estLines(it.brewery, brewerySize, 0.55, CONTENT_W - 60)));
+  const breweryH = brewerySize * 1.2 * breweryLines;
+  const used = 64 /* time row */ + 12 + titleLines * titleSize * 0.98 + 18 + breweryH +
     (it.meta ? 12 + 32 : 0) + 16;
   const descSize = ts(32), lineH = descSize * 1.4;
   const descLines = Math.min(5, Math.max(0, Math.floor((HEIGHT - bannerH - top - bottom - used) / lineH)));
@@ -801,7 +847,7 @@ function promoTapTracker(b: Brand, _s: Extract<SlideSpec, { kind: "promo" }>): E
   const steps = [
     ["01", "Start with $1 off", "Redeem the $1-off perk at a participating brewery to start your Tap Tracker."],
     ["02", "Log your return visits", "Open Hoppenings each time you're back at the brewery."],
-    ["03", "Unlock a free beer", "On your 4th visit, your free beer unlocks."],
+    ["03", "Unlock a free beer", "Every 4th visit get a free beer."],
   ] as const;
   const demoSrc = b.promoAssets?.demoTapTracker;
   const demoPoster = b.promoAssets?.demoTapTrackerPoster;
@@ -845,7 +891,6 @@ function promoTapTracker(b: Brand, _s: Extract<SlideSpec, { kind: "promo" }>): E
           ...steps.map(([n, title, body], i) => anim(h("div", {
             flexDirection: "column", flexShrink: 0,
             paddingTop: i === 0 ? 0 : L.stepPadY, paddingBottom: L.stepPadY,
-            borderBottom: i === steps.length - 1 ? "none" : `1px solid ${alpha(c.cream, 0.14)}`,
           },
             h("div", { alignItems: "baseline" },
               h("div", {
@@ -885,10 +930,10 @@ function promoTapTracker(b: Brand, _s: Extract<SlideSpec, { kind: "promo" }>): E
 }
 
 const APP_FEATURES = [
-  ["01", "Find breweries", "Every brewery near you, in one place."],
-  ["02", "Discover events", "See what's happening today and this weekend."],
-  ["03", "New releases", "Catch new beers as they drop."],
-  ["04", "Leaderboards", "Join brewery leaderboards."],
+  ["01", "Discover events", "See what's happening today and this weekend."],
+  ["02", "Find breweries", "Every brewery near you, in one place."],
+  ["03", "New beer releases", "Get notified when new beers hit the taps."],
+  ["04", "Community", "Make new friends. Get outside."],
 ] as const;
 
 function promoApp(b: Brand, s: Extract<SlideSpec, { kind: "promo" }>): El {
@@ -950,7 +995,6 @@ function promoApp(b: Brand, s: Extract<SlideSpec, { kind: "promo" }>): El {
           ...APP_FEATURES.map(([n, title, body], i) => anim(h("div", {
             flexDirection: "column",
             paddingTop: i === 0 ? 0 : L.featurePadY, paddingBottom: L.featurePadY,
-            borderBottom: i === APP_FEATURES.length - 1 ? "none" : `1px solid ${alpha(c.cream, 0.14)}`,
           },
             h("div", { alignItems: "baseline" },
               h("div", {
@@ -990,9 +1034,38 @@ function promo(b: Brand, s: Extract<SlideSpec, { kind: "promo" }>): El {
   return s.variant === "tap_tracker" ? promoTapTracker(b, s) : promoApp(b, s);
 }
 
+/** Day-arc chapter title card — full-bleed, giant display type, gold wipe. */
+function chapter(b: Brand, s: Extract<SlideSpec, { kind: "chapter" }>): El {
+  const c = b.colors;
+  return h("div", {
+    width: WIDTH, height: HEIGHT, flexDirection: "column",
+    justifyContent: "center", alignItems: "flex-start",
+    backgroundColor: c.primary_dark, color: "#FFFFFF", fontFamily: BODY,
+    padding: `80px ${PAD}px 96px ${PAD}px`,
+  },
+    anim(h("div", {
+      fontWeight: 700, fontSize: ts(28), letterSpacing: "0.18em",
+      textTransform: "uppercase", color: alpha(c.cream, 0.72),
+    }, s.dateEyebrow), { kind: "fade", order: 0 }),
+    anim(goldRule(b, 140), { kind: "wipe", order: 1 }),
+    anim(h("div", {
+      marginTop: 36, fontFamily: DISPLAY, fontSize: ts(120), lineHeight: 0.98,
+      letterSpacing: "0.02em", textTransform: "uppercase", color: "#FFFFFF",
+      maxWidth: WIDTH - PAD * 2,
+    }, s.title), { kind: "words", order: 2 }),
+    s.subtitle
+      ? anim(h("div", {
+        marginTop: 28, fontFamily: DISPLAY, fontSize: ts(42), lineHeight: 1.1,
+        letterSpacing: "0.06em", textTransform: "uppercase", color: c.accent,
+      }, s.subtitle), { kind: "fade", order: 3 })
+      : null,
+  );
+}
+
 export function renderSlideElement(b: Brand, s: SlideSpec): El {
   switch (s.kind) {
     case "cover": return cover(b, s);
+    case "chapter": return chapter(b, s);
     case "featured": return featured(b, s);
     case "list": return list(b, s);
     case "end": return end(b, s);
