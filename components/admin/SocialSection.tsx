@@ -14,6 +14,7 @@ import {
   SHORT_DESC_LIMIT,
   SOCIAL_CITIES_FALLBACK,
   buildDraftToastMessage,
+  carouselPreviewUrls,
   denverToday,
   featuredPhotoUrl,
   functionErrorMessage,
@@ -960,9 +961,12 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
                 </div>
               ) : null}
 
-              {(selected.image_urls?.length ?? 0) > 0 ? (
+              {(() => {
+                const previewUrls = selected ? carouselPreviewUrls(selected) : []
+                if (!previewUrls.length) return null
+                return (
                 <div className="flex flex-wrap gap-2">
-                  {selected.image_urls.map((url, i) => (
+                  {previewUrls.map((url, i) => (
                     <button
                       key={`${url}-${i}`}
                       type="button"
@@ -982,7 +986,8 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
                     </button>
                   ))}
                 </div>
-              ) : null}
+                )
+              })()}
 
               <PostReelPanel
                 post={selected}

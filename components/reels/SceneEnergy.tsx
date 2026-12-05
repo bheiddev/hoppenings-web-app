@@ -16,6 +16,8 @@ export function SceneEnergy({
   ink,
   durationInFrames,
   bridgeToNext = true,
+  handoffLabel = 'Next',
+  handoffStartFrame,
 }: {
   accent: string
   /** Text color on the accent blade (usually primary_dark). */
@@ -23,19 +25,29 @@ export function SceneEnergy({
   /** This scene’s length — do not use composition duration from useVideoConfig. */
   durationInFrames: number
   bridgeToNext?: boolean
+  /** Daypart / section name shown instead of generic "Next" when the arc turns. */
+  handoffLabel?: string
+  /** Optional absolute frame to start the blade (cover uses this for a tight open). */
+  handoffStartFrame?: number
 }) {
   const frame = useCurrentFrame()
   const { fps } = useVideoConfig()
 
   if (!bridgeToNext || durationInFrames <= 1) return null
 
-  // Last 3 beats: blade expands L→R, then holds into the wipe.
+  // Default: last 3 beats. Cover can pin an earlier absolute start into the wipe.
   const handoffBeats = 3
-  const start = Math.max(0, durationInFrames - beatsToFrames(handoffBeats))
+  const start = Math.max(
+    0,
+    typeof handoffStartFrame === 'number'
+      ? Math.min(handoffStartFrame, durationInFrames - 1)
+      : durationInFrames - beatsToFrames(handoffBeats),
+  )
   const local = frame - start
   if (local < 0) return null
 
-  const p = interpolate(local, [0, beatsToFrames(2)], [0, 1], {
+  const expandFrames = Math.max(4, Math.min(beatsToFrames(2), durationInFrames - start))
+  const p = interpolate(local, [0, expandFrames], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   })
@@ -53,6 +65,10 @@ export function SceneEnergy({
     extrapolateRight: 'clamp',
   })
   const labelScale = 0.82 + 0.18 * Math.min(1, pop)
+  const label = (handoffLabel || 'Next').trim() || 'Next'
+  const longLabel = label.length > 12
+  const labelBoxW = longLabel ? 420 : 280
+  const labelSize = longLabel ? 36 : label.length > 6 ? 40 : 42
 
   return (
     <AbsoluteFill style={{ pointerEvents: 'none' }}>
@@ -69,14 +85,14 @@ export function SceneEnergy({
         }}
       />
 
-      {/* NEXT cue rides the leading edge */}
+      {/* Daypart / Next cue rides the leading edge */}
       <div
         style={{
           position: 'absolute',
-          left: Math.max(48, bladeW - 280),
+          left: Math.max(40, bladeW - labelBoxW - 24),
           top: 0,
           height: H,
-          width: 260,
+          width: labelBoxW,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -87,10 +103,22 @@ export function SceneEnergy({
           color: ink,
           fontFamily: DISPLAY,
           textTransform: 'uppercase',
-          letterSpacing: '0.18em',
+          letterSpacing: '0.12em',
+          textAlign: 'center',
         }}
       >
-        <div style={{ fontSize: 42, fontWeight: 700, marginBottom: 18, opacity: 0.85 }}>Next</div>
+        <div
+          style={{
+            fontSize: labelSize,
+            fontWeight: 700,
+            marginBottom: 18,
+            opacity: 0.9,
+            lineHeight: 1.15,
+            maxWidth: labelBoxW,
+          }}
+        >
+          {label}
+        </div>
         <div
           style={{
             fontSize: 120,

@@ -25,7 +25,7 @@ export const PROMO_DEMO_ASPECT = 2868 / 1320;
 
 /** Paid Ad scene length — demos play for this long then the player loops. */
 export const PROMO_DEMO_DURATION_SEC = {
-  tap_tracker: 10,
+  tap_tracker: 8,
   app: 10,
 } as const;
 

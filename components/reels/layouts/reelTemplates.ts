@@ -9,8 +9,12 @@ import {
   resolveAppPromoLayout,
   resolveTapTrackerLayout,
 } from '../../../supabase/functions/_shared/promoLayout'
-import { beatsToFrames } from '../anim/timing'
-import type { CoverPreview, SlideItem, SlideSpec } from '../shared/slides'
+import {
+  beatsToFrames,
+  COVER_LIST_FRAMES,
+  COVER_LOADING_FRAMES,
+} from '../anim/timing'
+import { COVER_LIST, type CoverPreview, type SlideItem, type SlideSpec } from '../shared/slides'
 import {
   BODY,
   DISPLAY,
@@ -131,72 +135,84 @@ const HERO_PHOTO_H = 320
 function heroCard(b: Brand, pv: CoverPreview): El {
   const c = b.colors
   const inner = HERO_W - 48
-  const fit = fitText(pv.title, inner, [[ts(52), 2], [ts(44), 2], [ts(38), 2]])
+  const fit = fitText(pv.title, inner, [[ts(48), 2], [ts(40), 2], [ts(34), 2]])
+  const breweryChars = Math.floor(inner / (ts(22) * 0.52))
+  const desc = (pv.description ?? '').trim()
+  const descText = desc
+    ? truncate(desc, Math.floor(inner / (ts(20) * 0.48)) * 2)
+    : null
   return h('div', {
     width: HERO_W, flexDirection: 'column', flexShrink: 0, backgroundColor: c.tan, borderRadius: 20, overflow: 'hidden',
   },
     pv.imageData
-      ? anim({
+      ? {
         type: 'img',
         props: {
           src: pv.imageData, width: HERO_W, height: HERO_PHOTO_H,
           style: { width: HERO_W, height: HERO_PHOTO_H, objectFit: 'cover', borderTopLeftRadius: 20, borderTopRightRadius: 20 },
         },
-      }, { kind: 'focus', order: 6 })
+      }
       : h('div', {
         width: HERO_W, height: HERO_PHOTO_H, alignItems: 'center', justifyContent: 'center', padding: 28,
         backgroundColor: c.primary, fontFamily: DISPLAY, fontSize: 68, lineHeight: 1, textTransform: 'uppercase',
         color: c.accent, textAlign: 'center',
       }, pv.type === 'release' ? 'New beer' : pv.time),
-    h('div', { flexDirection: 'column', padding: '22px 24px 26px 24px' },
+    h('div', { flexDirection: 'column', padding: '20px 24px 24px 24px' },
       h('div', {
         fontWeight: 700, fontSize: ts(20), letterSpacing: '0.14em', textTransform: 'uppercase', color: c.primary,
       }, pv.type === 'release' ? 'New beer release' : pv.label),
       h('div', {
-        marginTop: 10, fontFamily: DISPLAY, fontSize: fit.size, lineHeight: 1.05, letterSpacing: '0.01em',
+        marginTop: 20, fontFamily: DISPLAY, fontSize: fit.size, lineHeight: 1.05, letterSpacing: '0.01em',
         textTransform: 'uppercase', color: c.primary_dark,
       }, fit.text),
       h('div', {
-        marginTop: 12, fontWeight: 600, fontSize: ts(22), color: c.primary, whiteSpace: 'nowrap', overflow: 'hidden',
-      }, truncate(pv.type === 'release' ? pv.brewery : `${pv.time} · ${pv.brewery}`, Math.floor(inner / 12))),
+        marginTop: 10, fontWeight: 700, fontSize: ts(22), color: c.primary,
+        whiteSpace: 'nowrap', overflow: 'hidden',
+      }, truncate(pv.brewery, breweryChars)),
+      descText
+        ? h('div', {
+          marginTop: 10, fontWeight: 500, fontSize: ts(20), lineHeight: 1.3, color: alpha(c.primary_dark, 0.72),
+        }, descText)
+        : null,
     ),
   )
 }
 
 function alsoToday(b: Brand, list: CoverPreview[]): El {
   const c = b.colors
-  const rows = list.slice(0, 3)
+  const rows = list.slice(0, COVER_LIST)
   const titleW = LIST_W - 8
+  const n = Math.max(1, rows.length)
+  // Stagger rises so the column builds across 0 → 1s.
+  const rowDur = Math.max(8, Math.round(COVER_LIST_FRAMES * 0.45))
+  const gap = Math.max(1, Math.round((COVER_LIST_FRAMES - rowDur) / Math.max(1, n - 1)))
   return h('div', { width: LIST_W, flexDirection: 'column', flexShrink: 0 },
     anim(h('div', {
       flexShrink: 0, fontWeight: 700, fontSize: ts(26), letterSpacing: '0.18em',
       textTransform: 'uppercase', color: c.accent, width: LIST_W,
-    }, 'Also today'), { kind: 'fade', order: 7 }),
-    anim(h('div', {
-      flexShrink: 0, marginTop: 16, width: 80, height: 5, backgroundColor: c.accent,
-    }), { kind: 'wipe', order: 7 }),
-    h('div', { flexDirection: 'column', marginTop: 14, width: LIST_W },
+    }, 'Also today'), { kind: 'fade', order: 0, at: 0, duration: Math.round(COVER_LIST_FRAMES * 0.35) }),
+    h('div', { flexDirection: 'column', marginTop: 28, width: LIST_W },
       ...rows.map((pv, i) => {
-        const fit = fitText(pv.title, titleW, [[ts(36), 1], [ts(30), 2], [ts(26), 2]])
+        const fit = fitText(pv.title, titleW, [[ts(32), 1], [ts(28), 2], [ts(24), 2]])
         const top = pv.type === 'release' ? 'New beer' : `${pv.label} · ${pv.time}`
         const last = i === rows.length - 1
         return anim(h('div', {
           flexDirection: 'column', flexShrink: 0, width: LIST_W,
-          paddingTop: 16, paddingBottom: 18,
+          paddingTop: 12, paddingBottom: 12,
           borderBottom: last ? 'none' : `1px solid ${alpha(c.cream, 0.16)}`,
         },
           h('div', {
-            fontWeight: 700, fontSize: ts(18), letterSpacing: '0.1em', textTransform: 'uppercase',
+            fontWeight: 700, fontSize: ts(16), letterSpacing: '0.1em', textTransform: 'uppercase',
             color: c.accent, width: LIST_W, lineHeight: 1.2,
-          }, truncate(top, Math.floor(titleW / (ts(18) * DISPLAY_EM)))),
+          }, truncate(top, Math.floor(titleW / (ts(16) * DISPLAY_EM)))),
           h('div', {
-            marginTop: 12, fontFamily: DISPLAY, fontSize: fit.size, lineHeight: DISPLAY_LH, letterSpacing: '0.01em',
+            marginTop: 8, fontFamily: DISPLAY, fontSize: fit.size, lineHeight: DISPLAY_LH, letterSpacing: '0.01em',
             textTransform: 'uppercase', color: '#FFFFFF', width: titleW,
           }, fit.text),
           h('div', {
-            marginTop: 12, fontWeight: 600, fontSize: ts(22), lineHeight: 1.25, color: alpha(c.cream, 0.72), width: LIST_W,
-          }, truncate(pv.brewery, Math.floor(titleW / (ts(22) * 0.48)))),
-        ), { kind: 'rise', order: 7, offset: beatsToFrames(0.5 + i * 0.5) })
+            marginTop: 8, fontWeight: 600, fontSize: ts(20), lineHeight: 1.25, color: alpha(c.cream, 0.72), width: LIST_W,
+          }, truncate(pv.brewery, Math.floor(titleW / (ts(20) * 0.48)))),
+        ), { kind: 'rise', order: 0, at: i * gap, duration: rowDur })
       }),
     ),
   )
@@ -211,35 +227,34 @@ function cover(b: Brand, s: Extract<SlideSpec, { kind: 'cover' }>): El {
   const bottomReserve = SAFE_BOTTOM + ctaH + 24
   const headlineSize = big ? ts(148) : ts(104)
 
-  // Build the cover piece-by-piece, then keep the hero photo + CTA alive so it
-  // doesn't freeze after the entrance.
+  // Static open (date/title/hero); Also-today builds 0→1s; loading CTA by 0.25s; wipe at 2s.
   return h('div', {
     width: REEL_LAYOUT_W, height: REEL_LAYOUT_H, flexDirection: 'column',
     backgroundColor: c.primary_dark, color: '#FFFFFF', fontFamily: BODY,
     padding: `${topPad}px ${PAD_RIGHT}px ${bottomReserve}px ${PAD_LEFT}px`,
     position: 'relative',
   },
-    anim(h('div', {
+    h('div', {
       flexShrink: 0, fontFamily: BODY, fontWeight: 700, fontSize: ts(40), letterSpacing: '0.2em',
       textTransform: 'uppercase', color: c.accent, lineHeight: 1.2,
-    }, s.dateEyebrow), { kind: 'slide', order: 0, dir: 'left' }),
+    }, s.dateEyebrow),
     h('div', {
       flexDirection: 'column', justifyContent: 'flex-start', flexShrink: 0,
       marginTop: 24,
     },
-      anim(goldRule(b, 140), { kind: 'wipe', order: 1 }),
+      goldRule(b, 140),
       h('div', {
         flexDirection: 'column', marginTop: 20, fontFamily: DISPLAY,
         fontSize: headlineSize,
         lineHeight: DISPLAY_LH, letterSpacing: '0.02em', textTransform: 'uppercase', color: '#FFFFFF',
       },
-        anim(h('div', null, "What's"), { kind: 'words', order: 2 }),
-        anim(h('div', { marginTop: 10 }, 'Hoppening?'), { kind: 'words', order: 3, offset: beatsToFrames(0.5) }),
+        h('div', null, "What's"),
+        h('div', { marginTop: 10 }, 'Hoppening?'),
       ),
-      anim(h('div', {
+      h('div', {
         marginTop: 18, fontFamily: DISPLAY, fontSize: big ? ts(64) : ts(48),
         lineHeight: DISPLAY_LH, letterSpacing: '0.04em', textTransform: 'uppercase', color: c.accent,
-      }, `In ${s.city}`), { kind: 'words', order: 4, offset: beatsToFrames(1) }),
+      }, `In ${s.city}`),
     ),
     hero
       ? h('div', {
@@ -249,7 +264,7 @@ function cover(b: Brand, s: Extract<SlideSpec, { kind: 'cover' }>): El {
         h('div', {
           justifyContent: 'space-between', alignItems: 'flex-start', width: CONTENT_W,
         },
-          anim(heroCard(b, hero), { kind: 'rise', order: 6 }),
+          heroCard(b, hero),
           list.length ? alsoToday(b, list) : null,
         ))
       : null,
@@ -260,7 +275,9 @@ function cover(b: Brand, s: Extract<SlideSpec, { kind: 'cover' }>): El {
       anim(h('div', {
         fontFamily: DISPLAY, fontSize: ts(34), letterSpacing: '0.14em', textTransform: 'uppercase',
         color: c.primary_dark, backgroundColor: c.accent, padding: '24px 40px',
-      }, "Today's lineup loading…"), { kind: 'pulse', order: 9 }),
+      }, "Today's lineup loading…"), {
+        kind: 'pulse', order: 0, at: 0, duration: COVER_LOADING_FRAMES,
+      }),
     ),
   )
 }
@@ -275,6 +292,8 @@ const PHOTO_H = 600
 const FEATURED_PAD_LEFT = PAD_LEFT + 28
 /** Extra space under the brewery photo before time/title/etc. */
 const FEATURED_PHOTO_CONTENT_DOWN = 16
+/** Cap reel event/release descriptions to about this many lines. */
+const FEATURED_DESC_LINES = 5
 
 function brewerySize(name: string): number {
   const n = name.trim().length
@@ -313,7 +332,13 @@ function featuredWithPhoto(b: Brand, s: Extract<SlideSpec, { kind: 'featured' }>
   const top = 40 + CONTENT_DOWN + FEATURED_PHOTO_CONTENT_DOWN
   const bottom = SAFE_BOTTOM
   const descSize = ts(32)
-  const desc = it.description ? cleanText(it.description) : ''
+  const descLineH = descSize * 1.4
+  const descWidth = REEL_LAYOUT_W - FEATURED_PAD_LEFT - PAD_RIGHT
+  const charsPerLine = Math.max(20, Math.floor(descWidth / (descSize * 0.52)))
+  const descFull = it.description ? cleanText(it.description) : ''
+  const desc = descFull
+    ? truncate(descFull, FEATURED_DESC_LINES * charsPerLine - 4)
+    : ''
 
   return h('div', {
     width: REEL_LAYOUT_W, height: REEL_LAYOUT_H, flexDirection: 'column',
@@ -357,8 +382,8 @@ function featuredWithPhoto(b: Brand, s: Extract<SlideSpec, { kind: 'featured' }>
         : null,
       desc
         ? anim(h('div', {
-          flexShrink: 1, minHeight: 0, marginTop: 22, fontSize: descSize, lineHeight: 1.4, color: '#FFFFFF',
-          width: '100%',
+          flexShrink: 0, marginTop: 22, fontSize: descSize, lineHeight: 1.4, color: '#FFFFFF',
+          maxHeight: FEATURED_DESC_LINES * descLineH + 2, overflow: 'hidden', width: '100%',
         }, desc), { kind: 'fade', order: 4 })
         : null,
     ),
@@ -369,7 +394,14 @@ function featuredPlain(b: Brand, s: Extract<SlideSpec, { kind: 'featured' }>): E
   const it = s.item
   const c = b.colors
   const titleSize = ts(104)
-  const desc = it.description ? cleanText(it.description) : ''
+  const descSize = ts(34)
+  const descLineH = descSize * 1.4
+  const descWidth = REEL_LAYOUT_W - FEATURED_PAD_LEFT - PAD_RIGHT
+  const charsPerLine = Math.max(20, Math.floor(descWidth / (descSize * 0.52)))
+  const descFull = it.description ? cleanText(it.description) : ''
+  const desc = descFull
+    ? truncate(descFull, FEATURED_DESC_LINES * charsPerLine - 4)
+    : ''
   return h('div', {
     width: REEL_LAYOUT_W, height: REEL_LAYOUT_H, flexDirection: 'column',
     padding: `${SAFE_TOP + CONTENT_DOWN}px ${PAD_RIGHT}px ${SAFE_BOTTOM}px ${FEATURED_PAD_LEFT}px`,
@@ -394,7 +426,8 @@ function featuredPlain(b: Brand, s: Extract<SlideSpec, { kind: 'featured' }>): E
       anim(h('div', { marginTop: 32 }, featuredBrewery(b, it.brewery)), { kind: 'rise', order: 3 }),
       desc
         ? anim(h('div', {
-          marginTop: 28, fontSize: ts(34), lineHeight: 1.4, color: '#FFFFFF',
+          marginTop: 28, fontSize: descSize, lineHeight: 1.4, color: '#FFFFFF',
+          maxHeight: FEATURED_DESC_LINES * descLineH + 2, overflow: 'hidden',
         }, desc), { kind: 'fade', order: 4 })
         : null,
     ),
@@ -496,7 +529,7 @@ function end(b: Brand, s: Extract<SlideSpec, { kind: 'end' }>): El {
 /** Shared Paid Ad CTA — solid bar, subline centered above. */
 const PROMO_CTA_H = 96
 const PROMO_CTA_FONT = 32
-const PROMO_SUB_GAP = 20
+const PROMO_SUB_GAP = 40
 const PROMO_SUB_SIZE = 22
 const PROMO_CTA_RESERVE = PROMO_CTA_H + PROMO_SUB_GAP + Math.round(PROMO_SUB_SIZE * 1.12) + 28
 /** Fixed gap between numbered list rows — sized to track phone demo height. */

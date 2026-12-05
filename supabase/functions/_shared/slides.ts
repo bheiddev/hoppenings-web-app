@@ -80,8 +80,8 @@ export interface CoverPreview {
   imageData?: string | null;  // data: URI, set by render-slide just before rendering
 }
 export const COVER_PREVIEWS = 5; // 1 hero + up to 4 in the "Also today" list
-/** Also-today rows on the cover (keep to 3 so the column fits above the CTA). */
-export const COVER_LIST = 3;
+/** Also-today rows on the cover (fits above the CTA with tighter row padding). */
+export const COVER_LIST = 4;
 export const PREVIEW_LABELS: Record<SlideItemType, string> = {
   event: "Event",
   release: "New beer",
@@ -157,7 +157,7 @@ export interface PlanInput {
   whenWord?: string | null;
 }
 
-/** How many middle slides fit after the cover and the end/promo slides (items + chapters). */
+/** How many featured item slides fit after the cover and the end/promo slides. */
 export function itemSlots(staticTail?: number): number {
   const tail = staticTail && staticTail > 0 ? staticTail : 1; // promo slides, or the end slide
   return Math.max(0, MAX_SLIDES - 1 - tail);
@@ -209,8 +209,8 @@ export function orderForDayArc<T extends { type: SlideItemType; title: string; s
 
 /**
  * Which items get their own slide, in day-arc order.
- * If anything is starred: only starred items. Cap ignores chapter cards (planSlides
- * applies the shared items+chapters budget). build-draft uses this for caption leads.
+ * Starred items lead; leftover middle slots fill with other included items so
+ * cover + items + 2 promos still targets 10 slides. build-draft uses this for captions.
  */
 export function pickSlideItems<T extends { id: string; type: SlideItemType; title: string; sort_time?: string | null }>(
   items: T[],
@@ -218,28 +218,39 @@ export function pickSlideItems<T extends { id: string; type: SlideItemType; titl
   staticTail?: number,
 ): T[] {
   const starred = new Set(featuredIds);
-  const left = itemSlots(staticTail);
+  const slots = itemSlots(staticTail);
+  const ofType = (t: SlideItemType) => items.filter((i) => i.type === t);
 
   if (starred.size > 0) {
-    const pool = items.filter((i) => starred.has(i.id));
-    return orderForDayArc(pool).slice(0, left);
+    const lead = orderForDayArc(items.filter((i) => starred.has(i.id)));
+    if (lead.length >= slots) return lead.slice(0, slots);
+    const leadIds = new Set(lead.map((i) => i.id));
+    const rest = orderForDayArc(items.filter((i) => !leadIds.has(i.id)));
+    return [...lead, ...rest].slice(0, slots);
   }
 
-  const ofType = (t: SlideItemType) => items.filter((i) => i.type === t);
   // Prefer releases + a few events + deals, then arc-sort and cap.
   const candidates = [
     ...ofType("release"),
     ...ofType("event").slice(0, MAX_EVENTS),
     ...ofType("deal"),
   ];
-  // Dedupe by id while preserving first occurrence.
   const seen = new Set<string>();
   const unique = candidates.filter((i) => {
     if (seen.has(i.id)) return false;
     seen.add(i.id);
     return true;
   });
-  return orderForDayArc(unique).slice(0, left);
+  // If still short of slots, pull remaining included events.
+  if (unique.length < slots) {
+    for (const i of ofType("event")) {
+      if (seen.has(i.id)) continue;
+      seen.add(i.id);
+      unique.push(i);
+      if (unique.length >= slots) break;
+    }
+  }
+  return orderForDayArc(unique).slice(0, slots);
 }
 
 /**
@@ -291,24 +302,10 @@ export function planSlides(p: PlanInput): SlideSpec[] {
   const longEyebrow = (p.coverEyebrow?.trim() ||
     `${d.weekday.toUpperCase()} · ${d.short.split(", ")[1].toUpperCase()}`); // "SATURDAY · NOV 21"
   const when = p.whenWord?.trim() || "today";
-  const weekday = d.weekday;
 
   const starred = new Set(p.featuredIds);
-  const slots = itemSlots(p.staticTail);
-
-  // Candidate pool (starred-only when stars exist), then shared items+chapters budget.
-  const pool = (() => {
-    if (starred.size > 0) return p.items.filter((i) => starred.has(i.id));
-    const ofType = (t: SlideItemType) => p.items.filter((i) => i.type === t);
-    const seen = new Set<string>();
-    return [...ofType("release"), ...ofType("event").slice(0, MAX_EVENTS), ...ofType("deal")].filter((i) => {
-      if (seen.has(i.id)) return false;
-      seen.add(i.id);
-      return true;
-    });
-  })();
-
-  const { items: shown, groups } = pickDayArcWithChapters(pool, slots);
+  // Day-arc order, no chapter title cards — daypart names ride the reel Next handoff instead.
+  const shown = pickSlideItems(p.items, p.featuredIds, p.staticTail);
 
   // Cover hero: a beer release always wins when there is one; otherwise the top starred event
   // (the AI's best pick), else the top event. The "Also today" list mixes types, in arc order.
@@ -340,32 +337,21 @@ export function planSlides(p: PlanInput): SlideSpec[] {
     moreCount: Math.max(0, shown.length - previews.length),
   }];
 
-  let featuredN = 0;
-  for (const group of groups) {
-    const meta = DAYPART_META[group.daypart];
+  shown.forEach((item, i) => {
     slides.push({
-      kind: "chapter",
-      daypart: group.daypart,
-      title: meta.title,
-      subtitle: `${city} · ${weekday}`,
-      dateEyebrow: longEyebrow,
+      kind: "featured",
+      n: i + 1,
+      of: shown.length,
+      label: ITEM_LABELS[item.type],
+      itemId: item.id,
+      dateEyebrow,
+      item: strip(item, true),
     });
-    for (const item of group.items) {
-      featuredN += 1;
-      slides.push({
-        kind: "featured",
-        n: featuredN,
-        of: shown.length,
-        label: meta.label,
-        itemId: item.id,
-        dateEyebrow,
-        item: strip(item, true),
-      });
-    }
-  }
+  });
 
   if (!(p.staticTail && p.staticTail > 0)) slides.push({ kind: "end", city, cta: p.cta, handle: p.handle });
-  return slides;
+  // Daypart titles belong on the reel Next handoff — never as carousel slides.
+  return slides.filter((s) => s.kind !== "chapter");
 }
 
 function strip(i: SlideItem, withImage = false): SlideItem {

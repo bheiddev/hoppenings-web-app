@@ -38,6 +38,17 @@ export type SocialPost = {
   reel_permalink: string | null
 }
 
+/** Carousel preview URLs with legacy daypart chapter title cards removed. */
+export function carouselPreviewUrls(post: Pick<SocialPost, 'image_urls' | 'slide_specs'>): string[] {
+  const urls = post.image_urls ?? []
+  const specs = Array.isArray(post.slide_specs) ? post.slide_specs : null
+  if (!specs?.length) return urls
+  return urls.filter((_, i) => {
+    const kind = (specs[i] as { kind?: string } | undefined)?.kind
+    return kind !== 'chapter'
+  })
+}
+
 export type SocialBrewery = {
   id: string
   name: string

@@ -8,6 +8,7 @@ import { linearTiming, TransitionSeries } from '@remotion/transitions'
 import { wipe } from '@remotion/transitions/wipe'
 import type { Brand } from './shared/templates'
 import { TRANSITION_FRAMES as BEAT_TRANSITION_FRAMES } from './anim/timing'
+import { handoffLabelForTransition } from './handoffLabel'
 import { sceneDuration, SlideScene, type ReelSpec } from './SlideScene'
 import { WaitForFonts } from './WaitForFonts'
 
@@ -32,9 +33,16 @@ export function DailyReel({ specs, brand }: DailyReelProps) {
   const children: ReactNode[] = []
   specs.forEach((spec, i) => {
     const isLast = i === specs.length - 1
+    const next = !isLast ? specs[i + 1] : null
+    const handoffLabel = next ? handoffLabelForTransition(spec, next) : 'Next'
     children.push(
       <TransitionSeries.Sequence key={`s${i}`} durationInFrames={sceneDuration(spec, brand)}>
-        <SlideScene spec={spec} brand={brand} bridgeToNext={!isLast} />
+        <SlideScene
+          spec={spec}
+          brand={brand}
+          bridgeToNext={!isLast}
+          handoffLabel={handoffLabel}
+        />
       </TransitionSeries.Sequence>
     )
     if (!isLast) {

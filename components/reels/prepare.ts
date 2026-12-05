@@ -2,9 +2,46 @@
 // it (imageData), so templates choose the photo layouts exactly like render-slide does.
 import { staticPromoUrlForVariant, variantFromUrl } from '../../supabase/functions/_shared/promos'
 import { DEFAULT_APP_PHONE, publicPromoAssets } from '../../supabase/functions/_shared/promoAssets'
-import type { SlideSpec } from './shared/slides'
+import {
+  COVER_LIST,
+  daypartOf,
+  PREVIEW_LABELS,
+  type CoverPreview,
+  type SlideSpec,
+} from './shared/slides'
 import { resolveColors, type Brand } from './shared/templates'
 import type { ReelSpec } from './SlideScene'
+
+/** Older drafts only packed 3 Also-today rows — top up from featured slides. */
+function ensureCoverAlsoToday(specs: ReelSpec[]): void {
+  const cover = specs.find((s) => s.kind === 'cover')
+  if (!cover || cover.kind !== 'cover') return
+  const previews = [...(cover.previews ?? [])]
+  const want = 1 + COVER_LIST
+  if (previews.length >= want) {
+    cover.previews = previews.slice(0, want)
+    return
+  }
+  const have = new Set(previews.map((p) => p.itemId).filter(Boolean) as string[])
+  for (const s of specs) {
+    if (previews.length >= want) break
+    if (s.kind !== 'featured') continue
+    if (s.itemId && have.has(s.itemId)) continue
+    const next: CoverPreview = {
+      itemId: s.itemId,
+      type: s.item.type,
+      label: PREVIEW_LABELS[s.item.type],
+      title: s.item.title,
+      time: s.item.time,
+      brewery: s.item.brewery,
+      description: s.item.description ?? s.item.blurb ?? null,
+      image: null,
+    }
+    previews.push(next)
+    if (s.itemId) have.add(s.itemId)
+  }
+  cover.previews = previews
+}
 
 /** Resolves to the first URL that loads as an image (CORS-clean), or null. */
 async function firstLoadable(urls: (string | null | undefined)[]): Promise<string | null> {
@@ -41,9 +78,28 @@ function demotePromosToStatic(specs: ReelSpec[], brand: PromoBrand): ReelSpec[] 
   })
 }
 
+/** Index to insert the tap-tracker ad: right after the morning block (or releases/cover). */
+function tapAdInsertIndex(content: ReelSpec[]): number {
+  let lastMorning = -1
+  let lastBeforeAfternoon = -1
+  for (let i = 0; i < content.length; i++) {
+    const s = content[i]
+    if (s.kind === 'cover') {
+      lastBeforeAfternoon = i
+      continue
+    }
+    if (s.kind !== 'featured') continue
+    const part = daypartOf(s.item)
+    if (part === 'morning') lastMorning = i
+    if (part === 'releases' || part === 'morning') lastBeforeAfternoon = i
+  }
+  const after = lastMorning >= 0 ? lastMorning : lastBeforeAfternoon
+  return after >= 0 ? after + 1 : Math.min(1, content.length)
+}
+
 /**
  * For social reels: drop the carousel’s static ad JPEGs / existing promo specs and
- * inject the two Paid Ad templates (tap tracker @ position 4, app last) as-is.
+ * inject the two Paid Ad templates (tap tracker after morning, app last).
  * Carousel/render-post keeps using static storage ads unchanged.
  */
 export function injectPaidAds(
@@ -56,6 +112,7 @@ export function injectPaidAds(
 
   const content = specs.filter((s) => {
     if (s.kind === 'promo') return false
+    if (s.kind === 'chapter') return false // dayparts ride the Next blade, not title cards
     if (s.kind === 'static' && variantFromUrl(s.url)) return false
     return true
   })
@@ -76,8 +133,7 @@ export function injectPaidAds(
   }
 
   const out = [...content]
-  // Match carousel placePromos: tap-tracker at 1-based position 4 → index 3.
-  out.splice(Math.min(3, out.length), 0, tap)
+  out.splice(Math.min(tapAdInsertIndex(out), out.length), 0, tap)
   out.push(app)
   return out
 }
@@ -93,18 +149,20 @@ export async function prepareSpecs(
     city?: string | null
   }
 ): Promise<ReelSpec[]> {
-  let preferred = specs
+  // Drop legacy chapter title cards from older renders (dayparts use the Next blade).
+  let preferred: ReelSpec[] = specs.filter((s) => s.kind !== 'chapter')
   if (opts?.injectPaidAds) {
-    preferred = injectPaidAds(specs, {
+    preferred = injectPaidAds(preferred, {
       city: opts.city,
       cta: brand?.cta_text,
       handle: brand?.handle,
     })
   } else if (opts?.demotePromos !== false) {
-    preferred = demotePromosToStatic(specs, brand ?? null)
+    preferred = demotePromosToStatic(preferred, brand ?? null)
   }
 
   const out = structuredClone(preferred) as ReelSpec[]
+  ensureCoverAlsoToday(out)
   await Promise.all(
     out.map(async (s) => {
       if (s.kind === 'featured') {
@@ -151,7 +209,9 @@ export function specsFromPost(post: {
   slide_specs?: unknown[] | null
   image_urls?: string[] | null
 }): ReelSpec[] {
-  const specs = Array.isArray(post.slide_specs) ? (post.slide_specs as ReelSpec[]) : []
+  const specs = Array.isArray(post.slide_specs)
+    ? (post.slide_specs as ReelSpec[]).filter((s) => s.kind !== 'chapter')
+    : []
   if (specs.length > 0) return specs
   return (post.image_urls ?? []).map((url) => ({ kind: 'static' as const, url }))
 }

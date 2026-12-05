@@ -23,13 +23,18 @@ export const DURATION = beatsToFrames(2)
 /** Word-by-word on eighth notes. */
 export const WORD_STAGGER = beatsToFrames(0.5)
 export const WORD_DURATION = beatsToFrames(2)
-/** Hold the finished slide for 2 bars (8 beats) before the next cut. */
-export const HOLD_FRAMES = beatsToFrames(8)
+/** Hold the finished slide for 1 bar (4 beats) before the next cut. */
+export const HOLD_FRAMES = beatsToFrames(4)
 /** Scene crossfade length (2 beats). */
 export const TRANSITION_FRAMES = beatsToFrames(2)
 /** @deprecated zoom is continuous Ken Burns — kept for scene-length math if a tag slips through */
 export const ZOOM_FRAMES = 1
 export const ZOOM_FROM = 1
+
+/** Cover open: loading CTA in, Also-today list build, then wipe. */
+export const COVER_LOADING_FRAMES = Math.round(REEL_FPS * 0.25)
+export const COVER_LIST_FRAMES = Math.round(REEL_FPS * 1)
+export const COVER_WIPE_AT_FRAMES = Math.round(REEL_FPS * 2)
 
 /** Horizontal fly-in distance — starts fully off the 1080-wide slide. */
 export const SLIDE_FROM_PX = 1100
@@ -43,8 +48,13 @@ export const POP_FROM = 0.62
 const ease = Easing.bezier(0.22, 0.8, 0.28, 1) // soft landing, still moves along
 
 export function startFrame(a: Anim): number {
+  if (typeof a.at === 'number') return Math.max(0, Math.round(a.at))
   // Snap each order to the beat grid (avoids cumulative round-off from ORDER_FRAMES).
   return beatsToFrames(1 + a.order) + (a.offset ?? 0)
+}
+
+export function animDuration(a: Anim): number {
+  return typeof a.duration === 'number' && a.duration > 0 ? Math.round(a.duration) : DURATION
 }
 
 /** 0 -> 1 progress of an animation that starts at `start` and lasts `dur` frames. */
@@ -72,7 +82,8 @@ function settle(p: number, mid: AnimStyle): AnimStyle {
 /** Style to merge onto a tagged element at `frame` (not used for "words"; see wordStyle). */
 export function animStyle(a: Anim, frame: number, fps: number): AnimStyle {
   const start = startFrame(a)
-  const p = progress(frame, start)
+  const dur = animDuration(a)
+  const p = progress(frame, start, dur)
   switch (a.kind) {
     case 'fade':
       return settle(p, { opacity: p })
@@ -105,11 +116,11 @@ export function animStyle(a: Anim, frame: number, fps: number): AnimStyle {
       // Pop in, then keep a soft breathe so the cover doesn't go dead after the build.
       const local = frame - start
       if (local < 0) return { opacity: 0, transform: `scale(${POP_FROM})` }
-      if (local < DURATION) {
+      if (local < dur) {
         const s = spring({
           frame: local,
           fps,
-          config: { damping: 14, stiffness: 140, mass: 0.85 },
+          config: { damping: 14, stiffness: 220, mass: 0.7 },
         })
         const scale = POP_FROM + (1 - POP_FROM) * Math.min(1, s)
         return {
@@ -118,7 +129,7 @@ export function animStyle(a: Anim, frame: number, fps: number): AnimStyle {
         }
       }
       // Half-note pulse at reel tempo (one breathe cycle every 2 beats).
-      const breathe = 1 + 0.028 * Math.sin(((local - DURATION) / BEAT_FRAMES) * Math.PI)
+      const breathe = 1 + 0.028 * Math.sin(((local - dur) / BEAT_FRAMES) * Math.PI)
       return { transform: `scale(${breathe})` }
     }
     case 'wipe':
@@ -184,7 +195,10 @@ export function lastAnimEnd(node: unknown): number {
         a.kind === 'words' && typeof props.children === 'string'
           ? (props.children as string).trim().split(/\s+/).length
           : 1
-      const dur = a.kind === 'words' ? (words - 1) * WORD_STAGGER + WORD_DURATION : DURATION
+      const dur =
+        a.kind === 'words'
+          ? (words - 1) * WORD_STAGGER + WORD_DURATION
+          : animDuration(a)
       end = Math.max(end, startFrame(a) + dur)
     }
     walk(props.children)

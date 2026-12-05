@@ -1,4 +1,4 @@
-import type { CoverPreview, SlideItem, SlideSpec } from "./slides.ts";
+import { COVER_LIST, type CoverPreview, type SlideItem, type SlideSpec } from "./slides.ts";
 import { PROMO_DEMO_ASPECT, type PromoAssets } from "./promoAssets.ts";
 import {
   resolveAppPromoLayout,
@@ -138,6 +138,10 @@ export interface Anim {
   kind: AnimKind;
   order: number;
   offset?: number;
+  /** Absolute start frame; when set, ignores the order/lead beat grid. */
+  at?: number;
+  /** Entrance length in frames (defaults to the global DURATION). */
+  duration?: number;
   dir?: "left" | "right";
   /** Marquee: loop distance in px (width of one tile set). */
   distance?: number;
@@ -368,9 +372,12 @@ function fitText(text: string, width: number, options: [number, number][]): { si
 function heroCard(b: Brand, pv: CoverPreview): El {
   const c = b.colors;
   const inner = HERO_W - 48;
-  const fit = fitText(pv.title, inner, [[ts(48), 2], [ts(42), 2], [ts(36), 2]]);
-  const sub = { fontWeight: 600, fontSize: ts(22), color: c.primary, whiteSpace: "nowrap", overflow: "hidden" };
-  const subChars = Math.floor(inner / 12);
+  const fit = fitText(pv.title, inner, [[ts(44), 2], [ts(38), 2], [ts(32), 2]]);
+  const breweryChars = Math.floor(inner / (ts(22) * 0.52));
+  const desc = (pv.description ?? "").trim();
+  const descText = desc
+    ? truncate(desc, Math.floor(inner / (ts(20) * 0.48)) * 2)
+    : null;
   const photoH = heroPhotoH();
   return h("div", {
     width: HERO_W, flexDirection: "column", flexShrink: 0, backgroundColor: c.tan, borderRadius: 18, overflow: "hidden",
@@ -388,16 +395,23 @@ function heroCard(b: Brand, pv: CoverPreview): El {
         backgroundColor: c.primary, fontFamily: DISPLAY, fontSize: 64, lineHeight: 1, textTransform: "uppercase",
         color: c.accent, textAlign: "center",
       }, pv.type === "release" ? "New beer" : pv.time),
-    h("div", { flexDirection: "column", padding: "18px 22px 22px 22px" },
+    h("div", { flexDirection: "column", padding: "16px 22px 20px 22px" },
       h("div", {
         fontWeight: 700, fontSize: ts(20), letterSpacing: "0.14em", textTransform: "uppercase", color: c.primary,
       }, pv.type === "release" ? "New beer release" : pv.label),
       h("div", {
-        marginTop: 8, fontFamily: DISPLAY, fontSize: fit.size, lineHeight: 1.05, letterSpacing: "0.01em",
+        marginTop: 18, fontFamily: DISPLAY, fontSize: fit.size, lineHeight: 1.05, letterSpacing: "0.01em",
         textTransform: "uppercase", color: c.primary_dark,
       }, fit.text),
-      h("div", { ...sub, marginTop: 10 },
-        truncate(pv.type === "release" ? pv.brewery : `${pv.time} · ${pv.brewery}`, subChars)),
+      h("div", {
+        marginTop: 8, fontWeight: 700, fontSize: ts(22), color: c.primary,
+        whiteSpace: "nowrap", overflow: "hidden",
+      }, truncate(pv.brewery, breweryChars)),
+      descText
+        ? h("div", {
+          marginTop: 8, fontWeight: 500, fontSize: ts(20), lineHeight: 1.3, color: alpha(c.primary_dark, 0.72),
+        }, descText)
+        : null,
     ),
   );
 }
@@ -405,7 +419,7 @@ function heroCard(b: Brand, pv: CoverPreview): El {
 /** Right column: other items — natural stack, even padding (no forced height / space-between). */
 function alsoToday(b: Brand, list: CoverPreview[]): El {
   const c = b.colors;
-  const rows = list.slice(0, 3);
+  const rows = list.slice(0, COVER_LIST);
   const titleW = LIST_W - 8;
 
   return h("div", {
@@ -415,33 +429,30 @@ function alsoToday(b: Brand, list: CoverPreview[]): El {
       flexShrink: 0, fontWeight: 700, fontSize: ts(24), letterSpacing: "0.18em",
       textTransform: "uppercase", color: c.accent, width: LIST_W,
     }, "Also today"), { kind: "fade", order: 6 }),
-    anim(h("div", {
-      flexShrink: 0, marginTop: 14, width: 72, height: 5, backgroundColor: c.accent,
-    }), { kind: "wipe", order: 6 }),
-    h("div", { flexDirection: "column", marginTop: 10, width: LIST_W },
+    h("div", { flexDirection: "column", marginTop: 24, width: LIST_W },
       ...rows.map((pv, i) => {
         const fit = fitText(pv.title, titleW, [
-          [ts(32), 1], [ts(28), 2], [ts(24), 2],
+          [ts(30), 1], [ts(26), 2], [ts(22), 2],
         ]);
         const top = pv.type === "release" ? "New beer" : `${pv.label} · ${pv.time}`;
         const last = i === rows.length - 1;
         return anim(h("div", {
           flexDirection: "column", flexShrink: 0, width: LIST_W,
-          paddingTop: 16, paddingBottom: 16,
+          paddingTop: 12, paddingBottom: 12,
           borderBottom: last ? "none" : `1px solid ${alpha(c.cream, 0.16)}`,
         },
           h("div", {
-            fontWeight: 700, fontSize: ts(17), letterSpacing: "0.1em", textTransform: "uppercase",
+            fontWeight: 700, fontSize: ts(16), letterSpacing: "0.1em", textTransform: "uppercase",
             color: c.accent, width: LIST_W,
-          }, truncate(top, Math.floor(titleW / (ts(17) * DISPLAY_EM)))),
+          }, truncate(top, Math.floor(titleW / (ts(16) * DISPLAY_EM)))),
           h("div", {
-            marginTop: 8, fontFamily: DISPLAY, fontSize: fit.size, lineHeight: 1.08, letterSpacing: "0.01em",
+            marginTop: 6, fontFamily: DISPLAY, fontSize: fit.size, lineHeight: 1.08, letterSpacing: "0.01em",
             textTransform: "uppercase", color: "#FFFFFF", width: titleW,
           }, fit.text),
           h("div", {
-            marginTop: 8, fontWeight: 600, fontSize: ts(20), color: alpha(c.cream, 0.72),
+            marginTop: 6, fontWeight: 600, fontSize: ts(18), color: alpha(c.cream, 0.72),
             width: LIST_W,
-          }, truncate(pv.brewery, Math.floor(titleW / (ts(20) * 0.48)))),
+          }, truncate(pv.brewery, Math.floor(titleW / (ts(18) * 0.48)))),
         ), { kind: "rise", order: 6, offset: 4 + i * 5 });
       }),
     ),
