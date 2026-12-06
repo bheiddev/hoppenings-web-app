@@ -94,8 +94,9 @@ function goldRule(b: Brand, width = 100): El {
 
 function priceBlock(b: Brand, price: string, size = 34): El {
   return h('div', {
-    fontFamily: DISPLAY, fontSize: size, letterSpacing: '0.04em', textTransform: 'uppercase',
-    color: b.colors.primary_dark, backgroundColor: b.colors.accent, padding: '12px 18px', flexShrink: 0,
+    display: 'flex', alignItems: 'center',
+    fontFamily: DISPLAY, fontSize: size, lineHeight: 1.2, letterSpacing: '0.04em', textTransform: 'uppercase',
+    color: b.colors.primary_dark, backgroundColor: b.colors.accent, padding: '16px 20px', flexShrink: 0,
   }, price)
 }
 

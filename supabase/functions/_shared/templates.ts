@@ -260,8 +260,8 @@ function wordmark(b: Brand, color: string, size = 44, logo: string | null = b.lo
 
 function priceBlock(b: Brand, price: string, size = 30): El {
   return h("div", {
-    flexShrink: 0, alignItems: "center", fontFamily: DISPLAY, fontSize: size, letterSpacing: "0.08em",
-    color: b.colors.primary_dark, backgroundColor: b.colors.accent, padding: "8px 18px", borderRadius: 6,
+    flexShrink: 0, alignItems: "center", fontFamily: DISPLAY, fontSize: size, lineHeight: 1.2, letterSpacing: "0.08em",
+    color: b.colors.primary_dark, backgroundColor: b.colors.accent, padding: "14px 20px", borderRadius: 6,
   }, price);
 }
 
