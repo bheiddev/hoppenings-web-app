@@ -4,10 +4,11 @@
 // whose move matches the chosen yellow handoff style.
 import './fonts.css'
 import type { ReactNode } from 'react'
-import { AbsoluteFill } from 'remotion'
+import { AbsoluteFill, interpolate, useVideoConfig } from 'remotion'
+import { Audio } from '@remotion/media'
 import { linearTiming, TransitionSeries } from '@remotion/transitions'
 import type { Brand } from './shared/templates'
-import { TRANSITION_FRAMES as BEAT_TRANSITION_FRAMES } from './anim/timing'
+import { BEAT_FRAMES, TRANSITION_FRAMES as BEAT_TRANSITION_FRAMES } from './anim/timing'
 import { handoffLabelForTransition } from './handoffLabel'
 import {
   DEFAULT_HANDOFF_STYLES,
@@ -26,6 +27,10 @@ export const REEL_WIDTH = 1080
 export const REEL_HEIGHT = 1920
 export const TRANSITION_FRAMES = BEAT_TRANSITION_FRAMES
 
+/** Licensed AudioJungle bed (91 BPM) — goes into every exported reel. */
+export const REEL_AUDIO_SRC = '/assets/audio/reel-track.mp3'
+const AUDIO_FADE_OUT_FRAMES = FPS
+
 export interface DailyReelProps {
   specs: ReelSpec[] // from prepareSpecs(post.slide_specs)
   brand: Brand // from brandFromRow(brand_profiles row)
@@ -35,11 +40,46 @@ export interface DailyReelProps {
   handoffTransitions?: HandoffTransitionId[]
 }
 
+/**
+ * Sequence lengths stretched so every scene starts (and every cut begins) on the
+ * music's beat grid. Each scene only ever grows, never shrinks.
+ */
+export function beatSnappedDurations({ specs, brand }: DailyReelProps): number[] {
+  let startBeat = 0
+  return specs.map((spec, i) => {
+    const raw = sceneDuration(spec, brand)
+    const start = Math.round(startBeat * BEAT_FRAMES)
+    if (i === specs.length - 1) {
+      return Math.round(Math.ceil((start + raw) / BEAT_FRAMES - 1e-6) * BEAT_FRAMES) - start
+    }
+    const nextBeat = Math.ceil((start + raw - TRANSITION_FRAMES) / BEAT_FRAMES - 1e-6)
+    startBeat = nextBeat
+    return Math.round(nextBeat * BEAT_FRAMES) - start + TRANSITION_FRAMES
+  })
+}
+
 /** Total frames: scenes minus the overlap of each transition. */
-export function reelDuration({ specs, brand }: DailyReelProps): number {
-  if (!specs.length) return FPS
-  const scenes = specs.reduce((sum, s) => sum + sceneDuration(s, brand), 0)
-  return Math.max(FPS, scenes - TRANSITION_FRAMES * Math.max(0, specs.length - 1))
+export function reelDuration(props: DailyReelProps): number {
+  if (!props.specs.length) return FPS
+  const scenes = beatSnappedDurations(props).reduce((sum, d) => sum + d, 0)
+  return Math.max(FPS, scenes - TRANSITION_FRAMES * Math.max(0, props.specs.length - 1))
+}
+
+function ReelAudio() {
+  const { durationInFrames } = useVideoConfig()
+  return (
+    <Audio
+      src={REEL_AUDIO_SRC}
+      loop
+      loopVolumeCurveBehavior="extend"
+      volume={(f) =>
+        interpolate(f, [durationInFrames - AUDIO_FADE_OUT_FRAMES, durationInFrames], [1, 0], {
+          extrapolateLeft: 'clamp',
+          extrapolateRight: 'clamp',
+        })
+      }
+    />
+  )
 }
 
 export function DailyReel({
@@ -49,6 +89,7 @@ export function DailyReel({
   handoffTransitions = DEFAULT_HANDOFF_TRANSITIONS,
 }: DailyReelProps) {
   const children: ReactNode[] = []
+  const durations = beatSnappedDurations({ specs, brand })
   specs.forEach((spec, i) => {
     const isLast = i === specs.length - 1
     const next = !isLast ? specs[i + 1] : null
@@ -56,7 +97,7 @@ export function DailyReel({
     const handoffStyle = pickHandoffStyle(handoffStyles, i)
     const cut = handoffCut(pickHandoffTransition(handoffTransitions, i), brand.colors.accent)
     children.push(
-      <TransitionSeries.Sequence key={`s${i}`} durationInFrames={sceneDuration(spec, brand)}>
+      <TransitionSeries.Sequence key={`s${i}`} durationInFrames={durations[i]!}>
         <SlideScene
           spec={spec}
           brand={brand}
@@ -64,6 +105,7 @@ export function DailyReel({
           handoffLabel={handoffLabel}
           handoffWipeFrom={cut.wipeFrom}
           handoffStyle={handoffStyle}
+          sequenceFrames={durations[i]}
         />
       </TransitionSeries.Sequence>
     )
@@ -87,6 +129,7 @@ export function DailyReel({
         }}
       >
         {specs.length === 0 ? null : <TransitionSeries>{children}</TransitionSeries>}
+        {specs.length === 0 ? null : <ReelAudio />}
       </AbsoluteFill>
     </WaitForFonts>
   )

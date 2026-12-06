@@ -4,8 +4,10 @@
 import { Easing, interpolate, spring } from 'remotion'
 import type { Anim } from '../shared/templates'
 
-/** Content choreography locked to this tempo (matches a 170 BPM music bed). */
-export const REEL_BPM = 170
+/** Reel music bed tempo. */
+export const MUSIC_BPM = 91
+/** Choreography runs double-time on the music so motion stays punchy (2 grid beats per music beat). */
+export const REEL_BPM = MUSIC_BPM * 2
 export const REEL_FPS = 30
 /** Exact frames per quarter-note; prefer beatsToFrames() over using this raw. */
 export const BEAT_FRAMES = (REEL_FPS * 60) / REEL_BPM

@@ -61,6 +61,7 @@ export function SlideScene({
   handoffLabel = 'Next',
   handoffWipeFrom = 'left',
   handoffStyle = 'blade',
+  sequenceFrames,
 }: {
   spec: ReelSpec
   brand: Brand
@@ -74,11 +75,16 @@ export function SlideScene({
   handoffWipeFrom?: HandoffWipeFrom
   /** Yellow handoff design direction. */
   handoffStyle?: HandoffStyleId
+  /** Actual sequence length when the reel snaps scenes to the beat grid. */
+  sequenceFrames?: number
 }) {
   const frame = useCurrentFrame()
   const { fps } = useVideoConfig()
   const tree = useMemo(() => slideTree(spec, brand), [spec, brand])
-  const durationInFrames = useMemo(() => sceneDuration(spec, brand), [spec, brand])
+  const durationInFrames = useMemo(
+    () => sequenceFrames ?? sceneDuration(spec, brand),
+    [sequenceFrames, spec, brand],
+  )
 
   const bg =
     (tree?.props?.style as React.CSSProperties | undefined)?.backgroundColor ??
@@ -120,7 +126,7 @@ export function SlideScene({
           handoffStartFrame={
             // Cover: blade leads the wipe by ~0.35s after the list has settled.
             spec.kind === 'cover'
-              ? Math.max(0, COVER_WIPE_AT_FRAMES - Math.round(REEL_FPS * 0.35))
+              ? Math.max(0, durationInFrames - TRANSITION_FRAMES - Math.round(REEL_FPS * 0.35))
               : undefined
           }
         />
