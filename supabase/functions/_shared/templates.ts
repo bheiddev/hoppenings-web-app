@@ -857,7 +857,7 @@ function promoTapTracker(b: Brand, _s: Extract<SlideSpec, { kind: "promo" }>): E
   const L = resolveTapTrackerLayout(b.promoLayout?.tap_tracker);
   const steps = [
     ["01", "Start with $1 off", "Redeem the $1-off perk at a participating brewery to start your Tap Tracker."],
-    ["02", "Log your return visits", "Open Hoppenings each time you're back at the brewery."],
+    ["02", "Log your visits", "Open Hoppenings each time you're back at the brewery."],
     ["03", "Unlock a free beer", "Every 4th visit get a free beer."],
   ] as const;
   const demoSrc = b.promoAssets?.demoTapTracker;
