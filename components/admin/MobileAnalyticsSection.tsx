@@ -89,8 +89,8 @@ function BreakdownTable({
               </tr>
             </thead>
             <tbody style={{ color: Colors.textDark }}>
-              {rows.map((row) => (
-                <tr key={row.value} className="border-t" style={{ borderColor: Colors.dividerLight }}>
+              {rows.map((row, i) => (
+                <tr key={`${row.value}::${i}`} className="border-t" style={{ borderColor: Colors.dividerLight }}>
                   <td className="p-2 truncate max-w-[16rem]" title={row.value}>
                     {formatLabel ? formatLabel(row.value) : row.value}
                   </td>

@@ -10,7 +10,7 @@ function daypartFromSpec(spec: ReelSpec): DaypartId | null {
 /**
  * Yellow Next-blade copy for the cut into `next`.
  * When the upcoming slide starts a new daypart, announce it
- * ("In the morning", "This evening", …); otherwise keep "Next".
+ * ("Day start", "Tonight", …); otherwise keep "Next".
  */
 export function handoffLabelForTransition(current: ReelSpec, next: ReelSpec): string {
   if (next.kind === 'chapter') return next.title

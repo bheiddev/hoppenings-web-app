@@ -103,8 +103,8 @@ function SeoTable({
               </tr>
             </thead>
             <tbody style={{ color: Colors.textDark }}>
-              {rows.map((row) => (
-                <tr key={row.label} className="border-t" style={{ borderColor: Colors.dividerLight }}>
+              {rows.map((row, i) => (
+                <tr key={`${row.label}::${i}`} className="border-t" style={{ borderColor: Colors.dividerLight }}>
                   <td className="p-2 truncate max-w-[16rem]" title={row.label}>
                     {formatLabel ? formatLabel(row.label) : row.label}
                   </td>

@@ -16,7 +16,8 @@ import {
   sceneFrames,
   TRANSITION_FRAMES,
 } from './anim/timing'
-import { SceneEnergy } from './SceneEnergy'
+import { HandoffEnergy, type HandoffStyleId } from './handoff'
+import type { HandoffWipeFrom } from './wipeDirection'
 
 /** Matches DailyReel FPS — kept local to avoid a circular import. */
 const REEL_FPS = 30
@@ -45,7 +46,7 @@ export function sceneDuration(spec: ReelSpec, brand: Brand): number {
       return Math.ceil(PROMO_DEMO_DURATION_SEC[spec.variant] * REEL_FPS)
     }
   }
-  // Cover: wipe begins at 2s (sequence length includes the overlapping transition).
+  // Cover: wipe begins at 2.75s (sequence length includes the overlapping transition).
   if (spec.kind === 'cover') {
     return COVER_WIPE_AT_FRAMES + TRANSITION_FRAMES
   }
@@ -58,6 +59,8 @@ export function SlideScene({
   animate = true,
   bridgeToNext = true,
   handoffLabel = 'Next',
+  handoffWipeFrom = 'left',
+  handoffStyle = 'blade',
 }: {
   spec: ReelSpec
   brand: Brand
@@ -67,6 +70,10 @@ export function SlideScene({
   bridgeToNext?: boolean
   /** Yellow blade copy — daypart name when the arc turns, else "Next". */
   handoffLabel?: string
+  /** Match the upcoming wipe direction on the accent blade. */
+  handoffWipeFrom?: HandoffWipeFrom
+  /** Yellow handoff design direction. */
+  handoffStyle?: HandoffStyleId
 }) {
   const frame = useCurrentFrame()
   const { fps } = useVideoConfig()
@@ -102,12 +109,14 @@ export function SlideScene({
         />
       )}
       {animate !== false ? (
-        <SceneEnergy
+        <HandoffEnergy
           accent={brand.colors.accent}
           ink={brand.colors.primary_dark}
           durationInFrames={durationInFrames}
           bridgeToNext={bridgeToNext}
           handoffLabel={handoffLabel}
+          wipeFrom={handoffWipeFrom}
+          styleId={handoffStyle}
           handoffStartFrame={
             // Cover: blade leads the wipe by ~0.35s after the list has settled.
             spec.kind === 'cover'

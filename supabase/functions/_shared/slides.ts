@@ -52,11 +52,11 @@ export const ITEM_LABELS: Record<SlideItemType, string> = {
 
 /** Day-arc chapter titles (also used as featured labels for timed items). */
 export const DAYPART_META: Record<DaypartId, { title: string; label: string }> = {
-  releases: { title: "New releases", label: "Beer release" },
-  morning: { title: "In the morning", label: "In the morning" },
-  afternoon: { title: "This afternoon", label: "This afternoon" },
-  evening: { title: "This evening", label: "This evening" },
-  late_night: { title: "Late night", label: "Late night" },
+  releases: { title: "Fresh pours", label: "Beer release" },
+  morning: { title: "Day start", label: "Day start" },
+  afternoon: { title: "Midday", label: "Midday" },
+  evening: { title: "Tonight", label: "Tonight" },
+  late_night: { title: "After dark", label: "After dark" },
 };
 
 export const DAYPART_ORDER: DaypartId[] = [

@@ -93,7 +93,7 @@ export const DEFAULT_APP_PROMO_LAYOUT: AppPromoLayout = {
   phoneW: 340,
   titleSize: 64,
   titleLineGap: 14,
-  featuresAfterTitle: 48,
+  featuresAfterTitle: 88,
   featurePadY: 28,
   featureNumSize: 34,
   featureTitleSize: 38,

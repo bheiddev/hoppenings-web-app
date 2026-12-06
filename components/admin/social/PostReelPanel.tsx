@@ -16,6 +16,35 @@ import { brandFromRow, prepareSpecs, specsFromPost } from '@/components/reels/pr
 import { useBuildReel } from '@/components/reels/useBuildReel'
 import type { BrandProfile, SocialPost } from '@/lib/socialAdmin'
 import { getSupabaseBrowser } from '@/lib/supabaseBrowser'
+import {
+  DEFAULT_HANDOFF_STYLES,
+  DEFAULT_HANDOFF_TRANSITIONS,
+  HandoffStyleToggles,
+  type HandoffStyleId,
+  type HandoffTransitionId,
+} from './HandoffStyleToggles'
+
+/** Session-persisted checkbox list (survives reloads within the tab). */
+function useStoredList<T extends string>(key: string, fallback: T[]) {
+  const [value, setValue] = useState<T[]>(fallback)
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(key)
+      const parsed = raw ? (JSON.parse(raw) as T[]) : null
+      if (Array.isArray(parsed) && parsed.length) setValue(parsed)
+    } catch {
+      /* ignore */
+    }
+  }, [key])
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(key, JSON.stringify(value))
+    } catch {
+      /* ignore */
+    }
+  }, [key, value])
+  return [value, setValue] as const
+}
 
 const Player = dynamic(
   () => import('@remotion/player').then((m) => m.Player),
@@ -56,6 +85,14 @@ export function PostReelPanel({
   const { buildReel, building, progress, error, isSafari } = useBuildReel()
   const [publishing, setPublishing] = useState(false)
   const [showSafeZones, setShowSafeZones] = useState(false)
+  const [handoffStyles, setHandoffStyles] = useStoredList<HandoffStyleId>(
+    'hoppenings.reel.handoffStyles',
+    DEFAULT_HANDOFF_STYLES,
+  )
+  const [handoffTransitions, setHandoffTransitions] = useStoredList<HandoffTransitionId>(
+    'hoppenings.reel.handoffTransitions',
+    DEFAULT_HANDOFF_TRANSITIONS,
+  )
   const [reelProps, setReelProps] = useState<DailyReelProps | null>(null)
   const [preparing, setPreparing] = useState(true)
   const safari = isSafari || isSafariBrowser()
@@ -75,7 +112,9 @@ export function PostReelPanel({
           }),
           brandFromRow(brand),
         ])
-        if (!cancelled) setReelProps({ specs, brand: brandObj })
+        if (!cancelled) {
+          setReelProps({ specs, brand: brandObj, handoffStyles, handoffTransitions })
+        }
       } catch (err) {
         if (!cancelled) {
           setReelProps(null)
@@ -90,6 +129,11 @@ export function PostReelPanel({
     }
     // Re-prepare when slide data or brand assets change.
   }, [post.id, post.slide_specs, post.image_urls, brand])
+
+  // Keep handoff selections live without re-fetching media.
+  useEffect(() => {
+    setReelProps((prev) => (prev ? { ...prev, handoffStyles, handoffTransitions } : prev))
+  }, [handoffStyles, handoffTransitions])
 
   const durationInFrames = reelProps ? reelDuration(reelProps) : FPS
   const hasSlides = (post.image_urls?.length ?? 0) > 0 || (post.slide_specs?.length ?? 0) > 0
@@ -327,6 +371,13 @@ export function PostReelPanel({
             />
             Show Instagram safe-zone overlay
           </label>
+
+          <HandoffStyleToggles
+            styles={handoffStyles}
+            onStylesChange={setHandoffStyles}
+            transitions={handoffTransitions}
+            onTransitionsChange={setHandoffTransitions}
+          />
 
           {post.reel_permalink ? (
             <a

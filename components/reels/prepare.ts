@@ -4,11 +4,13 @@ import { staticPromoUrlForVariant, variantFromUrl } from '../../supabase/functio
 import { DEFAULT_APP_PHONE, publicPromoAssets } from '../../supabase/functions/_shared/promoAssets'
 import {
   COVER_LIST,
-  daypartOf,
   PREVIEW_LABELS,
   type CoverPreview,
   type SlideSpec,
 } from './shared/slides'
+
+/** 1-based carousel/reel slot for the Free Beer / tap-tracker ad. */
+const TAP_AD_POSITION = 6
 import { resolveColors, type Brand } from './shared/templates'
 import type { ReelSpec } from './SlideScene'
 
@@ -78,28 +80,9 @@ function demotePromosToStatic(specs: ReelSpec[], brand: PromoBrand): ReelSpec[] 
   })
 }
 
-/** Index to insert the tap-tracker ad: right after the morning block (or releases/cover). */
-function tapAdInsertIndex(content: ReelSpec[]): number {
-  let lastMorning = -1
-  let lastBeforeAfternoon = -1
-  for (let i = 0; i < content.length; i++) {
-    const s = content[i]
-    if (s.kind === 'cover') {
-      lastBeforeAfternoon = i
-      continue
-    }
-    if (s.kind !== 'featured') continue
-    const part = daypartOf(s.item)
-    if (part === 'morning') lastMorning = i
-    if (part === 'releases' || part === 'morning') lastBeforeAfternoon = i
-  }
-  const after = lastMorning >= 0 ? lastMorning : lastBeforeAfternoon
-  return after >= 0 ? after + 1 : Math.min(1, content.length)
-}
-
 /**
  * For social reels: drop the carousel’s static ad JPEGs / existing promo specs and
- * inject the two Paid Ad templates (tap tracker after morning, app last).
+ * inject the two Paid Ad templates (tap tracker at slide 6, app last).
  * Carousel/render-post keeps using static storage ads unchanged.
  */
 export function injectPaidAds(
@@ -133,7 +116,7 @@ export function injectPaidAds(
   }
 
   const out = [...content]
-  out.splice(Math.min(tapAdInsertIndex(out), out.length), 0, tap)
+  out.splice(Math.min(TAP_AD_POSITION - 1, out.length), 0, tap)
   out.push(app)
   return out
 }

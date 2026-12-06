@@ -23,7 +23,7 @@ function isSameStatic(a: Promo, b: Promo): boolean {
 
 /**
  * Static promo slides from brand storage URLs.
- * Tap-tracker–like URLs pin at position 4; app-like URLs go last. No animated templates.
+ * Tap-tracker–like URLs pin at position 6; app-like URLs go last. No animated templates.
  */
 // deno-lint-ignore no-explicit-any
 export function promoSlides(brand: Record<string, any> | null | undefined): Promo[] {
@@ -74,7 +74,7 @@ export function promoSlides(brand: Record<string, any> | null | undefined): Prom
   });
 
   const list: Promo[] = [];
-  if (tap) list.push({ kind: "static", url: tap.url, position: 4 });
+  if (tap) list.push({ kind: "static", url: tap.url, position: 6 });
   for (const p of other) list.push(p);
   if (app) list.push({ kind: "static", url: app.url, position: "last" });
 

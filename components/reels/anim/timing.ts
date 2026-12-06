@@ -23,8 +23,8 @@ export const DURATION = beatsToFrames(2)
 /** Word-by-word on eighth notes. */
 export const WORD_STAGGER = beatsToFrames(0.5)
 export const WORD_DURATION = beatsToFrames(2)
-/** Hold the finished slide for 1 bar (4 beats) before the next cut. */
-export const HOLD_FRAMES = beatsToFrames(4)
+/** Hold the finished slide for 1 bar (4 beats) + 0.5s before the next cut. */
+export const HOLD_FRAMES = beatsToFrames(4) + Math.round(REEL_FPS * 0.5)
 /** Scene crossfade length (2 beats). */
 export const TRANSITION_FRAMES = beatsToFrames(2)
 /** @deprecated zoom is continuous Ken Burns — kept for scene-length math if a tag slips through */
@@ -33,8 +33,10 @@ export const ZOOM_FROM = 1
 
 /** Cover open: loading CTA in, Also-today list build, then wipe. */
 export const COVER_LOADING_FRAMES = Math.round(REEL_FPS * 0.25)
+/** Hold before Also-today rows start so the open doesn’t feel mid-stream. */
+export const COVER_LIST_DELAY_FRAMES = Math.round(REEL_FPS * 0.5)
 export const COVER_LIST_FRAMES = Math.round(REEL_FPS * 1)
-export const COVER_WIPE_AT_FRAMES = Math.round(REEL_FPS * 2)
+export const COVER_WIPE_AT_FRAMES = Math.round(REEL_FPS * 2.75)
 
 /** Horizontal fly-in distance — starts fully off the 1080-wide slide. */
 export const SLIDE_FROM_PX = 1100

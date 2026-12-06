@@ -11,6 +11,7 @@ import {
 } from '../../../supabase/functions/_shared/promoLayout'
 import {
   beatsToFrames,
+  COVER_LIST_DELAY_FRAMES,
   COVER_LIST_FRAMES,
   COVER_LOADING_FRAMES,
 } from '../anim/timing'
@@ -35,8 +36,11 @@ const SAFE_BOTTOM = REEL_SAFE_BOTTOM
 const SAFE_RIGHT = Math.round(REEL_LAYOUT_W * 0.13) // ~140
 const PAD_LEFT = 72
 const PAD_RIGHT = SAFE_RIGHT
-/** Nudge featured / list / end content below the safe-top band. */
-const CONTENT_DOWN = 20
+/**
+ * Extra top inset so cover / featured / end align with Paid Ad titles.
+ * Ads center their block under SAFE_TOP (~80px of air); match that here.
+ */
+const CONTENT_DOWN = 80
 
 function ts(size: number): number {
   return Math.round(size * 1.12)
@@ -183,14 +187,17 @@ function alsoToday(b: Brand, list: CoverPreview[]): El {
   const rows = list.slice(0, COVER_LIST)
   const titleW = LIST_W - 8
   const n = Math.max(1, rows.length)
-  // Stagger rises so the column builds across 0 → 1s.
+  // Hold 0.5s, then stagger rises across the next 1s.
+  const delay = COVER_LIST_DELAY_FRAMES
   const rowDur = Math.max(8, Math.round(COVER_LIST_FRAMES * 0.45))
   const gap = Math.max(1, Math.round((COVER_LIST_FRAMES - rowDur) / Math.max(1, n - 1)))
   return h('div', { width: LIST_W, flexDirection: 'column', flexShrink: 0 },
     anim(h('div', {
       flexShrink: 0, fontWeight: 700, fontSize: ts(26), letterSpacing: '0.18em',
       textTransform: 'uppercase', color: c.accent, width: LIST_W,
-    }, 'Also today'), { kind: 'fade', order: 0, at: 0, duration: Math.round(COVER_LIST_FRAMES * 0.35) }),
+    }, 'Also today'), {
+      kind: 'fade', order: 0, at: delay, duration: Math.round(COVER_LIST_FRAMES * 0.35),
+    }),
     h('div', { flexDirection: 'column', marginTop: 28, width: LIST_W },
       ...rows.map((pv, i) => {
         const fit = fitText(pv.title, titleW, [[ts(32), 1], [ts(28), 2], [ts(24), 2]])
@@ -212,7 +219,7 @@ function alsoToday(b: Brand, list: CoverPreview[]): El {
           h('div', {
             marginTop: 8, fontWeight: 600, fontSize: ts(20), lineHeight: 1.25, color: alpha(c.cream, 0.72), width: LIST_W,
           }, truncate(pv.brewery, Math.floor(titleW / (ts(20) * 0.48)))),
-        ), { kind: 'rise', order: 0, at: i * gap, duration: rowDur })
+        ), { kind: 'rise', order: 0, at: delay + i * gap, duration: rowDur })
       }),
     ),
   )
@@ -223,11 +230,11 @@ function cover(b: Brand, s: Extract<SlideSpec, { kind: 'cover' }>): El {
   const big = !hero
   const c = b.colors
   const ctaH = 92
-  const topPad = SAFE_TOP
+  const topPad = SAFE_TOP + CONTENT_DOWN
   const bottomReserve = SAFE_BOTTOM + ctaH + 24
   const headlineSize = big ? ts(148) : ts(104)
 
-  // Static open (date/title/hero); Also-today builds 0→1s; loading CTA by 0.25s; wipe at 2s.
+  // Static open (date/title/hero); Also-today after 0.5s; loading CTA by 0.25s; wipe at 2.75s.
   return h('div', {
     width: REEL_LAYOUT_W, height: REEL_LAYOUT_H, flexDirection: 'column',
     backgroundColor: c.primary_dark, color: '#FFFFFF', fontFamily: BODY,
@@ -329,7 +336,7 @@ function featuredWithPhoto(b: Brand, s: Extract<SlideSpec, { kind: 'featured' }>
   const title = truncate(it.title, 60)
   const titleSize = ts(title.length <= 16 ? 96 : title.length <= 28 ? 86 : 76)
   const timeSize = ts(64)
-  const top = 40 + CONTENT_DOWN + FEATURED_PHOTO_CONTENT_DOWN
+  const top = 40 + FEATURED_PHOTO_CONTENT_DOWN
   const bottom = SAFE_BOTTOM
   const descSize = ts(32)
   const descLineH = descSize * 1.4
@@ -343,7 +350,7 @@ function featuredWithPhoto(b: Brand, s: Extract<SlideSpec, { kind: 'featured' }>
   return h('div', {
     width: REEL_LAYOUT_W, height: REEL_LAYOUT_H, flexDirection: 'column',
     backgroundColor: c.primary_dark, color: '#FFFFFF', fontFamily: BODY,
-    paddingTop: SAFE_TOP,
+    paddingTop: SAFE_TOP + CONTENT_DOWN,
   },
     h('div', { width: REEL_LAYOUT_W, height: PHOTO_H, minHeight: PHOTO_H, flexShrink: 0 },
       anim({
@@ -541,7 +548,9 @@ const PROMO_PHONE_PULL = Math.max(0, PAD_RIGHT - PROMO_PHONE_RIGHT)
 const LOGO_CYCLE_SIZE = 112
 const LOGO_HEADER_SIZE = Math.round(20 * 1.15) // ~23
 /** Pull the CTA bar in from the left so it doesn’t span full content width. */
-const PROMO_CTA_LEFT_INSET = 80
+const PROMO_CTA_LEFT_INSET = 95
+/** Extra chop on the right end of the CTA (px). */
+const PROMO_CTA_RIGHT_INSET = 15
 /** Drop the CTA block toward the bottom edge (px subtracted from bottom pad). */
 const PROMO_CTA_DOWN = 28
 /** Participating brewery logos (white-on-black). More can be appended as assets land. */
@@ -626,9 +635,11 @@ function participatingBreweries(b: Brand, columnWidth: number): El {
 
 function promoCtaFooter(b: Brand, ctaText: string, bottomPad: number): El {
   const c = b.colors
-  const ctaW = CONTENT_W - PROMO_CTA_LEFT_INSET
+  const ctaW = CONTENT_W - PROMO_CTA_LEFT_INSET - PROMO_CTA_RIGHT_INSET
   return h('div', {
-    position: 'absolute', left: PAD_LEFT + PROMO_CTA_LEFT_INSET, right: PAD_RIGHT,
+    position: 'absolute',
+    left: PAD_LEFT + PROMO_CTA_LEFT_INSET,
+    right: PAD_RIGHT + PROMO_CTA_RIGHT_INSET,
     bottom: Math.max(16, bottomPad - PROMO_CTA_DOWN),
     flexDirection: 'column', alignItems: 'stretch', width: ctaW,
   },
