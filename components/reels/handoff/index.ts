@@ -12,5 +12,5 @@ export {
   type HandoffTransitionId,
   type HandoffTransitionMeta,
 } from './catalog'
-export { HandoffEnergy } from './HandoffEnergy'
+export { HANDOFF_EARLY_SEC, HandoffEnergy } from './HandoffEnergy'
 export { handoffCut, type HandoffCut } from './presentation'

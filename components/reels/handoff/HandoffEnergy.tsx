@@ -18,6 +18,8 @@ import type { HandoffWipeFrom } from '../wipeDirection'
 
 const W = 1080
 const H = 1920
+/** Extra lead so the overlay sits fully formed before the cut. */
+export const HANDOFF_EARLY_SEC = 0.5
 
 type Props = {
   accent: string
@@ -35,12 +37,13 @@ function useHandoffLocal(
   handoffStartFrame?: number,
 ) {
   const frame = useCurrentFrame()
+  const { fps } = useVideoConfig()
   const handoffBeats = 3
   const start = Math.max(
     0,
     typeof handoffStartFrame === 'number'
       ? Math.min(handoffStartFrame, durationInFrames - 1)
-      : durationInFrames - beatsToFrames(handoffBeats),
+      : durationInFrames - beatsToFrames(handoffBeats) - Math.round(fps * HANDOFF_EARLY_SEC),
   )
   const local = frame - start
   const expandFrames = Math.max(4, Math.min(beatsToFrames(2), durationInFrames - start))

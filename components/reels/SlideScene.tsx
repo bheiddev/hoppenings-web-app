@@ -16,7 +16,7 @@ import {
   sceneFrames,
   TRANSITION_FRAMES,
 } from './anim/timing'
-import { HandoffEnergy, type HandoffStyleId } from './handoff'
+import { HANDOFF_EARLY_SEC, HandoffEnergy, type HandoffStyleId } from './handoff'
 import type { HandoffWipeFrom } from './wipeDirection'
 
 /** Matches DailyReel FPS — kept local to avoid a circular import. */
@@ -124,9 +124,12 @@ export function SlideScene({
           wipeFrom={handoffWipeFrom}
           styleId={handoffStyle}
           handoffStartFrame={
-            // Cover: blade leads the wipe by ~0.35s after the list has settled.
+            // Cover: blade leads the wipe by ~0.35s (+ the shared early lead) after the list has settled.
             spec.kind === 'cover'
-              ? Math.max(0, durationInFrames - TRANSITION_FRAMES - Math.round(REEL_FPS * 0.35))
+              ? Math.max(
+                  0,
+                  durationInFrames - TRANSITION_FRAMES - Math.round(REEL_FPS * (0.35 + HANDOFF_EARLY_SEC)),
+                )
               : undefined
           }
         />

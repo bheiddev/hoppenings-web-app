@@ -135,7 +135,9 @@ const COL_GAP = 36
 const HERO_W = Math.floor((CONTENT_W - COL_GAP) / 2)
 const LIST_W = HERO_W
 /** Shorter hero so the cover row clears the bottom IG chrome. */
-const HERO_PHOTO_H = 320
+const HERO_PHOTO_H = 280
+/** Loading CTA sits this far below the standard bottom safe line (still above IG caption chrome). */
+const COVER_CTA_DROP = 60
 
 function heroCard(b: Brand, pv: CoverPreview): El {
   const c = b.colors
@@ -232,7 +234,8 @@ function cover(b: Brand, s: Extract<SlideSpec, { kind: 'cover' }>): El {
   const c = b.colors
   const ctaH = 92
   const topPad = SAFE_TOP + CONTENT_DOWN
-  const bottomReserve = SAFE_BOTTOM + ctaH + 24
+  const ctaBottom = SAFE_BOTTOM - COVER_CTA_DROP
+  const bottomReserve = ctaBottom + ctaH + 24
   const headlineSize = big ? ts(148) : ts(104)
 
   // Static open (date/title/hero); Also-today after 0.5s; loading CTA by 0.25s; wipe at 2.75s.
@@ -277,7 +280,7 @@ function cover(b: Brand, s: Extract<SlideSpec, { kind: 'cover' }>): El {
         ))
       : null,
     h('div', {
-      position: 'absolute', left: PAD_LEFT, right: PAD_RIGHT, bottom: SAFE_BOTTOM,
+      position: 'absolute', left: PAD_LEFT, right: PAD_RIGHT, bottom: ctaBottom,
       alignItems: 'center', justifyContent: 'center', height: ctaH,
     },
       anim(h('div', {

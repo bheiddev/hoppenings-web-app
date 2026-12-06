@@ -47,7 +47,7 @@ export const HANDOFF_STYLES: HandoffStyleMeta[] = [
   {
     id: 'shutter',
     name: 'Shutter close',
-    blurb: 'Top + bottom gold bars slam toward the middle.',
+    blurb: 'Top + bottom gold bars slam toward the middle. Skipped on Flip cuts.',
     icon: 'Rows2',
   },
   {
@@ -141,11 +141,28 @@ function pickRotating<T extends string>(
   return safe[index % safe.length]!
 }
 
+/** Overlay styles whose motion fights a given cut — the rotation skips them on that cut. */
+export const HANDOFF_STYLE_CLASHES: Partial<Record<HandoffTransitionId, HandoffStyleId[]>> = {
+  flip: ['shutter'],
+}
+
 export function pickHandoffStyle(
   enabled: HandoffStyleId[] | null | undefined,
   transitionIndex: number,
+  transition?: HandoffTransitionId,
 ): HandoffStyleId {
-  return pickRotating(enabled, HANDOFF_STYLE_IDS, DEFAULT_HANDOFF_STYLES, transitionIndex)
+  const picked = pickRotating(enabled, HANDOFF_STYLE_IDS, DEFAULT_HANDOFF_STYLES, transitionIndex)
+  const clashes = transition ? HANDOFF_STYLE_CLASHES[transition] : undefined
+  if (!clashes?.includes(picked)) return picked
+  const list = (enabled ?? []).filter((id) => HANDOFF_STYLE_IDS.includes(id))
+  const safe = list.length ? list : DEFAULT_HANDOFF_STYLES
+  const start = safe.indexOf(picked)
+  for (let step = 1; step < safe.length; step++) {
+    const candidate = safe[(start + step) % safe.length]!
+    if (!clashes.includes(candidate)) return candidate
+  }
+  // Only clashing styles are checked: fall back to the blade, which follows any cut direction.
+  return 'blade'
 }
 
 export function pickHandoffTransition(

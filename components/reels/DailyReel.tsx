@@ -94,8 +94,9 @@ export function DailyReel({
     const isLast = i === specs.length - 1
     const next = !isLast ? specs[i + 1] : null
     const handoffLabel = next ? handoffLabelForTransition(spec, next) : 'Next'
-    const handoffStyle = pickHandoffStyle(handoffStyles, i)
-    const cut = handoffCut(pickHandoffTransition(handoffTransitions, i), brand.colors.accent)
+    const transition = pickHandoffTransition(handoffTransitions, i)
+    const handoffStyle = pickHandoffStyle(handoffStyles, i, transition)
+    const cut = handoffCut(transition, brand.colors.accent)
     children.push(
       <TransitionSeries.Sequence key={`s${i}`} durationInFrames={durations[i]!}>
         <SlideScene
