@@ -422,12 +422,54 @@ export function pipelineStepIndex(status: SocialPostStatus): number {
   return 0
 }
 
-export function functionErrorMessage(data: unknown, error: { message?: string } | null): string {
-  if (data && typeof data === 'object' && 'error' in data) {
-    const e = (data as { error: unknown }).error
-    if (typeof e === 'string' && e.trim()) return e
+function messageFromBody(body: unknown): string | null {
+  if (!body || typeof body !== 'object') return null
+  if ('error' in body && typeof (body as { error: unknown }).error === 'string') {
+    const msg = (body as { error: string }).error.trim()
+    if (msg) return msg
   }
-  return error?.message || 'Request failed'
+  if ('message' in body && typeof (body as { message: unknown }).message === 'string') {
+    const msg = (body as { message: string }).message.trim()
+    if (msg && msg !== 'Edge Function returned a non-2xx status code') return msg
+  }
+  return null
+}
+
+/** Prefer the edge function's JSON error over the generic invoke wrapper. */
+export async function functionErrorMessage(
+  data: unknown,
+  error: { message?: string; context?: unknown } | null,
+): Promise<string> {
+  const direct = messageFromBody(data)
+  if (direct) return direct
+
+  const ctx = error?.context
+  if (ctx && typeof ctx === 'object') {
+    const res = ctx as {
+      clone?: () => { json?: () => Promise<unknown>; text?: () => Promise<string> }
+      json?: () => Promise<unknown>
+      text?: () => Promise<string>
+    }
+    try {
+      const readable = typeof res.clone === 'function' ? res.clone() : res
+      if (typeof readable.json === 'function') {
+        const msg = messageFromBody(await readable.json())
+        if (msg) return msg
+      }
+    } catch {
+      try {
+        const readable = typeof res.clone === 'function' ? res.clone() : res
+        if (typeof readable.text === 'function') {
+          const text = (await readable.text()).trim()
+          if (text && !text.startsWith('<')) return text.slice(0, 400)
+        }
+      } catch {
+        /* fall through to the generic invoke message */
+      }
+    }
+  }
+
+  return error?.message?.trim() || 'Request failed'
 }
 
 export function buildDraftToastMessage(result: {

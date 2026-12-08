@@ -447,7 +447,7 @@ export function SocialSection({
   ): Promise<{ data: unknown; errorMsg: string | null }> {
     const supabase = getSupabaseBrowser()
     const { data, error } = await supabase.functions.invoke(name, { body })
-    const errMsg = functionErrorMessage(data, error)
+    const errMsg = await functionErrorMessage(data, error)
     if (error || (data && typeof data === 'object' && 'error' in (data as object))) {
       toast('error', errMsg)
       await refreshPosts()

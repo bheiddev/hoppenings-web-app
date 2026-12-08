@@ -81,6 +81,23 @@ function mapRows(rows: GscApiRow[] | null | undefined): SeoRow[] {
 }
 
 const QUERY_PAGE_SIZE = 25000
+/** Search Analytics rejects anything older than about 16 months. */
+const GSC_HISTORY_MONTHS = 16
+/** One daily row per day in that window (API max is 25,000). */
+const DATE_ROW_LIMIT = 5000
+
+/**
+ * Longest range Search Console will return: 16 months back through today.
+ * End on today and request fresh rows so the last few days are included.
+ * Start one day inside the cap so the call isn't rejected for being too old.
+ */
+function searchConsoleWindow(now = new Date()): { startDate: string; endDate: string } {
+  const end = new Date(now)
+  const start = new Date(now)
+  start.setUTCMonth(start.getUTCMonth() - GSC_HISTORY_MONTHS)
+  start.setUTCDate(start.getUTCDate() + 1)
+  return { startDate: isoDate(start), endDate: isoDate(end) }
+}
 
 type SearchConsoleClient = ReturnType<typeof google.searchconsole>
 
@@ -105,6 +122,7 @@ async function fetchAllQueryRows(
         startDate,
         endDate,
         dimensions: ['query'],
+        dataState: 'all',
         rowLimit: QUERY_PAGE_SIZE,
         startRow,
       },
@@ -130,14 +148,8 @@ export async function getSeoAnalyticsSummary(): Promise<SeoAnalyticsResult> {
 
   const { siteUrl, clientEmail, privateKey } = config
 
-  // GSC usually lags ~2–3 days; end on day-3 for mostly final data.
-  // 28-day window (inclusive), matching brewery mobile analytics.
-  const end = new Date()
-  end.setUTCDate(end.getUTCDate() - 3)
-  const start = new Date(end)
-  start.setUTCDate(start.getUTCDate() - 27)
-  const startDate = isoDate(start)
-  const endDate = isoDate(end)
+  // Search Console retains ~16 months — the longest window the API allows.
+  const { startDate, endDate } = searchConsoleWindow()
 
   try {
     const auth = new google.auth.JWT({
@@ -147,7 +159,7 @@ export async function getSeoAnalyticsSummary(): Promise<SeoAnalyticsResult> {
     })
     const searchconsole = google.searchconsole({ version: 'v1', auth })
 
-    const base = { startDate, endDate }
+    const base = { startDate, endDate, dataState: 'all' as const }
     const [totalsRes, queryRows, pagesRes, datesRes] = await Promise.all([
       searchconsole.searchanalytics.query({
         siteUrl,
@@ -160,7 +172,7 @@ export async function getSeoAnalyticsSummary(): Promise<SeoAnalyticsResult> {
       }),
       searchconsole.searchanalytics.query({
         siteUrl,
-        requestBody: { ...base, dimensions: ['date'], rowLimit: 100 },
+        requestBody: { ...base, dimensions: ['date'], rowLimit: DATE_ROW_LIMIT },
       }),
     ])
 
@@ -180,7 +192,7 @@ export async function getSeoAnalyticsSummary(): Promise<SeoAnalyticsResult> {
         position: totals?.position ?? 0,
         queries,
         pages: mapRows(pagesRes.data.rows),
-        dates: mapRows(datesRes.data.rows),
+        dates: mapRows(datesRes.data.rows).sort((a, b) => b.label.localeCompare(a.label)),
       },
     }
   } catch (err) {
