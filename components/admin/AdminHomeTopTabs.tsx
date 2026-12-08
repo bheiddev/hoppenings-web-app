@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState, type ReactNode } from 'react'
-import { Colors } from '@/lib/colors'
+import { useStaffTheme } from '@/components/admin/StaffTheme'
 
 const TAB_STORAGE_KEY = 'hoppenings-admin-home-tab'
 
@@ -53,6 +53,7 @@ export function AdminHomeTopTabs({
   }
 
   const active = tabs.find((t) => t.id === tab) ?? tabs[0]
+  const { colors } = useStaffTheme()
   if (!active) return null
 
   return (
@@ -73,9 +74,9 @@ export function AdminHomeTopTabs({
               onClick={() => selectTab(t.id)}
               className="px-4 py-2 text-sm font-semibold border transition-opacity hover:opacity-90"
               style={{
-                borderColor: selected ? Colors.primaryDark : Colors.dividerLight,
-                backgroundColor: selected ? Colors.primaryDark : Colors.surface,
-                color: selected ? Colors.onPrimary : Colors.textDark,
+                borderColor: selected ? colors.primaryDark : colors.divider,
+                backgroundColor: selected ? colors.primaryDark : colors.surface,
+                color: selected ? colors.onPrimary : colors.textDark,
                 fontFamily: 'var(--font-fjalla-one)',
               }}
             >

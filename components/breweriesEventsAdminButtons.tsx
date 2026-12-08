@@ -27,20 +27,20 @@ export function AdminSpinner({ className = 'h-3 w-3' }: { className?: string }) 
 
 export type AdminButtonVariant = 'edit' | 'delete' | 'accept' | 'reject' | 'add' | 'cancel' | 'save'
 
-// Tailwind classes (not inline styles) so hover states can change background, text, and border.
+// CSS vars (--staff-btn-*) are set by StaffThemeProvider so brewery branding can override.
 const variantClass: Record<AdminButtonVariant, string> = {
   edit:
-    'text-[#2D2926] bg-[#FFFFFF] border-[#5D2525] hover:enabled:bg-[#F2EEE9] hover:enabled:border-[#3A1515]',
+    'text-[#2D2926] bg-[#FFFFFF] border-[var(--staff-btn-secondary,#5D2525)] hover:enabled:bg-[#F2EEE9] hover:enabled:border-[var(--staff-btn-primary,#3A1515)]',
   delete:
     'text-[#2D2926] bg-[#FFFFFF] border-[#C62828] hover:enabled:bg-[#C62828]/10 hover:enabled:text-[#C62828] hover:enabled:border-[#B71C1C]',
   accept:
     'text-[#2D2926] bg-[#FFFFFF] border-[#2D5A27] hover:enabled:bg-[#2D5A27]/10 hover:enabled:text-[#2D5A27] hover:enabled:border-[#1B3D18]',
   reject:
     'text-[#2D2926] bg-[#FFFFFF] border-[#C62828] hover:enabled:bg-[#C62828]/10 hover:enabled:text-[#C62828] hover:enabled:border-[#B71C1C]',
-  add: 'text-[#FFFFFF] bg-[#5D2525] border-transparent hover:enabled:brightness-[0.92]',
+  add: 'text-[#FFFFFF] bg-[var(--staff-btn-primary,#5D2525)] border-transparent hover:enabled:brightness-[0.92]',
   cancel:
     'text-[#2D2926] bg-[#F2EEE9] border-[#E5DFD6] hover:enabled:bg-[#E5DFD6] hover:enabled:border-[#D4CDC2]',
-  save: 'text-[#FFFFFF] bg-[#5D2525] border-transparent hover:enabled:brightness-[0.92]',
+  save: 'text-[#FFFFFF] bg-[var(--staff-btn-primary,#5D2525)] border-transparent hover:enabled:brightness-[0.92]',
 }
 
 export function AdminButton({

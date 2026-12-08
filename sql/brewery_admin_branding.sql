@@ -4,16 +4,40 @@
 create table if not exists public.brewery_admin_branding (
   brewery_id uuid primary key references public.breweries (id) on delete cascade,
   primary_color text null,
+  secondary_color text null,
   accent_color text null,
+  highlight_color text null,
   logo_url text null,
   logo_on_dark_url text null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint brewery_admin_branding_primary_color_hex
     check (primary_color is null or primary_color ~* '^#[0-9a-f]{6}$'),
+  constraint brewery_admin_branding_secondary_color_hex
+    check (secondary_color is null or secondary_color ~* '^#[0-9a-f]{6}$'),
   constraint brewery_admin_branding_accent_color_hex
-    check (accent_color is null or accent_color ~* '^#[0-9a-f]{6}$')
+    check (accent_color is null or accent_color ~* '^#[0-9a-f]{6}$'),
+  constraint brewery_admin_branding_highlight_color_hex
+    check (highlight_color is null or highlight_color ~* '^#[0-9a-f]{6}$')
 );
+
+-- Idempotent upgrades for existing tables created before secondary/highlight existed.
+alter table public.brewery_admin_branding
+  add column if not exists secondary_color text null;
+alter table public.brewery_admin_branding
+  add column if not exists highlight_color text null;
+
+alter table public.brewery_admin_branding
+  drop constraint if exists brewery_admin_branding_secondary_color_hex;
+alter table public.brewery_admin_branding
+  add constraint brewery_admin_branding_secondary_color_hex
+    check (secondary_color is null or secondary_color ~* '^#[0-9a-f]{6}$');
+
+alter table public.brewery_admin_branding
+  drop constraint if exists brewery_admin_branding_highlight_color_hex;
+alter table public.brewery_admin_branding
+  add constraint brewery_admin_branding_highlight_color_hex
+    check (highlight_color is null or highlight_color ~* '^#[0-9a-f]{6}$');
 
 create or replace function public.set_brewery_admin_branding_updated_at()
 returns trigger

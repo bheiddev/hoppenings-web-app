@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { AdminHomeTopTabs, type AdminHomeTab } from '@/components/admin/AdminHomeTopTabs'
+import { BreweryVisitsSection } from '@/components/admin/BreweryVisitsSection'
 import { CouponsTapTrackersSection } from '@/components/admin/CouponsTapTrackersSection'
 import { RegionAdminPanel } from '@/components/admin/RegionAdminPanel'
 import { SeoAnalyticsSection } from '@/components/admin/SeoAnalyticsSection'
@@ -21,6 +22,7 @@ import {
 import {
   fetchStaffBreweryBranding,
   fetchStaffBreweryContent,
+  fetchStaffBreweryVisits,
   fetchStaffCouponsTapTrackers,
   fetchStaffMobileAnalytics,
   fetchStaffSeoAnalytics,
@@ -29,6 +31,8 @@ import type { BreweryMobileAnalyticsResult } from '@/lib/ga4'
 import type { SeoAnalyticsResult } from '@/lib/gsc'
 import type { CouponsTapTrackersResult } from '@/lib/adminCouponsTapTrackers'
 import { emptyCouponsTapTrackersResult } from '@/lib/adminCouponsTapTrackers'
+import type { BreweryVisitsResult } from '@/lib/adminBreweryVisits'
+import { emptyBreweryVisitsResult } from '@/lib/adminBreweryVisits'
 import type { BreweryWithData } from '@/lib/breweriesEventsRegions'
 import { generateBrewerySlug } from '@/lib/slug'
 import type { SeoBreweryRef } from '@/lib/seoBreweryQueryMatches'
@@ -58,6 +62,7 @@ function StaffAdminShell({
   seo,
   seoBrewery,
   coupons,
+  visits,
   loadingData,
   branding,
   onBrandingSaved,
@@ -72,6 +77,7 @@ function StaffAdminShell({
   seo: (SeoAnalyticsResult & { note?: string }) | null
   seoBrewery: SeoBreweryRef | null
   coupons: CouponsTapTrackersResult | null
+  visits: BreweryVisitsResult | null
   loadingData: boolean
   branding: BreweryAdminBranding | null
   onBrandingSaved: (next: BreweryAdminBranding) => void
@@ -79,7 +85,12 @@ function StaffAdminShell({
   const { colors, logoOnDarkUrl } = useStaffTheme()
 
   const brandName = selected?.name ?? breweries[0]?.name ?? 'Brewery'
-  useSyncStaffNavBrand({ name: brandName, logoOnDarkUrl })
+  useSyncStaffNavBrand({
+    name: brandName,
+    logoOnDarkUrl,
+    headerColor: colors.primaryDark,
+    accentColor: colors.accent,
+  })
 
   const contentLabel =
     breweries.length > 1
@@ -118,10 +129,10 @@ function StaffAdminShell({
       ),
     },
     {
-      id: 'mobile',
-      label: 'Mobile App Analytics',
+      id: 'analytics',
+      label: 'Analytics',
       panel: (
-        <div className="space-y-4">
+        <div className="space-y-10">
           {locationPicker}
           {loadingData ? (
             <p className="text-xs" style={{ color: colors.textMuted }}>
@@ -129,15 +140,6 @@ function StaffAdminShell({
             </p>
           ) : null}
           <StaffMobileAnalyticsSection result={mobile} />
-        </div>
-      ),
-    },
-    {
-      id: 'seo',
-      label: 'Website Analytics',
-      panel: (
-        <div className="space-y-4">
-          {locationPicker}
           {seoBrewery ? (
             <div className="space-y-3">
               {seo && 'note' in seo && seo.ok && seo.note ? (
@@ -152,7 +154,7 @@ function StaffAdminShell({
             </div>
           ) : (
             <p className="text-sm" style={{ color: colors.textMuted }}>
-              Select a location.
+              Select a location for website analytics.
             </p>
           )}
         </div>
@@ -162,14 +164,22 @@ function StaffAdminShell({
       id: 'coupons-tap-trackers',
       label: 'Tap Tracker',
       panel: (
-        <div className="space-y-4">
-          {locationPicker}
-          <CouponsTapTrackersSection
-            result={coupons ?? emptyCouponsTapTrackersResult(loadingData ? 'Loading…' : null)}
-            staffMode
-            lockedBreweryId={breweryId}
-          />
-        </div>
+        <CouponsTapTrackersSection
+          result={coupons ?? emptyCouponsTapTrackersResult(loadingData ? 'Loading…' : null)}
+          staffMode
+          staffBreweries={breweries}
+        />
+      ),
+    },
+    {
+      id: 'brewery-visits',
+      label: 'Brewery Visits',
+      panel: (
+        <BreweryVisitsSection
+          result={visits ?? emptyBreweryVisitsResult(loadingData ? 'Loading…' : null)}
+          staffMode
+          staffBreweries={breweries}
+        />
       ),
     },
     {
@@ -190,12 +200,7 @@ function StaffAdminShell({
     {
       id: 'push-notifications',
       label: 'Push Notifications',
-      panel: breweryId ? (
-        <div className="space-y-4">
-          {locationPicker}
-          <StaffPushSection breweryId={breweryId} />
-        </div>
-      ) : null,
+      panel: breweryId ? <StaffPushSection breweryId={breweryId} /> : null,
     },
   ]
 
@@ -216,6 +221,7 @@ export function StaffAdminHome() {
   const [mobile, setMobile] = useState<BreweryMobileAnalyticsResult | null>(null)
   const [seo, setSeo] = useState<(SeoAnalyticsResult & { note?: string }) | null>(null)
   const [coupons, setCoupons] = useState<CouponsTapTrackersResult | null>(null)
+  const [visits, setVisits] = useState<BreweryVisitsResult | null>(null)
   const [contentRows, setContentRows] = useState<BreweryWithData[]>([])
   const [contentError, setContentError] = useState<string | null>(null)
   const [loadingData, setLoadingData] = useState(false)
@@ -294,29 +300,36 @@ export function StaffAdminHome() {
     setContentError(content.error)
   }, [])
 
-  const reloadScopedData = useCallback(async (id: string) => {
-    setLoadingData(true)
-    const token = await accessToken()
-    if (!token) {
-      setMobile({ ok: false, error: 'Please sign in again' })
-      setSeo({ ok: false, error: 'Please sign in again' })
-      setCoupons(emptyCouponsTapTrackersResult('Please sign in again'))
-      setBranding(emptyBreweryAdminBranding(id))
+  const reloadScopedData = useCallback(
+    async (id: string, staffBreweryIds: string[]) => {
+      setLoadingData(true)
+      const token = await accessToken()
+      if (!token) {
+        setMobile({ ok: false, error: 'Please sign in again' })
+        setSeo({ ok: false, error: 'Please sign in again' })
+        setCoupons(emptyCouponsTapTrackersResult('Please sign in again'))
+        setVisits(emptyBreweryVisitsResult('Please sign in again'))
+        setBranding(emptyBreweryAdminBranding(id))
+        setLoadingData(false)
+        return
+      }
+      const tapIds = staffBreweryIds.length > 0 ? staffBreweryIds : [id]
+      const [m, s, c, v, brand] = await Promise.all([
+        fetchStaffMobileAnalytics({ accessToken: token, breweryId: id }),
+        fetchStaffSeoAnalytics({ accessToken: token, breweryId: id }),
+        fetchStaffCouponsTapTrackers({ accessToken: token, breweryIds: tapIds }),
+        fetchStaffBreweryVisits({ accessToken: token, breweryIds: tapIds }),
+        fetchStaffBreweryBranding({ accessToken: token, breweryId: id }),
+      ])
+      setMobile(m)
+      setSeo(s)
+      setCoupons(c)
+      setVisits(v)
+      setBranding(brand.ok ? brand.branding : emptyBreweryAdminBranding(id))
       setLoadingData(false)
-      return
-    }
-    const [m, s, c, brand] = await Promise.all([
-      fetchStaffMobileAnalytics({ accessToken: token, breweryId: id }),
-      fetchStaffSeoAnalytics({ accessToken: token, breweryId: id }),
-      fetchStaffCouponsTapTrackers({ accessToken: token, breweryId: id }),
-      fetchStaffBreweryBranding({ accessToken: token, breweryId: id }),
-    ])
-    setMobile(m)
-    setSeo(s)
-    setCoupons(c)
-    setBranding(brand.ok ? brand.branding : emptyBreweryAdminBranding(id))
-    setLoadingData(false)
-  }, [])
+    },
+    [],
+  )
 
   useEffect(() => {
     if (breweries.length === 0) return
@@ -325,8 +338,11 @@ export function StaffAdminHome() {
 
   useEffect(() => {
     if (!breweryId) return
-    void reloadScopedData(breweryId)
-  }, [breweryId, reloadScopedData])
+    void reloadScopedData(
+      breweryId,
+      breweries.map((b) => b.id),
+    )
+  }, [breweryId, breweries, reloadScopedData])
 
   async function onBreweryChange(nextId: string) {
     setBreweryId(nextId)
@@ -379,6 +395,7 @@ export function StaffAdminHome() {
         seo={seo}
         seoBrewery={seoBrewery}
         coupons={coupons}
+        visits={visits}
         loadingData={loadingData}
         branding={branding}
         onBrandingSaved={setBranding}

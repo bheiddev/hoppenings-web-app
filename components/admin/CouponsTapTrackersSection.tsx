@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   deletePourContestRun,
@@ -652,12 +652,13 @@ function TapTrackersTable({
 export function CouponsTapTrackersSection({
   result,
   staffMode = false,
-  lockedBreweryId = null,
+  staffBreweries = [],
 }: {
   result: CouponsTapTrackersResult
-  /** Hide destructive admin tools and lock the brewery scope. */
+  /** Hide destructive admin tools; use staff location filter (defaults to All). */
   staffMode?: boolean
-  lockedBreweryId?: string | null
+  /** Staff locations for the header Location control. */
+  staffBreweries?: { id: string; name: string; location: string | null }[]
 }) {
   const router = useRouter()
   const {
@@ -667,18 +668,23 @@ export function CouponsTapTrackersSection({
     recentAwards,
     tapTrackers,
     enrollments,
-    last90Days,
+    tapTrackerLast90Days,
+    couponsRedeemedLast90Days,
     error,
   } = result
   const [pendingKey, setPendingKey] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [breweryFilter, setBreweryFilter] = useState<string>(lockedBreweryId || 'all')
-
-  useEffect(() => {
-    if (lockedBreweryId) setBreweryFilter(lockedBreweryId)
-  }, [lockedBreweryId])
+  const [breweryFilter, setBreweryFilter] = useState<string>('all')
 
   const breweryOptions = useMemo(() => {
+    if (staffMode && staffBreweries.length > 0) {
+      return staffBreweries
+        .map((b) => ({
+          id: b.id,
+          name: b.location?.trim() ? `${b.name} · ${b.location.trim()}` : b.name,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+    }
     const map = new Map<string, string>()
     for (const row of recentAwards) {
       if (row.breweryId) map.set(row.breweryId, row.breweryName || 'Unknown brewery')
@@ -692,7 +698,7 @@ export function CouponsTapTrackersSection({
     return [...map.entries()]
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
-  }, [recentAwards, tapTrackers, enrollments])
+  }, [enrollments, recentAwards, staffBreweries, staffMode, tapTrackers])
 
   const selectedBreweryName =
     breweryFilter === 'all'
@@ -832,20 +838,56 @@ export function CouponsTapTrackersSection({
     }
   }
 
+  const locationSelect =
+    breweryOptions.length > 0 ? (
+      <label className="flex flex-col items-stretch sm:items-end gap-1 shrink-0">
+        <span
+          className="text-xs font-semibold uppercase tracking-wide"
+          style={{ color: Colors.textSecondary }}
+        >
+          Location
+        </span>
+        <select
+          id="coupons-tap-brewery-filter"
+          value={breweryFilter}
+          onChange={(event) => setBreweryFilter(event.target.value)}
+          className="w-full sm:w-72 rounded-md border px-3 py-2 text-sm"
+          style={{
+            borderColor: Colors.border,
+            backgroundColor: Colors.surface,
+            color: Colors.textPrimary,
+            fontFamily: 'var(--font-be-vietnam-pro)',
+          }}
+        >
+          <option value="all">{staffMode ? 'All locations' : 'All breweries'}</option>
+          {breweryOptions.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.name}
+            </option>
+          ))}
+        </select>
+      </label>
+    ) : null
+
   return (
     <section className="space-y-8">
-      <div>
-        <h2
-          className="text-2xl font-bold"
-          style={{ color: Colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
-        >
-          Tap Tracker
-        </h2>
-        <p className="mt-1 text-sm max-w-3xl" style={{ color: Colors.textSecondary }}>
-          {staffMode
-            ? 'Completions and coupon redemptions for this location.'
-            : 'Usage is based on completed tap trackers. Every row has Delete. Person rows remove that user’s related records.'}
-        </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h2
+            className="text-2xl font-bold"
+            style={{ color: Colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
+          >
+            Tap Tracker
+          </h2>
+          <p className="mt-1 text-sm max-w-3xl" style={{ color: Colors.textSecondary }}>
+            {staffMode
+              ? breweryFilter === 'all'
+                ? 'Completions and coupon redemptions across your locations.'
+                : 'Completions and coupon redemptions for this location.'
+              : 'Usage is based on completed tap trackers. Every row has Delete. Person rows remove that user’s related records.'}
+          </p>
+        </div>
+        {staffMode ? locationSelect : null}
       </div>
 
       {!staffMode ? (
@@ -854,36 +896,17 @@ export function CouponsTapTrackersSection({
           style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surfaceLight }}
         >
           <div className="min-w-0">
-            <label
-              htmlFor="coupons-tap-brewery-filter"
-              className="block text-xs font-semibold uppercase tracking-wide mb-1"
+            <p
+              className="text-xs font-semibold uppercase tracking-wide mb-1"
               style={{ color: Colors.textSecondary }}
             >
               Filter by brewery
-            </label>
+            </p>
             <p className="text-[11px] leading-snug" style={{ color: Colors.textMuted }}>
               Tables below update for the selected brewery. Summary cards stay site-wide.
             </p>
           </div>
-          <select
-            id="coupons-tap-brewery-filter"
-            value={breweryFilter}
-            onChange={(event) => setBreweryFilter(event.target.value)}
-            className="w-full sm:w-80 rounded-md border px-3 py-2 text-sm"
-            style={{
-              borderColor: Colors.border,
-              backgroundColor: Colors.surface,
-              color: Colors.textPrimary,
-              fontFamily: 'var(--font-be-vietnam-pro)',
-            }}
-          >
-            <option value="all">All breweries</option>
-            {breweryOptions.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.name}
-              </option>
-            ))}
-          </select>
+          {locationSelect}
         </div>
       ) : null}
 
@@ -912,38 +935,49 @@ export function CouponsTapTrackersSection({
         </div>
       ) : null}
 
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         <StatCard
-          label="People used tap tracker"
-          value={summary.uniqueUsersTapTrackerCouponAwarded.toLocaleString()}
-          hint="Closed + full visits (coupon awarded)"
-        />
-        <StatCard
-          label="Completed trackers"
+          label="Free beers given"
           value={summary.completedTapTrackersCouponAwarded.toLocaleString()}
-          hint="Runs that earned a reward coupon"
+          hint="Completed tap trackers"
         />
         <StatCard
-          label="Active tap trackers"
-          value={summary.activeTapTrackers.toLocaleString()}
-          hint={`${summary.rewardedTapTrackers} rewarded · ${summary.closedTapTrackers} closed`}
+          label="People completed"
+          value={summary.uniqueUsersTapTrackerCouponAwarded.toLocaleString()}
+          hint="Unique people who finished"
         />
         <StatCard
-          label="Active enrollments"
-          value={summary.activeEnrollments.toLocaleString()}
-          hint="Opted in, not opted out"
+          label="At 1 visit"
+          value={summary.tapTrackersAt1Visit.toLocaleString()}
+          hint="Active trackers"
         />
         <StatCard
-          label="Coupons redeemed"
-          value={summary.couponsRedeemed.toLocaleString()}
-          hint={`${summary.uniqueUsersRedeemed} people · ${summary.couponsAwarded} awarded`}
+          label="At 2 visits"
+          value={summary.tapTrackersAt2Visit.toLocaleString()}
+          hint="Active trackers"
+        />
+        <StatCard
+          label="At 3 visits"
+          value={summary.tapTrackersAt3Visit.toLocaleString()}
+          hint="Active trackers"
+        />
+        <StatCard
+          label="$1 coupons redeemed"
+          value={summary.oneDollarCouponsRedeemed.toLocaleString()}
+          hint="Starter $1-off redemptions"
         />
       </div>
 
       <AdminLineChart
-        title="Coupons & tap trackers · last 90 days"
-        subtitle="Day-over-day starts, completions, awards, and redemptions in Mountain Time. Hover a day for exact counts."
-        model={last90Days}
+        title="Tap trackers · last 90 days"
+        subtitle="Started and completed by day in Mountain Time. Hover a day for exact counts."
+        model={tapTrackerLast90Days}
+      />
+
+      <AdminLineChart
+        title="Coupons redeemed · last 90 days"
+        subtitle="Redemptions by day in Mountain Time. Hover a day for exact counts."
+        model={couponsRedeemedLast90Days}
       />
 
       {summary.guestDeviceCoupons > 0 ? (

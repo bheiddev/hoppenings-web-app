@@ -134,11 +134,22 @@ function friendlyEventLabel(name: string): string {
     case 'brewery_detail_view':
       return 'Brewery page views'
     case 'button_click':
-      return 'Button taps'
+      return 'In-app taps'
     case 'event_detail_view':
       return 'Event page views'
     case 'beer_release_view':
       return 'Beer release views'
+    default:
+      return name.replace(/_/g, ' ')
+  }
+}
+
+function friendlyButtonLabel(name: string): string {
+  switch (name) {
+    case 'event_detail_view_brewery':
+      return 'Opened event from brewery'
+    case 'beer_release_card_click':
+      return 'Tapped beer release card'
     default:
       return name.replace(/_/g, ' ')
   }
@@ -177,6 +188,11 @@ export function StaffMobileAnalyticsSection({
   const ga4Rows = (data.ga4Events ?? [])
     .filter((r) => r.value !== '(not set)')
     .map((r) => ({ ...r, value: friendlyEventLabel(r.value) }))
+  const buttonRows = (data.buttonNames ?? data.eventNames ?? [])
+    .filter((r) => r.value !== '(not set)')
+    .map((r) => ({ ...r, value: friendlyButtonLabel(r.value) }))
+  const eventTitleRows = (data.eventTitles ?? []).filter((r) => r.value !== '(not set)')
+  const beerRows = (data.beerReleases ?? []).filter((r) => r.value !== '(not set)')
 
   return (
     <section className="space-y-6">
@@ -198,27 +214,43 @@ export function StaffMobileAnalyticsSection({
         <StatCard label="Users" value={data.users.toLocaleString()} colors={colors} />
       </div>
 
+      {totalEvents === 0 ? (
+        <p className="text-sm" style={{ color: colors.textMuted }}>
+          No matched app activity in {data.rangeLabel.toLowerCase()} for this brewery name
+          filter.
+        </p>
+      ) : null}
+
       <BreakdownTable
         title="By activity"
-        description="What people opened or tapped"
+        description="Brewery, event, and release views plus in-app taps tied to this brewery"
         rows={ga4Rows}
         emptyLabel="No app activity for this location yet."
         colors={colors}
       />
       <BreakdownTable
-        title="Buttons tapped"
-        description="In-app taps at this location"
-        rows={data.eventNames.filter((r) => r.value !== '(not set)')}
-        emptyLabel="No button taps yet."
+        title="Events opened"
+        description="Event pages people opened"
+        rows={eventTitleRows}
+        emptyLabel="No event opens yet."
         colors={colors}
       />
       <BreakdownTable
-        title="Beer releases tapped"
-        description="Release interest at this location"
-        rows={data.beerReleases.filter((r) => r.value !== '(not set)')}
-        emptyLabel="No beer release taps yet."
+        title="Beer releases viewed"
+        description="Release pages people opened"
+        rows={beerRows}
+        emptyLabel="No beer release views yet."
         colors={colors}
       />
+      {buttonRows.length > 0 ? (
+        <BreakdownTable
+          title="In-app taps"
+          description="Buttons tapped on screens that include this brewery"
+          rows={buttonRows}
+          emptyLabel="No in-app taps yet."
+          colors={colors}
+        />
+      ) : null}
       <BreakdownTable
         title="Daily activity"
         description="Engagement by day"

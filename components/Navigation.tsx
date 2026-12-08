@@ -13,6 +13,8 @@ export default function Navigation() {
   const staffBrand = useStaffNavBrand()
   const showStaffBrand =
     isAdminSection && Boolean(staffBrand.name || staffBrand.logoOnDarkUrl)
+  const headerBg = staffBrand.headerColor || Colors.primaryDark
+  const headerAccent = staffBrand.accentColor || Colors.accent
 
   // Landing-style brewery pages, ad spots, check-in QR funnel, and the region-picker home
   // own the full viewport — those surfaces render AuthNavActions in their own header.
@@ -28,12 +30,14 @@ export default function Navigation() {
     return null
   }
 
+  // Admin pages use max-w-[1600px]; match that so header edges align with content.
+  const shellClass = isAdminSection
+    ? 'mx-auto max-w-[1600px] px-4 sm:px-6 lg:px-8'
+    : 'mx-auto max-w-7xl px-4 sm:px-6 lg:px-8'
+
   return (
-    <nav
-      className="hop-site-nav sticky top-0 z-50"
-      style={{ backgroundColor: Colors.primaryDark }}
-    >
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+    <nav className="hop-site-nav sticky top-0 z-50" style={{ backgroundColor: headerBg }}>
+      <div className={shellClass}>
         <div className="flex h-16 items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
             <Link href={isAdminSection ? '/admin' : '/'} className="flex shrink-0 items-center gap-0">
@@ -57,7 +61,7 @@ export default function Navigation() {
               {isAdminSection ? (
                 <span
                   className="ml-2 text-lg font-semibold lowercase tracking-wide"
-                  style={{ color: Colors.accent, fontFamily: 'var(--font-be-vietnam-pro)' }}
+                  style={{ color: headerAccent, fontFamily: 'var(--font-be-vietnam-pro)' }}
                 >
                   &lt;admin&gt;
                 </span>
@@ -79,7 +83,7 @@ export default function Navigation() {
                 ) : staffBrand.name ? (
                   <span
                     className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-md text-sm font-bold"
-                    style={{ backgroundColor: Colors.accent, color: Colors.primaryDark }}
+                    style={{ backgroundColor: headerAccent, color: headerBg }}
                     aria-hidden
                   >
                     {staffBrand.name.trim().charAt(0).toUpperCase()}

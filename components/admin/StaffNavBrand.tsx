@@ -13,13 +13,22 @@ import {
 export type StaffNavBrandData = {
   name: string | null
   logoOnDarkUrl: string | null
+  /** Header / chrome fill (primary). */
+  headerColor: string | null
+  /** Accent on dark header (e.g. &lt;admin&gt;). */
+  accentColor: string | null
 }
 
 type StaffNavBrandContextValue = StaffNavBrandData & {
   setStaffNavBrand: (next: StaffNavBrandData | null) => void
 }
 
-const EMPTY: StaffNavBrandData = { name: null, logoOnDarkUrl: null }
+const EMPTY: StaffNavBrandData = {
+  name: null,
+  logoOnDarkUrl: null,
+  headerColor: null,
+  accentColor: null,
+}
 
 const StaffNavBrandContext = createContext<StaffNavBrandContextValue>({
   ...EMPTY,
@@ -37,9 +46,11 @@ export function StaffNavBrandProvider({ children }: { children: ReactNode }) {
     () => ({
       name: brand.name,
       logoOnDarkUrl: brand.logoOnDarkUrl,
+      headerColor: brand.headerColor,
+      accentColor: brand.accentColor,
       setStaffNavBrand,
     }),
-    [brand.logoOnDarkUrl, brand.name, setStaffNavBrand],
+    [brand.accentColor, brand.headerColor, brand.logoOnDarkUrl, brand.name, setStaffNavBrand],
   )
 
   return (
@@ -51,7 +62,7 @@ export function useStaffNavBrand(): StaffNavBrandContextValue {
   return useContext(StaffNavBrandContext)
 }
 
-/** Sync brewery name + dark logo into the site header while this tree is mounted. */
+/** Sync brewery brand + chrome colors into the site header while this tree is mounted. */
 export function useSyncStaffNavBrand(data: StaffNavBrandData) {
   const { setStaffNavBrand } = useStaffNavBrand()
 
@@ -59,7 +70,15 @@ export function useSyncStaffNavBrand(data: StaffNavBrandData) {
     setStaffNavBrand({
       name: data.name?.trim() || null,
       logoOnDarkUrl: data.logoOnDarkUrl?.trim() || null,
+      headerColor: data.headerColor?.trim() || null,
+      accentColor: data.accentColor?.trim() || null,
     })
     return () => setStaffNavBrand(null)
-  }, [data.logoOnDarkUrl, data.name, setStaffNavBrand])
+  }, [
+    data.accentColor,
+    data.headerColor,
+    data.logoOnDarkUrl,
+    data.name,
+    setStaffNavBrand,
+  ])
 }

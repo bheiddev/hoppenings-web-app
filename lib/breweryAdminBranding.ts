@@ -3,10 +3,12 @@ import { Colors } from '@/lib/colors'
 export type BreweryAdminBranding = {
   breweryId: string
   primaryColor: string | null
+  secondaryColor: string | null
   accentColor: string | null
-  /** Logo for light backgrounds (header, cards). */
+  highlightColor: string | null
+  /** Logo for light backgrounds (cards, panels). */
   logoUrl: string | null
-  /** Logo for dark / primary fills. */
+  /** Logo for dark / primary fills (site header). */
   logoOnDarkUrl: string | null
   updatedAt: string | null
 }
@@ -14,7 +16,9 @@ export type BreweryAdminBranding = {
 export type StaffThemeColors = {
   primary: string
   primaryDark: string
+  secondary: string
   accent: string
+  highlight: string
   onPrimary: string
   background: string
   surface: string
@@ -32,7 +36,9 @@ export function emptyBreweryAdminBranding(breweryId: string): BreweryAdminBrandi
   return {
     breweryId,
     primaryColor: null,
+    secondaryColor: null,
     accentColor: null,
+    highlightColor: null,
     logoUrl: null,
     logoOnDarkUrl: null,
     updatedAt: null,
@@ -93,7 +99,9 @@ export function defaultStaffThemeColors(): StaffThemeColors {
   return {
     primary: Colors.primary,
     primaryDark: Colors.primaryDark,
+    secondary: Colors.primary,
     accent: Colors.accent,
+    highlight: Colors.info,
     onPrimary: Colors.onPrimary,
     background: Colors.background,
     surface: Colors.surface,
@@ -113,16 +121,21 @@ export function staffThemeFromBranding(
 ): StaffThemeColors {
   const base = defaultStaffThemeColors()
   const primary = normalizeHexColor(branding?.primaryColor)
+  const secondary = normalizeHexColor(branding?.secondaryColor)
   const accent = normalizeHexColor(branding?.accentColor)
-  if (!primary && !accent) return base
+  const highlight = normalizeHexColor(branding?.highlightColor)
+  if (!primary && !secondary && !accent && !highlight) return base
 
   const p = primary || base.primary
   return {
     ...base,
     primary: p,
-    primaryDark: darkenHex(p, 0.28),
+    // Use the chosen primary for header / primary buttons (exact brand color).
+    primaryDark: primary || base.primaryDark,
+    secondary: secondary || p,
     accent: accent || base.accent,
-    surfaceLight: tintSurface(p),
+    highlight: highlight || base.highlight,
+    surfaceLight: primary ? tintSurface(p) : base.surfaceLight,
   }
 }
 
@@ -130,7 +143,9 @@ export function brandingFromRow(row: Record<string, unknown>): BreweryAdminBrand
   return {
     breweryId: String(row.brewery_id ?? ''),
     primaryColor: normalizeHexColor((row.primary_color as string | null) ?? null),
+    secondaryColor: normalizeHexColor((row.secondary_color as string | null) ?? null),
     accentColor: normalizeHexColor((row.accent_color as string | null) ?? null),
+    highlightColor: normalizeHexColor((row.highlight_color as string | null) ?? null),
     logoUrl: (row.logo_url as string | null)?.trim() || null,
     logoOnDarkUrl: (row.logo_on_dark_url as string | null)?.trim() || null,
     updatedAt: (row.updated_at as string | null) ?? null,
@@ -139,5 +154,12 @@ export function brandingFromRow(row: Record<string, unknown>): BreweryAdminBrand
 
 export function brandingHasVisuals(b: BreweryAdminBranding | null | undefined): boolean {
   if (!b) return false
-  return Boolean(b.primaryColor || b.accentColor || b.logoUrl || b.logoOnDarkUrl)
+  return Boolean(
+    b.primaryColor ||
+      b.secondaryColor ||
+      b.accentColor ||
+      b.highlightColor ||
+      b.logoUrl ||
+      b.logoOnDarkUrl,
+  )
 }

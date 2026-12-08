@@ -15,6 +15,44 @@ type ToastFn = (kind: 'success' | 'error' | 'warning', message: string) => void
 
 const BRAND_ASSETS_BUCKET = 'brand-assets'
 
+type ColorFieldKey =
+  | 'primaryColor'
+  | 'secondaryColor'
+  | 'accentColor'
+  | 'highlightColor'
+
+const COLOR_FIELDS: {
+  key: ColorFieldKey
+  label: string
+  hint: string
+  fallback: string
+}[] = [
+  {
+    key: 'primaryColor',
+    label: 'Primary',
+    hint: 'Header, active tabs, main buttons',
+    fallback: '#5D2525',
+  },
+  {
+    key: 'secondaryColor',
+    label: 'Secondary',
+    hint: 'Secondary button borders and accents',
+    fallback: '#5D2525',
+  },
+  {
+    key: 'accentColor',
+    label: 'Accent',
+    hint: 'Highlights on the dark header',
+    fallback: '#F8C701',
+  },
+  {
+    key: 'highlightColor',
+    label: 'Highlight',
+    hint: 'Extra brand color for portal accents',
+    fallback: '#D1811D',
+  },
+]
+
 function rlsHint(message: string): string {
   if (/row-level security|rls|policy/i.test(message)) {
     return 'Permissions blocked this save. Re-run sql/brewery_admin_branding.sql in the Supabase SQL editor (local project).'
@@ -40,46 +78,46 @@ export function StaffBreweryBrandingPanel({
   )
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState<'logo' | 'logoDark' | null>(null)
-  const [primaryHex, setPrimaryHex] = useState(branding?.primaryColor ?? '')
-  const [accentHex, setAccentHex] = useState(branding?.accentColor ?? '')
+  const [hexText, setHexText] = useState<Record<ColorFieldKey, string>>({
+    primaryColor: branding?.primaryColor ?? '',
+    secondaryColor: branding?.secondaryColor ?? '',
+    accentColor: branding?.accentColor ?? '',
+    highlightColor: branding?.highlightColor ?? '',
+  })
 
   useEffect(() => {
     const next = branding ?? emptyBreweryAdminBranding(breweryId)
     setDraft(next)
-    setPrimaryHex(next.primaryColor ?? '')
-    setAccentHex(next.accentColor ?? '')
+    setHexText({
+      primaryColor: next.primaryColor ?? '',
+      secondaryColor: next.secondaryColor ?? '',
+      accentColor: next.accentColor ?? '',
+      highlightColor: next.highlightColor ?? '',
+    })
   }, [branding, breweryId])
 
-  function applyHex(
-    field: 'primaryColor' | 'accentColor',
-    raw: string,
-    setText: (v: string) => void,
-  ) {
-    setText(raw)
+  function applyHex(field: ColorFieldKey, raw: string) {
+    setHexText((prev) => ({ ...prev, [field]: raw }))
     const normalized = normalizeHexColor(raw)
     if (normalized || raw.trim() === '') {
       setDraft((prev) => ({ ...prev, [field]: normalized }))
     }
   }
 
-  function commitHex(
-    field: 'primaryColor' | 'accentColor',
-    raw: string,
-    setText: (v: string) => void,
-  ) {
+  function commitHex(field: ColorFieldKey, raw: string) {
     const normalized = normalizeHexColor(raw)
     if (raw.trim() === '') {
       setDraft((prev) => ({ ...prev, [field]: null }))
-      setText('')
+      setHexText((prev) => ({ ...prev, [field]: '' }))
       return
     }
     if (!normalized) {
       toast('warning', 'Use a hex color like #5D2525')
-      setText(draft[field] ?? '')
+      setHexText((prev) => ({ ...prev, [field]: draft[field] ?? '' }))
       return
     }
     setDraft((prev) => ({ ...prev, [field]: normalized }))
-    setText(normalized)
+    setHexText((prev) => ({ ...prev, [field]: normalized }))
   }
 
   async function uploadLogo(
@@ -133,16 +171,20 @@ export function StaffBreweryBrandingPanel({
 
   async function handleSave() {
     if (saving) return
-    const primaryColor = normalizeHexColor(primaryHex)
-    const accentColor = normalizeHexColor(accentHex)
-    if (primaryHex.trim() && !primaryColor) {
-      toast('warning', 'Primary color needs a hex like #5D2525')
-      return
+
+    const primaryColor = normalizeHexColor(hexText.primaryColor)
+    const secondaryColor = normalizeHexColor(hexText.secondaryColor)
+    const accentColor = normalizeHexColor(hexText.accentColor)
+    const highlightColor = normalizeHexColor(hexText.highlightColor)
+
+    for (const field of COLOR_FIELDS) {
+      const raw = hexText[field.key]
+      if (raw.trim() && !normalizeHexColor(raw)) {
+        toast('warning', `${field.label} needs a hex like #5D2525`)
+        return
+      }
     }
-    if (accentHex.trim() && !accentColor) {
-      toast('warning', 'Accent color needs a hex like #F8C701')
-      return
-    }
+
     setSaving(true)
     try {
       const supabase = getSupabaseBrowser()
@@ -157,13 +199,14 @@ export function StaffBreweryBrandingPanel({
       const payload = {
         brewery_id: breweryId,
         primary_color: primaryColor,
+        secondary_color: secondaryColor,
         accent_color: accentColor,
+        highlight_color: highlightColor,
         logo_url: draft.logoUrl?.trim() || null,
         logo_on_dark_url: draft.logoOnDarkUrl?.trim() || null,
         updated_at: new Date().toISOString(),
       }
 
-      // Browser session so auth.uid() is set for RLS (no service role required).
       const { data, error } = await supabase
         .from('brewery_admin_branding')
         .upsert(payload, { onConflict: 'brewery_id' })
@@ -171,10 +214,10 @@ export function StaffBreweryBrandingPanel({
         .single()
 
       if (error) {
-        if (/does not exist|schema cache/i.test(error.message)) {
+        if (/does not exist|schema cache|secondary_color|highlight_color/i.test(error.message)) {
           toast(
             'error',
-            'Brand table missing. Run sql/brewery_admin_branding.sql in the Supabase SQL editor.',
+            'Brand colors need a database update. Re-run sql/brewery_admin_branding.sql in Supabase.',
           )
           return
         }
@@ -187,7 +230,9 @@ export function StaffBreweryBrandingPanel({
         : {
             breweryId,
             primaryColor,
+            secondaryColor,
             accentColor,
+            highlightColor,
             logoUrl: payload.logo_url,
             logoOnDarkUrl: payload.logo_on_dark_url,
             updatedAt: payload.updated_at,
@@ -231,102 +276,59 @@ export function StaffBreweryBrandingPanel({
           style={{ borderColor: colors.divider }}
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4">
-            <label className="space-y-1.5">
-              <span
-                className="block text-xs font-semibold uppercase tracking-wide"
-                style={{ color: colors.textSecondary }}
-              >
-                Primary color
-              </span>
-              <div className="flex items-center gap-2">
-                <input
-                  type="color"
-                  value={draft.primaryColor || '#5D2525'}
-                  onChange={(e) => {
-                    const hex = normalizeHexColor(e.target.value)
-                    setDraft((prev) => ({ ...prev, primaryColor: hex }))
-                    setPrimaryHex(hex ?? '')
-                  }}
-                  className="h-10 w-12 shrink-0 cursor-pointer rounded border"
-                  style={{ borderColor: colors.divider }}
-                  aria-label="Primary color picker"
-                />
-                <input
-                  type="text"
-                  inputMode="text"
-                  spellCheck={false}
-                  placeholder="#5D2525"
-                  value={primaryHex}
-                  onChange={(e) => applyHex('primaryColor', e.target.value, setPrimaryHex)}
-                  onBlur={(e) => commitHex('primaryColor', e.target.value, setPrimaryHex)}
-                  className="flex-1 min-w-0 px-3 py-2 border rounded text-sm font-mono uppercase"
-                  style={{
-                    borderColor: colors.divider,
-                    color: colors.textDark,
-                    backgroundColor: colors.surface,
-                  }}
-                />
-                <button
-                  type="button"
-                  className="text-xs underline shrink-0"
-                  style={{ color: colors.textMuted }}
-                  onClick={() => {
-                    setDraft((prev) => ({ ...prev, primaryColor: null }))
-                    setPrimaryHex('')
-                  }}
+            {COLOR_FIELDS.map((field) => (
+              <label key={field.key} className="space-y-1.5">
+                <span
+                  className="block text-xs font-semibold uppercase tracking-wide"
+                  style={{ color: colors.textSecondary }}
                 >
-                  Clear
-                </button>
-              </div>
-            </label>
-            <label className="space-y-1.5">
-              <span
-                className="block text-xs font-semibold uppercase tracking-wide"
-                style={{ color: colors.textSecondary }}
-              >
-                Accent color
-              </span>
-              <div className="flex items-center gap-2">
-                <input
-                  type="color"
-                  value={draft.accentColor || '#F8C701'}
-                  onChange={(e) => {
-                    const hex = normalizeHexColor(e.target.value)
-                    setDraft((prev) => ({ ...prev, accentColor: hex }))
-                    setAccentHex(hex ?? '')
-                  }}
-                  className="h-10 w-12 shrink-0 cursor-pointer rounded border"
-                  style={{ borderColor: colors.divider }}
-                  aria-label="Accent color picker"
-                />
-                <input
-                  type="text"
-                  inputMode="text"
-                  spellCheck={false}
-                  placeholder="#F8C701"
-                  value={accentHex}
-                  onChange={(e) => applyHex('accentColor', e.target.value, setAccentHex)}
-                  onBlur={(e) => commitHex('accentColor', e.target.value, setAccentHex)}
-                  className="flex-1 min-w-0 px-3 py-2 border rounded text-sm font-mono uppercase"
-                  style={{
-                    borderColor: colors.divider,
-                    color: colors.textDark,
-                    backgroundColor: colors.surface,
-                  }}
-                />
-                <button
-                  type="button"
-                  className="text-xs underline shrink-0"
-                  style={{ color: colors.textMuted }}
-                  onClick={() => {
-                    setDraft((prev) => ({ ...prev, accentColor: null }))
-                    setAccentHex('')
-                  }}
-                >
-                  Clear
-                </button>
-              </div>
-            </label>
+                  {field.label}
+                </span>
+                <p className="text-[11px]" style={{ color: colors.textMuted }}>
+                  {field.hint}
+                </p>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={draft[field.key] || field.fallback}
+                    onChange={(e) => {
+                      const hex = normalizeHexColor(e.target.value)
+                      setDraft((prev) => ({ ...prev, [field.key]: hex }))
+                      setHexText((prev) => ({ ...prev, [field.key]: hex ?? '' }))
+                    }}
+                    className="h-10 w-12 shrink-0 cursor-pointer rounded border"
+                    style={{ borderColor: colors.divider }}
+                    aria-label={`${field.label} color picker`}
+                  />
+                  <input
+                    type="text"
+                    inputMode="text"
+                    spellCheck={false}
+                    placeholder={field.fallback}
+                    value={hexText[field.key]}
+                    onChange={(e) => applyHex(field.key, e.target.value)}
+                    onBlur={(e) => commitHex(field.key, e.target.value)}
+                    className="flex-1 min-w-0 px-3 py-2 border rounded text-sm font-mono uppercase"
+                    style={{
+                      borderColor: colors.divider,
+                      color: colors.textDark,
+                      backgroundColor: colors.surface,
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="text-xs underline shrink-0"
+                    style={{ color: colors.textMuted }}
+                    onClick={() => {
+                      setDraft((prev) => ({ ...prev, [field.key]: null }))
+                      setHexText((prev) => ({ ...prev, [field.key]: '' }))
+                    }}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </label>
+            ))}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

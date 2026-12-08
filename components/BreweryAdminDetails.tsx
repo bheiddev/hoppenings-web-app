@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import { Colors } from '@/lib/colors'
@@ -39,21 +39,27 @@ function timeForInput(raw: string | null | undefined): string {
 function ImagePreview({
   src,
   label,
+  compact = false,
 }: {
   src: string | null
   label: string
+  compact?: boolean
 }) {
   return (
-    <div className="min-w-0 w-40">
-      <p
-        className="text-xs font-semibold uppercase tracking-wide mb-1.5"
-        style={{ color: Colors.textSecondary }}
-      >
-        {label}
-      </p>
+    <div className={compact ? 'min-w-0 w-full max-w-[200px]' : 'min-w-0 w-40'}>
+      {!compact ? (
+        <p
+          className="text-xs font-semibold uppercase tracking-wide mb-1.5"
+          style={{ color: Colors.textSecondary }}
+        >
+          {label}
+        </p>
+      ) : null}
       {src ? (
         <div
-          className="relative w-full overflow-hidden border rounded-lg aspect-[2/3]"
+          className={`relative w-full overflow-hidden border rounded-lg ${
+            compact ? 'aspect-[4/5]' : 'aspect-[2/3]'
+          }`}
           style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surfaceLight }}
         >
           <Image
@@ -61,22 +67,46 @@ function ImagePreview({
             alt={label}
             fill
             className="object-cover"
-            sizes="160px"
+            sizes={compact ? '200px' : '160px'}
             unoptimized
           />
         </div>
       ) : (
         <div
-          className="flex items-center justify-center border rounded-lg text-sm aspect-[2/3]"
+          className={`flex items-center justify-center border rounded-lg text-sm ${
+            compact ? 'aspect-[4/5]' : 'aspect-[2/3]'
+          }`}
           style={{
             borderColor: Colors.dividerLight,
             backgroundColor: Colors.surfaceLight,
             color: Colors.textMuted,
           }}
         >
-          No image
+          No photo yet
         </div>
       )}
+    </div>
+  )
+}
+
+function DetailLine({
+  label,
+  children,
+}: {
+  label: string
+  children: ReactNode
+}) {
+  return (
+    <div className="min-w-0">
+      <p
+        className="text-[11px] font-semibold uppercase tracking-wide"
+        style={{ color: Colors.textMuted }}
+      >
+        {label}
+      </p>
+      <div className="mt-0.5 text-sm" style={{ color: Colors.textDark }}>
+        {children}
+      </div>
     </div>
   )
 }
@@ -84,11 +114,13 @@ function ImagePreview({
 function BrewerySettingsModal({
   brewery,
   hours,
+  customerFacing,
   onClose,
   onSaved,
 }: {
   brewery: Brewery
   hours: BreweryHours | null
+  customerFacing: boolean
   onClose: () => void
   onSaved: () => void
 }) {
@@ -99,10 +131,10 @@ function BrewerySettingsModal({
   const [location, setLocation] = useState(brewery.location ?? brewery.Region ?? '')
   const [region, setRegion] = useState(brewery.Region ?? '')
   const [latitude, setLatitude] = useState(
-    brewery.latitude != null ? String(brewery.latitude) : ''
+    brewery.latitude != null ? String(brewery.latitude) : '',
   )
   const [longitude, setLongitude] = useState(
-    brewery.longitude != null ? String(brewery.longitude) : ''
+    brewery.longitude != null ? String(brewery.longitude) : '',
   )
   const [breweryImage, setBreweryImage] = useState<File | null>(null)
   const [dayHours, setDayHours] = useState<BreweryDayHours>(() => {
@@ -143,10 +175,24 @@ function BrewerySettingsModal({
       formData.set('address', address)
       formData.set('phone', phone)
       formData.set('instagram', instagram)
-      formData.set('region', region)
+      formData.set('region', customerFacing ? brewery.Region ?? region : region)
       formData.set('location', location)
-      formData.set('latitude', latitude)
-      formData.set('longitude', longitude)
+      formData.set(
+        'latitude',
+        customerFacing
+          ? brewery.latitude != null
+            ? String(brewery.latitude)
+            : ''
+          : latitude,
+      )
+      formData.set(
+        'longitude',
+        customerFacing
+          ? brewery.longitude != null
+            ? String(brewery.longitude)
+            : ''
+          : longitude,
+      )
       if (breweryImage) formData.set('brewery_image', breweryImage)
 
       const detailsResult = await updateBrewery(formData)
@@ -187,11 +233,18 @@ function BrewerySettingsModal({
         onClick={(ev) => ev.stopPropagation()}
       >
         <h3
-          className="text-xl font-bold mb-4"
+          className="text-xl font-bold mb-1"
           style={{ color: Colors.textDark, fontFamily: 'var(--font-fjalla-one)' }}
         >
-          Edit brewery
+          {customerFacing ? 'Edit location info' : 'Edit brewery'}
         </h3>
+        {customerFacing ? (
+          <p className="text-sm mb-4" style={{ color: Colors.textSecondary }}>
+            Update how customers find you — address, phone, Instagram, photo, and hours.
+          </p>
+        ) : (
+          <div className="mb-4" />
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-5">
           <section className="space-y-3">
@@ -253,19 +306,7 @@ function BrewerySettingsModal({
                 style={inputStyle}
               />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-sm font-medium mb-1" style={{ color: Colors.textDark }}>
-                  Region
-                </label>
-                <input
-                  type="text"
-                  value={region}
-                  onChange={(e) => setRegion(e.target.value)}
-                  className="w-full px-3 py-2 border rounded"
-                  style={inputStyle}
-                />
-              </div>
+            {customerFacing ? (
               <div>
                 <label className="block text-sm font-medium mb-1" style={{ color: Colors.textDark }}>
                   Location label
@@ -274,42 +315,87 @@ function BrewerySettingsModal({
                   type="text"
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
+                  placeholder="Downtown, South, Star Ranch…"
                   className="w-full px-3 py-2 border rounded"
                   style={inputStyle}
                 />
+                <p className="mt-1 text-xs" style={{ color: Colors.textMuted }}>
+                  Shown when you have more than one location.
+                </p>
               </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-sm font-medium mb-1" style={{ color: Colors.textDark }}>
-                  Latitude
-                </label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={latitude}
-                  onChange={(e) => setLatitude(e.target.value)}
-                  className="w-full px-3 py-2 border rounded"
-                  style={inputStyle}
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1" style={{ color: Colors.textDark }}>
-                  Longitude
-                </label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={longitude}
-                  onChange={(e) => setLongitude(e.target.value)}
-                  className="w-full px-3 py-2 border rounded"
-                  style={inputStyle}
-                />
-              </div>
-            </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      className="block text-sm font-medium mb-1"
+                      style={{ color: Colors.textDark }}
+                    >
+                      Region
+                    </label>
+                    <input
+                      type="text"
+                      value={region}
+                      onChange={(e) => setRegion(e.target.value)}
+                      className="w-full px-3 py-2 border rounded"
+                      style={inputStyle}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      className="block text-sm font-medium mb-1"
+                      style={{ color: Colors.textDark }}
+                    >
+                      Location label
+                    </label>
+                    <input
+                      type="text"
+                      value={location}
+                      onChange={(e) => setLocation(e.target.value)}
+                      className="w-full px-3 py-2 border rounded"
+                      style={inputStyle}
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      className="block text-sm font-medium mb-1"
+                      style={{ color: Colors.textDark }}
+                    >
+                      Latitude
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={latitude}
+                      onChange={(e) => setLatitude(e.target.value)}
+                      className="w-full px-3 py-2 border rounded"
+                      style={inputStyle}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      className="block text-sm font-medium mb-1"
+                      style={{ color: Colors.textDark }}
+                    >
+                      Longitude
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={longitude}
+                      onChange={(e) => setLongitude(e.target.value)}
+                      className="w-full px-3 py-2 border rounded"
+                      style={inputStyle}
+                    />
+                  </div>
+                </div>
+              </>
+            )}
             <div className="flex flex-wrap gap-4">
               <ImageDropField
-                label="Brewery image"
+                label="Brewery photo"
                 bucketHint="brewery-images"
                 file={breweryImage}
                 onFileChange={setBreweryImage}
@@ -348,7 +434,7 @@ function BrewerySettingsModal({
               Cancel
             </AdminButton>
             <AdminButton variant="save" type="submit" loading={saving}>
-              Save brewery
+              Save
             </AdminButton>
           </div>
         </form>
@@ -360,9 +446,12 @@ function BrewerySettingsModal({
 export function BreweryAdminDetails({
   brewery,
   hours,
+  customerFacing = false,
 }: {
   brewery: Brewery
   hours: BreweryHours | null
+  /** Staff brewery admin: hide UUIDs/coords and non-editable description/amenities. */
+  customerFacing?: boolean
 }) {
   const router = useRouter()
   const [editing, setEditing] = useState(false)
@@ -370,6 +459,123 @@ export function BreweryAdminDetails({
   const hourGroups = hours ? groupHours(hours) : []
   const instagramLabel = formatInstagramLabel(brewery.instagram)
   const instagramHref = formatInstagramHref(brewery.instagram)
+  const locationLabel = brewery.location?.trim() || null
+
+  if (customerFacing) {
+    return (
+      <>
+        <div
+          className="rounded-xl border overflow-hidden"
+          style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surface }}
+        >
+          <div className="flex flex-col sm:flex-row gap-5 p-4 sm:p-5">
+            <ImagePreview src={brewery.image_url} label="Brewery photo" compact />
+
+            <div className="min-w-0 flex-1 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  {locationLabel ? (
+                    <p
+                      className="text-xs font-semibold uppercase tracking-wide"
+                      style={{ color: Colors.textMuted }}
+                    >
+                      {locationLabel}
+                    </p>
+                  ) : null}
+                  <p
+                    className="text-lg font-semibold"
+                    style={{ color: Colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
+                  >
+                    Location details
+                  </p>
+                </div>
+                <AdminButton variant="edit" onClick={() => setEditing(true)}>
+                  Edit details & hours
+                </AdminButton>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <DetailLine label="Address">{brewery.address || 'Not set'}</DetailLine>
+                <DetailLine label="Phone">
+                  {brewery.phone ? (
+                    <a
+                      href={`tel:${brewery.phone.replace(/[^\d+]/g, '')}`}
+                      className="hover:underline"
+                      style={{ color: Colors.primaryDark }}
+                    >
+                      {brewery.phone}
+                    </a>
+                  ) : (
+                    'Not set'
+                  )}
+                </DetailLine>
+                <DetailLine label="Instagram">
+                  {instagramHref && instagramLabel ? (
+                    <a
+                      href={instagramHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline hover:opacity-80"
+                      style={{ color: Colors.primaryDark }}
+                    >
+                      {instagramLabel}
+                    </a>
+                  ) : (
+                    <span style={{ color: Colors.textMuted }}>Not set</span>
+                  )}
+                </DetailLine>
+              </div>
+
+              <div>
+                <p
+                  className="text-[11px] font-semibold uppercase tracking-wide mb-1.5"
+                  style={{ color: Colors.textMuted }}
+                >
+                  Hours
+                </p>
+                {hourGroups.length === 0 ? (
+                  <p className="text-sm" style={{ color: Colors.textMuted }}>
+                    No hours set yet.
+                  </p>
+                ) : (
+                  <ul className="text-sm space-y-1" style={{ color: Colors.textDark }}>
+                    {hourGroups.map((group) => (
+                      <li
+                        key={group.days.join('-')}
+                        className="flex flex-wrap items-baseline gap-x-2"
+                      >
+                        <span className="font-medium" style={{ color: Colors.textSecondary }}>
+                          {formatDays(group.days)}
+                        </span>
+                        <span>
+                          {group.open || group.close
+                            ? `${formatTime(group.open)} – ${formatTime(group.close)}`
+                            : 'Closed'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {editing ? (
+          <BrewerySettingsModal
+            brewery={brewery}
+            hours={hours}
+            customerFacing
+            onClose={() => setEditing(false)}
+            onSaved={() => {
+              setEditing(false)
+              router.refresh()
+            }}
+          />
+        ) : null}
+      </>
+    )
+  }
 
   return (
     <>
@@ -487,6 +693,7 @@ export function BreweryAdminDetails({
         <BrewerySettingsModal
           brewery={brewery}
           hours={hours}
+          customerFacing={false}
           onClose={() => setEditing(false)}
           onSaved={() => {
             setEditing(false)

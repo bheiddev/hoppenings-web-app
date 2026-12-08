@@ -236,8 +236,16 @@ export type BreweryMobileAnalyticsSummary = {
   users: number
   /** Breakdown by GA4 eventName (brewery_detail_view, button_click, …). */
   ga4Events: BreakdownRow[]
-  /** button_click → customEvent:event_name (taps inside the app). */
+  /**
+   * button_click → customEvent:button_name (UI control ids).
+   * Do not use customEvent:event_name here — that is the event *title*, not a brewery.
+   */
+  buttonNames: BreakdownRow[]
+  /** @deprecated Alias of buttonNames (older clients). */
   eventNames: BreakdownRow[]
+  /** event_detail_view → customEvent:event_name (event titles people opened). */
+  eventTitles: BreakdownRow[]
+  /** beer_release_view → customEvent:beer_name (not "Beer Release"). */
   beerReleases: BreakdownRow[]
   dates: BreakdownRow[]
   matchedBreweryNames: string[]
@@ -335,10 +343,49 @@ function eventNameInFilter(eventNames: readonly string[]): Ga4FilterExpr {
   }
 }
 
+function exactEventFilter(eventName: string): Ga4FilterExpr {
+  return {
+    filter: {
+      fieldName: 'eventName',
+      stringFilter: { value: eventName, matchType: 'EXACT' },
+    },
+  }
+}
+
+async function runGa4ReportSafe(
+  client: Ga4Client,
+  // GA4 client request typing is loose across SDK versions.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  request: any,
+): Promise<
+  | {
+      ok: true
+      res: {
+        rows?: {
+          dimensionValues?: { value?: string | null }[] | null
+          metricValues?: { value?: string | null }[] | null
+        }[] | null
+      }
+    }
+  | { ok: false; error: string }
+> {
+  try {
+    const [res] = await client.runReport(request)
+    return { ok: true, res }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'GA4 report failed',
+    }
+  }
+}
+
 /**
- * Brewery-scoped mobile analytics from GA4 engagement events + `brewery_name`.
- * Uses the same event set as the brewery-admin GA4 Events report, with a special
- * contains match for Urban Animal legacy location labels.
+ * Brewery-scoped mobile analytics from Firebase GA4.
+ *
+ * Attribution is always `customEvent:brewery_name` (raw Supabase breweries.name).
+ * Core totals/activity must not depend on optional params like button_name — those
+ * may be unregistered in GA4 and would otherwise zero out the whole dashboard.
  */
 export async function getBreweryMobileAnalyticsSummary(
   breweryName: string,
@@ -370,140 +417,124 @@ export async function getBreweryMobileAnalyticsSummary(
 
   const buttonClickAndBrewery = {
     andGroup: {
-      expressions: [
-        {
-          filter: {
-            fieldName: 'eventName',
-            stringFilter: { value: 'button_click', matchType: 'EXACT' as const },
-          },
-        },
-        breweryNameFilter,
-      ],
+      expressions: [exactEventFilter('button_click'), breweryNameFilter],
     },
   }
 
-  try {
-    const [
-      [totalsRes],
-      [ga4EventsRes],
-      [eventNameRes],
-      [beerReleaseRes],
-      [datesRes],
-      [namesRes],
-    ] = await Promise.all([
-      client.runReport({
-        property,
-        dateRanges,
-        metrics: [{ name: 'eventCount' }, { name: 'activeUsers' }],
-        dimensionFilter: engagementAndBrewery,
-      }),
-      client.runReport({
-        property,
-        dateRanges,
-        dimensions: [{ name: 'eventName' }],
-        metrics: [{ name: 'activeUsers' }, { name: 'eventCount' }],
-        dimensionFilter: engagementAndBrewery,
-        orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
-        limit: 10,
-      }),
-      client.runReport({
-        property,
-        dateRanges,
-        dimensions: [{ name: 'customEvent:event_name' }],
-        metrics: [{ name: 'activeUsers' }, { name: 'eventCount' }],
-        dimensionFilter: buttonClickAndBrewery,
-        orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
-        limit: 25,
-      }),
-      client.runReport({
-        property,
-        dateRanges,
-        dimensions: [{ name: 'customEvent:Beer Release' }],
-        metrics: [{ name: 'activeUsers' }, { name: 'eventCount' }],
-        dimensionFilter: buttonClickAndBrewery,
-        orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
-        limit: 25,
-      }),
-      client.runReport({
-        property,
-        dateRanges,
-        dimensions: [{ name: 'date' }],
-        metrics: [{ name: 'activeUsers' }, { name: 'eventCount' }],
-        dimensionFilter: engagementAndBrewery,
-        orderBys: [{ dimension: { dimensionName: 'date' }, desc: false }],
-        limit: 40,
-      }),
-      client.runReport({
-        property,
-        dateRanges,
-        dimensions: [{ name: breweryDimension }],
-        metrics: [{ name: 'activeUsers' }, { name: 'eventCount' }],
-        dimensionFilter: engagementAndBrewery,
-        orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
-        limit: 15,
-      }),
-    ])
-
-    const eventCount = metricAt(totalsRes.rows, 0)
-    return {
-      ok: true,
-      data: {
-        rangeLabel: 'Last 28 days',
-        breweryName: name,
-        eventCount,
-        buttonClicks: eventCount,
-        users: metricAt(totalsRes.rows, 1),
-        ga4Events: mapBreakdownRows(ga4EventsRes.rows),
-        eventNames: mapBreakdownRows(eventNameRes.rows),
-        beerReleases: mapBreakdownRows(beerReleaseRes.rows),
-        dates: mapBreakdownRows(datesRes.rows),
-        matchedBreweryNames: mapBreakdownRows(namesRes.rows).map((r) => r.value),
-        matchHint,
-      },
-    }
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : 'Failed to load brewery mobile analytics'
-    // Fallback: try event-scoped parameter name without customEvent: prefix registration.
-    if (/invalid|unknown|dimension/i.test(message)) {
-      try {
-        return await getBreweryMobileAnalyticsSummaryLegacy(client, property, name, matchHint)
-      } catch (legacyErr) {
-        return {
-          ok: false,
-          error: legacyErr instanceof Error ? legacyErr.message : message,
-        }
-      }
-    }
-    return { ok: false, error: message }
+  const eventDetailAndBrewery = {
+    andGroup: {
+      expressions: [exactEventFilter('event_detail_view'), breweryNameFilter],
+    },
   }
-}
 
-async function getBreweryMobileAnalyticsSummaryLegacy(
-  client: Ga4Client,
-  property: string,
-  name: string,
-  matchHint: string,
-): Promise<BreweryMobileAnalyticsResult> {
-  const dateRanges = [{ startDate: '28daysAgo', endDate: 'today' }]
-  // When custom dimensions aren't registered for the Data API, return empty
-  // structured success so the UI can explain the gap.
-  void client
-  void property
-  void dateRanges
+  const beerReleaseViewAndBrewery = {
+    andGroup: {
+      expressions: [exactEventFilter('beer_release_view'), breweryNameFilter],
+    },
+  }
+
+  const metricsUsersEvents = [
+    { name: 'activeUsers' as const },
+    { name: 'eventCount' as const },
+  ]
+
+  // Core reports only — these dimensions are known-good for this property.
+  const [totalsOut, ga4EventsOut, datesOut, namesOut] = await Promise.all([
+    runGa4ReportSafe(client, {
+      property,
+      dateRanges,
+      metrics: [{ name: 'eventCount' }, { name: 'activeUsers' }],
+      dimensionFilter: engagementAndBrewery,
+    }),
+    runGa4ReportSafe(client, {
+      property,
+      dateRanges,
+      dimensions: [{ name: 'eventName' }],
+      metrics: metricsUsersEvents,
+      dimensionFilter: engagementAndBrewery,
+      orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
+      limit: 10,
+    }),
+    runGa4ReportSafe(client, {
+      property,
+      dateRanges,
+      dimensions: [{ name: 'date' }],
+      metrics: metricsUsersEvents,
+      dimensionFilter: engagementAndBrewery,
+      orderBys: [{ dimension: { dimensionName: 'date' }, desc: false }],
+      limit: 40,
+    }),
+    runGa4ReportSafe(client, {
+      property,
+      dateRanges,
+      dimensions: [{ name: breweryDimension }],
+      metrics: metricsUsersEvents,
+      dimensionFilter: engagementAndBrewery,
+      orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
+      limit: 15,
+    }),
+  ])
+
+  if (!totalsOut.ok) {
+    return { ok: false, error: totalsOut.error }
+  }
+  if (!ga4EventsOut.ok) {
+    return { ok: false, error: ga4EventsOut.error }
+  }
+
+  // Optional breakdowns — skip quietly if the custom dimension isn't registered.
+  const [buttonNameOut, eventTitleOut, beerReleaseOut] = await Promise.all([
+    runGa4ReportSafe(client, {
+      property,
+      dateRanges,
+      dimensions: [{ name: 'customEvent:button_name' }],
+      metrics: metricsUsersEvents,
+      dimensionFilter: buttonClickAndBrewery,
+      orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
+      limit: 25,
+    }),
+    runGa4ReportSafe(client, {
+      property,
+      dateRanges,
+      dimensions: [{ name: 'customEvent:event_name' }],
+      metrics: metricsUsersEvents,
+      dimensionFilter: eventDetailAndBrewery,
+      orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
+      limit: 25,
+    }),
+    runGa4ReportSafe(client, {
+      property,
+      dateRanges,
+      dimensions: [{ name: 'customEvent:beer_name' }],
+      metrics: metricsUsersEvents,
+      dimensionFilter: beerReleaseViewAndBrewery,
+      orderBys: [{ metric: { metricName: 'eventCount' }, desc: true }],
+      limit: 25,
+    }),
+  ])
+
+  const buttonNames = buttonNameOut.ok ? mapBreakdownRows(buttonNameOut.res.rows) : []
+  const eventTitles = eventTitleOut.ok ? mapBreakdownRows(eventTitleOut.res.rows) : []
+  const beerReleases = beerReleaseOut.ok ? mapBreakdownRows(beerReleaseOut.res.rows) : []
+  const eventCount = metricAt(totalsOut.res.rows, 0)
+
   return {
     ok: true,
     data: {
       rangeLabel: 'Last 28 days',
       breweryName: name,
-      eventCount: 0,
-      buttonClicks: 0,
-      users: 0,
-      ga4Events: [],
-      eventNames: [],
-      beerReleases: [],
-      dates: [],
-      matchedBreweryNames: [],
+      eventCount,
+      buttonClicks: eventCount,
+      users: metricAt(totalsOut.res.rows, 1),
+      ga4Events: mapBreakdownRows(ga4EventsOut.res.rows),
+      buttonNames,
+      eventNames: buttonNames,
+      eventTitles,
+      beerReleases,
+      dates: datesOut.ok ? mapBreakdownRows(datesOut.res.rows) : [],
+      matchedBreweryNames: namesOut.ok
+        ? mapBreakdownRows(namesOut.res.rows).map((r) => r.value)
+        : [],
       matchHint,
     },
   }

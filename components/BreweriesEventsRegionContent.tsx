@@ -36,12 +36,14 @@ export function BreweriesEventsRegionContent({
 
   return (
     <div className="space-y-10">
-      <h2
-        className="text-2xl font-bold"
-        style={{ color: Colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
-      >
-        {sectionHeading}
-      </h2>
+      {!hideTechnicalIds ? (
+        <h2
+          className="text-2xl font-bold"
+          style={{ color: Colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
+        >
+          {sectionHeading}
+        </h2>
+      ) : null}
 
       {hideAddBrewery ? null : <AddBreweryControl regionLabel={regionLabel} />}
 
@@ -68,14 +70,14 @@ export function BreweriesEventsRegionContent({
               id={breweryAnchorId(brewery.id)}
               className="space-y-4 scroll-mt-24"
             >
-              <div className="space-y-1">
-                <h3
-                  className="text-xl font-semibold"
-                  style={{ color: Colors.textPrimary }}
-                >
-                  {brewery.name}
-                </h3>
-                {!hideTechnicalIds ? (
+              {!hideTechnicalIds ? (
+                <div className="space-y-1">
+                  <h3
+                    className="text-xl font-semibold"
+                    style={{ color: Colors.textPrimary }}
+                  >
+                    {brewery.name}
+                  </h3>
                   <p
                     className="text-xs font-mono"
                     style={{ color: Colors.textSecondary }}
@@ -83,35 +85,39 @@ export function BreweriesEventsRegionContent({
                   >
                     {brewery.id}
                   </p>
-                ) : null}
-                <p className="text-sm" style={{ color: Colors.textSecondary }}>
-                  {(() => {
-                    const label = formatInstagramLabel(brewery.instagram)
-                    const href = formatInstagramHref(brewery.instagram)
-                    if (!label || !href) {
+                  <p className="text-sm" style={{ color: Colors.textSecondary }}>
+                    {(() => {
+                      const label = formatInstagramLabel(brewery.instagram)
+                      const href = formatInstagramHref(brewery.instagram)
+                      if (!label || !href) {
+                        return (
+                          <span style={{ color: Colors.textMuted }}>Instagram · Not set</span>
+                        )
+                      }
                       return (
-                        <span style={{ color: Colors.textMuted }}>Instagram · Not set</span>
+                        <>
+                          Instagram ·{' '}
+                          <a
+                            href={href}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline hover:opacity-80"
+                            style={{ color: Colors.primaryDark }}
+                          >
+                            {label}
+                          </a>
+                        </>
                       )
-                    }
-                    return (
-                      <>
-                        Instagram ·{' '}
-                        <a
-                          href={href}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="underline hover:opacity-80"
-                          style={{ color: Colors.primaryDark }}
-                        >
-                          {label}
-                        </a>
-                      </>
-                    )
-                  })()}
-                </p>
-              </div>
+                    })()}
+                  </p>
+                </div>
+              ) : null}
 
-              <BreweryAdminDetails brewery={brewery} hours={hours} />
+              <BreweryAdminDetails
+                brewery={brewery}
+                hours={hours}
+                customerFacing={hideTechnicalIds}
+              />
 
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start overflow-x-hidden">
                 <div className="min-w-0">

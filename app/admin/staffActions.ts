@@ -7,6 +7,11 @@ import {
   getCouponsTapTrackersOverview,
 } from '@/lib/adminCouponsTapTrackers'
 import {
+  emptyBreweryVisitsResult,
+  getBreweryVisitsOverview,
+  type BreweryVisitsResult,
+} from '@/lib/adminBreweryVisits'
+import {
   getBreweriesWithEvents,
   type BreweryWithData,
 } from '@/lib/breweriesEventsRegions'
@@ -41,6 +46,24 @@ async function requireToken(accessToken: string | null | undefined) {
   const access = await getProfileFromAccessToken(accessToken)
   if (!access.ok) return access
   return access
+}
+
+export async function fetchStaffBreweryVisits(opts: {
+  accessToken: string
+  breweryIds: string[]
+}): Promise<BreweryVisitsResult> {
+  const ids = [...new Set(opts.breweryIds.map((id) => id.trim()).filter(Boolean))]
+  if (ids.length === 0) return emptyBreweryVisitsResult('No brewery selected')
+
+  for (const breweryId of ids) {
+    const gate = await assertCanAccessStaffBrewery(breweryId, opts.accessToken)
+    if (!gate.ok) return emptyBreweryVisitsResult(gate.error)
+  }
+
+  return getBreweryVisitsOverview({
+    breweryIds: ids,
+    confirmedOnly: true,
+  })
 }
 
 export async function fetchStaffMobileAnalytics(opts: {
@@ -105,12 +128,18 @@ export async function fetchStaffSeoAnalytics(opts: {
 
 export async function fetchStaffCouponsTapTrackers(opts: {
   accessToken: string
-  breweryId: string
+  /** One or more staff locations — use all assigned ids for an aggregated “All” view. */
+  breweryIds: string[]
 }): Promise<CouponsTapTrackersResult> {
-  const gate = await assertCanAccessStaffBrewery(opts.breweryId, opts.accessToken)
-  if (!gate.ok) return emptyCouponsTapTrackersResult(gate.error)
+  const ids = [...new Set(opts.breweryIds.map((id) => id.trim()).filter(Boolean))]
+  if (ids.length === 0) return emptyCouponsTapTrackersResult('No brewery selected')
 
-  return getCouponsTapTrackersOverview(opts.breweryId)
+  for (const breweryId of ids) {
+    const gate = await assertCanAccessStaffBrewery(breweryId, opts.accessToken)
+    if (!gate.ok) return emptyCouponsTapTrackersResult(gate.error)
+  }
+
+  return getCouponsTapTrackersOverview(ids)
 }
 
 export async function fetchStaffBreweryContent(opts: {
@@ -356,7 +385,9 @@ export async function saveStaffBreweryBranding(opts: {
   accessToken: string
   breweryId: string
   primaryColor: string | null
+  secondaryColor: string | null
   accentColor: string | null
+  highlightColor: string | null
   logoUrl: string | null
   logoOnDarkUrl: string | null
 }): Promise<{ ok: true; branding: BreweryAdminBranding } | { ok: false; error: string }> {
@@ -364,7 +395,9 @@ export async function saveStaffBreweryBranding(opts: {
   if (!gate.ok) return { ok: false, error: gate.error }
 
   const primaryColor = normalizeHexColor(opts.primaryColor)
+  const secondaryColor = normalizeHexColor(opts.secondaryColor)
   const accentColor = normalizeHexColor(opts.accentColor)
+  const highlightColor = normalizeHexColor(opts.highlightColor)
   const logoUrl = opts.logoUrl?.trim() || null
   const logoOnDarkUrl = opts.logoOnDarkUrl?.trim() || null
 
@@ -373,7 +406,9 @@ export async function saveStaffBreweryBranding(opts: {
   const payload = {
     brewery_id: opts.breweryId,
     primary_color: primaryColor,
+    secondary_color: secondaryColor,
     accent_color: accentColor,
+    highlight_color: highlightColor,
     logo_url: logoUrl,
     logo_on_dark_url: logoOnDarkUrl,
     updated_at: new Date().toISOString(),
@@ -409,7 +444,9 @@ export async function saveStaffBreweryBranding(opts: {
       : {
           breweryId: opts.breweryId,
           primaryColor,
+          secondaryColor,
           accentColor,
+          highlightColor,
           logoUrl,
           logoOnDarkUrl,
           updatedAt: payload.updated_at,

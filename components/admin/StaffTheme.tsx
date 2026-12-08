@@ -42,8 +42,12 @@ export function StaffThemeProvider({
         style={{
           ['--staff-primary' as string]: colors.primary,
           ['--staff-primary-dark' as string]: colors.primaryDark,
+          ['--staff-secondary' as string]: colors.secondary,
           ['--staff-accent' as string]: colors.accent,
+          ['--staff-highlight' as string]: colors.highlight,
           ['--staff-surface-light' as string]: colors.surfaceLight,
+          ['--staff-btn-primary' as string]: colors.primaryDark,
+          ['--staff-btn-secondary' as string]: colors.secondary,
         }}
       >
         {children}

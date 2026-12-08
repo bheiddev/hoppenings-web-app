@@ -86,16 +86,22 @@ export type PourEnrollmentRow = {
 export type CouponsTapTrackersSummary = {
   couponsAwarded: number
   couponsRedeemed: number
+  /** Redeemed $1-off starter coupons (catalog offers matching $1). */
+  oneDollarCouponsRedeemed: number
   uniqueUsersWithCoupon: number
   uniqueUsersRedeemed: number
   guestDeviceCoupons: number
   activeTapTrackers: number
   rewardedTapTrackers: number
   closedTapTrackers: number
-  /** Closed runs where visits_counted === visits_required (coupon awarded). */
+  /** Closed runs where visits_counted === visits_required (free beers given). */
   completedTapTrackersCouponAwarded: number
-  /** Unique people with at least one completed tap tracker (coupon awarded). */
+  /** Unique people with at least one completed tap tracker (free beer). */
   uniqueUsersTapTrackerCouponAwarded: number
+  /** Active trackers currently at each visit count. */
+  tapTrackersAt1Visit: number
+  tapTrackersAt2Visit: number
+  tapTrackersAt3Visit: number
   activeEnrollments: number
 }
 
@@ -106,22 +112,31 @@ export type CouponsTapTrackersResult = {
   recentAwards: CouponAwardRow[]
   tapTrackers: TapTrackerProgressRow[]
   enrollments: PourEnrollmentRow[]
-  /** Continuous last-90-day series for the admin line chart. */
+  /** Started + completed tap trackers by day. */
+  tapTrackerLast90Days: DailyChartModel
+  /** Coupons redeemed by day. */
+  couponsRedeemedLast90Days: DailyChartModel
+  /** @deprecated Prefer tapTrackerLast90Days + couponsRedeemedLast90Days. */
   last90Days: DailyChartModel
   error: string | null
 }
 
+const emptyTapTrackerLast90 = (): DailyChartModel =>
+  buildDailyChart([
+    { key: 'started', label: 'Started', color: Colors.primary, counts: new Map() },
+    { key: 'completed', label: 'Completed', color: Colors.success, counts: new Map() },
+  ])
+
+const emptyCouponsRedeemedLast90 = (): DailyChartModel =>
+  buildDailyChart([
+    { key: 'redeemed', label: 'Redeemed', color: '#B8860B', counts: new Map() },
+  ])
+
 const emptyLast90 = (): DailyChartModel =>
   buildDailyChart([
-    { key: 'started', label: 'Tap trackers started', color: Colors.primary, counts: new Map() },
-    {
-      key: 'completed',
-      label: 'Tap trackers completed',
-      color: Colors.success,
-      counts: new Map(),
-    },
-    { key: 'awarded', label: 'Coupons awarded', color: Colors.info, counts: new Map() },
-    { key: 'redeemed', label: 'Coupons redeemed', color: '#B8860B', counts: new Map() },
+    { key: 'started', label: 'Started', color: Colors.primary, counts: new Map() },
+    { key: 'completed', label: 'Completed', color: Colors.success, counts: new Map() },
+    { key: 'redeemed', label: 'Redeemed', color: '#B8860B', counts: new Map() },
   ])
 
 /** Closed + full visit requirement ⇒ a reward coupon was awarded for that run. */
@@ -141,6 +156,7 @@ export function isTapTrackerCouponAwarded(run: {
 const emptySummary = (): CouponsTapTrackersSummary => ({
   couponsAwarded: 0,
   couponsRedeemed: 0,
+  oneDollarCouponsRedeemed: 0,
   uniqueUsersWithCoupon: 0,
   uniqueUsersRedeemed: 0,
   guestDeviceCoupons: 0,
@@ -149,8 +165,23 @@ const emptySummary = (): CouponsTapTrackersSummary => ({
   closedTapTrackers: 0,
   completedTapTrackersCouponAwarded: 0,
   uniqueUsersTapTrackerCouponAwarded: 0,
+  tapTrackersAt1Visit: 0,
+  tapTrackersAt2Visit: 0,
+  tapTrackersAt3Visit: 0,
   activeEnrollments: 0,
 })
+
+function isOneDollarOfferLabel(label: string | null | undefined): boolean {
+  if (!label) return false
+  const t = label.toLowerCase()
+  return (
+    t.includes('$1') ||
+    t.includes('1 off') ||
+    t.includes('one dollar') ||
+    t.includes('$1-off') ||
+    /\b1\s*\$\b/.test(t)
+  )
+}
 
 export function emptyCouponsTapTrackersResult(error: string | null = null): CouponsTapTrackersResult {
   return {
@@ -160,6 +191,8 @@ export function emptyCouponsTapTrackersResult(error: string | null = null): Coup
     recentAwards: [],
     tapTrackers: [],
     enrollments: [],
+    tapTrackerLast90Days: emptyTapTrackerLast90(),
+    couponsRedeemedLast90Days: emptyCouponsRedeemedLast90(),
     last90Days: emptyLast90(),
     error,
   }
@@ -250,13 +283,25 @@ async function fetchOfferLabels(
 /**
  * Load coupon + tap-tracker admin overview.
  * Caps recent award rows for the detail table; people/trackers aggregate from full pages.
+ * Pass a brewery id, or an array of ids to scope (staff multi-location).
  */
 export async function getCouponsTapTrackersOverview(
-  breweryId?: string | null,
+  breweryIdOrIds?: string | string[] | null,
 ): Promise<CouponsTapTrackersResult> {
   const client = getReadClient()
   const summary = emptySummary()
-  const scopeBreweryId = breweryId?.trim() || null
+  const scopeIds = [
+    ...new Set(
+      (Array.isArray(breweryIdOrIds)
+        ? breweryIdOrIds
+        : breweryIdOrIds
+          ? [breweryIdOrIds]
+          : []
+      )
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
+  ]
 
   try {
     let couponsQuery = client
@@ -292,10 +337,14 @@ export async function getCouponsTapTrackersOverview(
       .order('opted_in_at', { ascending: false })
       .limit(5000)
 
-    if (scopeBreweryId) {
-      couponsQuery = couponsQuery.eq('brewery_id', scopeBreweryId)
-      runsQuery = runsQuery.eq('brewery_id', scopeBreweryId)
-      enrollmentsQuery = enrollmentsQuery.eq('brewery_id', scopeBreweryId)
+    if (scopeIds.length === 1) {
+      couponsQuery = couponsQuery.eq('brewery_id', scopeIds[0])
+      runsQuery = runsQuery.eq('brewery_id', scopeIds[0])
+      enrollmentsQuery = enrollmentsQuery.eq('brewery_id', scopeIds[0])
+    } else if (scopeIds.length > 1) {
+      couponsQuery = couponsQuery.in('brewery_id', scopeIds)
+      runsQuery = runsQuery.in('brewery_id', scopeIds)
+      enrollmentsQuery = enrollmentsQuery.in('brewery_id', scopeIds)
     }
 
     const [couponsResult, runsResult, enrollmentsResult] = await Promise.all([
@@ -313,6 +362,8 @@ export async function getCouponsTapTrackersOverview(
         recentAwards: [],
         tapTrackers: [],
         enrollments: [],
+        tapTrackerLast90Days: emptyTapTrackerLast90(),
+        couponsRedeemedLast90Days: emptyCouponsRedeemedLast90(),
         last90Days: emptyLast90(),
         error: couponsResult.error.message,
       }
@@ -326,6 +377,8 @@ export async function getCouponsTapTrackersOverview(
         recentAwards: [],
         tapTrackers: [],
         enrollments: [],
+        tapTrackerLast90Days: emptyTapTrackerLast90(),
+        couponsRedeemedLast90Days: emptyCouponsRedeemedLast90(),
         last90Days: emptyLast90(),
         error: runsResult.error.message,
       }
@@ -361,6 +414,20 @@ export async function getCouponsTapTrackersOverview(
       couponAwardedRuns.map((r) => r.user_id as string)
     ).size
 
+    let at1 = 0
+    let at2 = 0
+    let at3 = 0
+    for (const r of runs) {
+      if ((r.status as string) !== 'active') continue
+      const visits = Number(r.visits_counted) || 0
+      if (visits === 1) at1 += 1
+      else if (visits === 2) at2 += 1
+      else if (visits === 3) at3 += 1
+    }
+    summary.tapTrackersAt1Visit = at1
+    summary.tapTrackersAt2Visit = at2
+    summary.tapTrackersAt3Visit = at3
+
     const userIdsWithCoupon = new Set<string>()
     const userIdsRedeemed = new Set<string>()
     for (const c of coupons) {
@@ -391,6 +458,13 @@ export async function getCouponsTapTrackersOverview(
       fetchBreweryNames(client, allBreweryIds),
       fetchOfferLabels(client, offerIds),
     ])
+
+    // $1-off starter coupons: catalog redemptions, or offers labeled as $1 off.
+    summary.oneDollarCouponsRedeemed = coupons.filter((c) => {
+      if (!(c.status === 'redeemed' || c.redeemed_at)) return false
+      if ((c.source as string) === 'catalog') return true
+      return isOneDollarOfferLabel(offerLabels.get(c.offer_id as string))
+    }).length
 
     const enrollmentById = new Map<
       string,
@@ -566,29 +640,49 @@ export async function getCouponsTapTrackersOverview(
     const completedCounts = countByMountainDay(
       couponAwardedRuns.map((r) => (r.closed_at as string | null) || (r.completed_at as string | null))
     )
-    const awardedCounts = countByMountainDay(coupons.map((c) => c.awarded_at as string | null))
     const redeemedCounts = countByMountainDay(
       coupons
         .filter((c) => c.status === 'redeemed' || c.redeemed_at)
         .map((c) => (c.redeemed_at as string | null) || (c.awarded_at as string | null))
     )
-    const last90Days = buildDailyChart([
+    const tapTrackerLast90Days = buildDailyChart([
       {
         key: 'started',
-        label: 'Tap trackers started',
+        label: 'Started',
         color: Colors.primary,
         counts: startedCounts,
       },
       {
         key: 'completed',
-        label: 'Tap trackers completed',
+        label: 'Completed',
         color: Colors.success,
         counts: completedCounts,
       },
-      { key: 'awarded', label: 'Coupons awarded', color: Colors.info, counts: awardedCounts },
+    ])
+    const couponsRedeemedLast90Days = buildDailyChart([
       {
         key: 'redeemed',
-        label: 'Coupons redeemed',
+        label: 'Redeemed',
+        color: '#B8860B',
+        counts: redeemedCounts,
+      },
+    ])
+    const last90Days = buildDailyChart([
+      {
+        key: 'started',
+        label: 'Started',
+        color: Colors.primary,
+        counts: startedCounts,
+      },
+      {
+        key: 'completed',
+        label: 'Completed',
+        color: Colors.success,
+        counts: completedCounts,
+      },
+      {
+        key: 'redeemed',
+        label: 'Redeemed',
         color: '#B8860B',
         counts: redeemedCounts,
       },
@@ -601,6 +695,8 @@ export async function getCouponsTapTrackersOverview(
       recentAwards,
       tapTrackers,
       enrollments: enrollmentRows,
+      tapTrackerLast90Days,
+      couponsRedeemedLast90Days,
       last90Days,
       error: null,
     }
@@ -613,6 +709,8 @@ export async function getCouponsTapTrackersOverview(
       recentAwards: [],
       tapTrackers: [],
       enrollments: [],
+      tapTrackerLast90Days: emptyTapTrackerLast90(),
+      couponsRedeemedLast90Days: emptyCouponsRedeemedLast90(),
       last90Days: emptyLast90(),
       error: err instanceof Error ? err.message : 'Failed to load coupons / tap trackers',
     }
