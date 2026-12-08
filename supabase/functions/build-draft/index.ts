@@ -168,9 +168,16 @@ serve(async (req) => {
   const rawEnd: string | undefined =
     typeof body.end_date === "string" ? body.end_date : undefined;
   const city: string = body.city ?? "Colorado Springs";
+  const ownerBreweryId: string | null =
+    typeof body.brewery_id === "string" && body.brewery_id.trim()
+      ? body.brewery_id.trim()
+      : null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) throw new HttpError(400, "date must be YYYY-MM-DD");
   if (rawEnd && !/^\d{4}-\d{2}-\d{2}$/.test(rawEnd)) {
     throw new HttpError(400, "end_date must be YYYY-MM-DD");
+  }
+  if (ownerBreweryId && !/^[0-9a-f-]{36}$/i.test(ownerBreweryId)) {
+    throw new HttpError(400, "brewery_id must be a uuid");
   }
 
   // Prefer explicit start/end from the admin UI; fall back to legacy format presets.
@@ -202,7 +209,7 @@ serve(async (req) => {
   const dateInList = periodDates.join(",");
   const weekdayInList = weekdays.join(",");
 
-  const [eventRows, releaseRows, dealRows] = await Promise.all([
+  const [eventRowsRaw, releaseRowsRaw, dealRowsRaw] = await Promise.all([
     fetchAll((a, b) =>
       db.from("events_base").select("*, breweries(*)")
         .or(
@@ -213,22 +220,41 @@ serve(async (req) => {
       db.from("beer_releases_base").select(RELEASE_SELECT)
         .in("release_date", periodDates)
         .range(a, b), "Beer release"),
-    fetchAll((a, b) =>
-      db.from("happy_hour_deals").select("*, breweries(*)")
+    fetchAll((a, b) => {
+      let q = db.from("happy_hour_deals").select("*, breweries(*)")
         .or(
           `deal_date.in.(${dateInList}),and(deal_date.is.null,day_of_week.in.(${weekdayInList}))`,
-        )
-        .range(a, b), "Happy hour"),
+        );
+      if (ownerBreweryId) q = q.eq("brewery_id", ownerBreweryId);
+      return q.range(a, b);
+    }, "Happy hour"),
   ]);
 
+  // deno-lint-ignore no-explicit-any
+  const matchesBrewery = (row: any): boolean => {
+    if (!ownerBreweryId) return true;
+    return (
+      row?.brewery_id === ownerBreweryId ||
+      row?.brewery_id2 === ownerBreweryId ||
+      row?.brewery_id3 === ownerBreweryId
+    );
+  };
+
+  const eventRows = (eventRowsRaw as EventRow[]).filter(matchesBrewery);
+  const releaseRows = releaseRowsRaw.filter(matchesBrewery);
+  const dealRows = dealRowsRaw;
+
+  // Staff brewery drafts skip city filter so location labels don't drop matches.
+  const cityFilter = ownerBreweryId ? null : city;
   const items: DayItem[] = mergeItems(periodDates, (d) => [
-    ...eventItemsForDay(eventRows as EventRow[], d, city),
-    ...releaseItemsForDay(releaseRows, d, city),
-    ...dealItemsForDay(dealRows, d, city),
+    ...eventItemsForDay(eventRows, d, cityFilter),
+    ...releaseItemsForDay(releaseRows, d, cityFilter),
+    ...dealItemsForDay(dealRows, d, cityFilter),
   ]);
   if (items.length === 0) {
     const scope = periodDates.length === 1 ? date : `${periodDates[0]}–${lastDate}`;
-    return json({ error: `Nothing found for ${city} on ${scope}` }, 404);
+    const who = ownerBreweryId ? "this brewery" : city;
+    return json({ error: `Nothing found for ${who} on ${scope}` }, 404);
   }
 
   const periodCtx = { long: period.long, when: period.when };
@@ -257,22 +283,33 @@ serve(async (req) => {
   // featured content first. Leave empty here.
   curation.caption = "";
 
+  const insertRow: Record<string, unknown> = {
+    format,
+    city,
+    post_date: date,
+    status: "draft",
+    caption: "",
+    cover_line: coverLine(includedItems),
+    brand_profile_id: brand?.id ?? null,
+    used_llm: usedLlm,
+    error: warning,
+  };
+  if (ownerBreweryId) insertRow.owner_brewery_id = ownerBreweryId;
+
   const { data: post, error: postErr } = await db
     .from("social_posts")
-    .insert({
-      format,
-      city,
-      post_date: date,
-      status: "draft",
-      caption: "",
-      cover_line: coverLine(includedItems),
-      brand_profile_id: brand?.id ?? null,
-      used_llm: usedLlm,
-      error: warning,
-    })
+    .insert(insertRow)
     .select()
     .single();
-  if (postErr) throw new HttpError(500, `Insert post failed: ${postErr.message}`);
+  if (postErr) {
+    if (ownerBreweryId && /owner_brewery_id|schema cache|column/i.test(postErr.message)) {
+      throw new HttpError(
+        500,
+        "Brewery drafts aren’t fully set up yet. Please contact Hoppenings support.",
+      );
+    }
+    throw new HttpError(500, `Insert post failed: ${postErr.message}`);
+  }
 
   const included = new Set(curation.ordered_keys);
   const featured = new Set(curation.featured_keys);

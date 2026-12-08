@@ -86,6 +86,7 @@ function normalizePost(row: Record<string, unknown>): SocialPost {
     reel_rendered_at: (row.reel_rendered_at as string | null) ?? null,
     reel_media_id: (row.reel_media_id as string | null) ?? null,
     reel_permalink: (row.reel_permalink as string | null) ?? null,
+    owner_brewery_id: (row.owner_brewery_id as string | null) ?? null,
   }
 }
 
@@ -263,20 +264,32 @@ export function SocialSection({
   }, [])
 
   const refreshPosts = useCallback(async () => {
+    setLoadingPosts(true)
     const supabase = getSupabaseBrowser()
-    const { data, error } = await supabase
+    let query = supabase
       .from('social_posts')
       .select('*')
       .order('created_at', { ascending: false })
       .limit(30)
+    // Brewery staff only see drafts owned by their selected location.
+    if (staffBreweryId) {
+      query = query.eq('owner_brewery_id', staffBreweryId)
+    }
+    const { data, error } = await query
     if (error) {
-      toast('error', error.message)
+      toast(
+        'error',
+        /owner_brewery_id|column|schema cache/i.test(error.message)
+          ? 'Social drafts need a quick database update. Ask Hoppenings to apply the latest SQL.'
+          : error.message,
+      )
+      setPosts([])
       setLoadingPosts(false)
       return
     }
     setPosts((data ?? []).map((r) => normalizePost(r as Record<string, unknown>)))
     setLoadingPosts(false)
-  }, [toast])
+  }, [toast, staffBreweryId])
 
   const loadBrand = useCallback(async () => {
     if (isStaffSocial) {
@@ -354,6 +367,14 @@ export function SocialSection({
   }, [refreshPosts, loadBrand])
 
   useEffect(() => {
+    // Switching staff location clears the selected Hoppenings/city post.
+    if (!staffBreweryId) return
+    setSelectedId(null)
+    setLocalItems([])
+    setBaselineIncluded('')
+  }, [staffBreweryId])
+
+  useEffect(() => {
     if (!selectedId || captionDirty) return
     const post = posts.find((p) => p.id === selectedId)
     if (post) setCaption(post.caption ?? '')
@@ -411,6 +432,7 @@ export function SocialSection({
         end_date: end,
         city: isStaffSocial ? staffDraftCity : draftCity,
         format: encodeDraftFormat(start, end),
+        ...(staffBreweryId ? { brewery_id: staffBreweryId } : {}),
       })
       if (errorMsg) return
       const result = data as {

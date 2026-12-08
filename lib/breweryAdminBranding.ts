@@ -28,8 +28,6 @@ export type StaffThemeColors = {
   warning: string
 }
 
-const HEX = /^#[0-9a-fA-F]{6}$/
-
 export function emptyBreweryAdminBranding(breweryId: string): BreweryAdminBranding {
   return {
     breweryId,
@@ -41,11 +39,18 @@ export function emptyBreweryAdminBranding(breweryId: string): BreweryAdminBrandi
   }
 }
 
+/** Accept `#RGB`, `#RRGGBB`, or the same without `#`. Returns `#RRGGBB` or null. */
 export function normalizeHexColor(raw: string | null | undefined): string | null {
   if (!raw) return null
-  const v = raw.trim()
-  if (!HEX.test(v)) return null
-  return v.toUpperCase()
+  let v = raw.trim().replace(/^#/, '').toUpperCase()
+  if (/^[0-9A-F]{3}$/.test(v)) {
+    v = v
+      .split('')
+      .map((c) => c + c)
+      .join('')
+  }
+  if (!/^[0-9A-F]{6}$/.test(v)) return null
+  return `#${v}`
 }
 
 function clampByte(n: number): number {

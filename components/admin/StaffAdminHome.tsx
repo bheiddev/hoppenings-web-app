@@ -110,6 +110,7 @@ function StaffAdminShell({
           hideAddBrewery
           hideTechnicalIds
           hideProposed
+          hideDayOverview
         />
       ),
     },

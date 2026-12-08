@@ -5,12 +5,22 @@ import { AdminButton } from '@/components/breweriesEventsAdminButtons'
 import { useStaffTheme } from '@/components/admin/StaffTheme'
 import { getSupabaseBrowser } from '@/lib/supabaseBrowser'
 import {
+  brandingFromRow,
   emptyBreweryAdminBranding,
   normalizeHexColor,
   type BreweryAdminBranding,
 } from '@/lib/breweryAdminBranding'
 
 type ToastFn = (kind: 'success' | 'error' | 'warning', message: string) => void
+
+const BRAND_ASSETS_BUCKET = 'brand-assets'
+
+function rlsHint(message: string): string {
+  if (/row-level security|rls|policy/i.test(message)) {
+    return 'Permissions blocked this save. Re-run sql/brewery_admin_branding.sql in the Supabase SQL editor (local project).'
+  }
+  return message
+}
 
 export function StaffBreweryBrandingPanel({
   breweryId,
@@ -30,10 +40,47 @@ export function StaffBreweryBrandingPanel({
   )
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState<'logo' | 'logoDark' | null>(null)
+  const [primaryHex, setPrimaryHex] = useState(branding?.primaryColor ?? '')
+  const [accentHex, setAccentHex] = useState(branding?.accentColor ?? '')
 
   useEffect(() => {
-    setDraft(branding ?? emptyBreweryAdminBranding(breweryId))
+    const next = branding ?? emptyBreweryAdminBranding(breweryId)
+    setDraft(next)
+    setPrimaryHex(next.primaryColor ?? '')
+    setAccentHex(next.accentColor ?? '')
   }, [branding, breweryId])
+
+  function applyHex(
+    field: 'primaryColor' | 'accentColor',
+    raw: string,
+    setText: (v: string) => void,
+  ) {
+    setText(raw)
+    const normalized = normalizeHexColor(raw)
+    if (normalized || raw.trim() === '') {
+      setDraft((prev) => ({ ...prev, [field]: normalized }))
+    }
+  }
+
+  function commitHex(
+    field: 'primaryColor' | 'accentColor',
+    raw: string,
+    setText: (v: string) => void,
+  ) {
+    const normalized = normalizeHexColor(raw)
+    if (raw.trim() === '') {
+      setDraft((prev) => ({ ...prev, [field]: null }))
+      setText('')
+      return
+    }
+    if (!normalized) {
+      toast('warning', 'Use a hex color like #5D2525')
+      setText(draft[field] ?? '')
+      return
+    }
+    setDraft((prev) => ({ ...prev, [field]: normalized }))
+    setText(normalized)
+  }
 
   async function uploadLogo(
     file: File,
@@ -41,37 +88,44 @@ export function StaffBreweryBrandingPanel({
   ): Promise<string | null> {
     setUploading(slot)
     try {
-      const supabase = getSupabaseBrowser()
-      const {
-        data: { session },
-      } = await supabase.auth.getSession()
-      const token = session?.access_token
-      if (!token) {
-        toast('error', 'Please sign in again')
+      const name = file.name.toLowerCase()
+      const type = (file.type || '').toLowerCase()
+      if (
+        type !== 'image/png' &&
+        type !== 'image/svg+xml' &&
+        type !== 'image/jpeg' &&
+        type !== 'image/jpg' &&
+        !/\.(png|svg|jpe?g)$/.test(name)
+      ) {
+        toast('error', 'Logos must be PNG, SVG, or JPEG')
+        return null
+      }
+      if (file.size > 2.5 * 1024 * 1024) {
+        toast('error', 'Logo must be under 2.5 MB')
         return null
       }
 
-      const bytes = new Uint8Array(await file.arrayBuffer())
-      let binary = ''
-      const chunk = 0x8000
-      for (let i = 0; i < bytes.length; i += chunk) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
-      }
-      const bytesBase64 = btoa(binary)
-      const { uploadStaffBreweryBrandLogo } = await import('@/app/admin/staffActions')
-      const result = await uploadStaffBreweryBrandLogo({
-        accessToken: token,
-        breweryId,
-        slot,
-        fileName: file.name,
-        contentType: file.type || '',
-        bytesBase64,
+      const ext = name.endsWith('.svg')
+        ? 'svg'
+        : name.endsWith('.png') || type === 'image/png'
+          ? 'png'
+          : 'jpg'
+      const path = `brewery-admin/${breweryId}/${slot}-${Date.now()}.${ext}`
+      const contentType =
+        type ||
+        (ext === 'svg' ? 'image/svg+xml' : ext === 'png' ? 'image/png' : 'image/jpeg')
+
+      const supabase = getSupabaseBrowser()
+      const { error } = await supabase.storage.from(BRAND_ASSETS_BUCKET).upload(path, file, {
+        upsert: false,
+        contentType,
       })
-      if (!result.ok) {
-        toast('error', result.error)
+      if (error) {
+        toast('error', rlsHint(error.message))
         return null
       }
-      return result.url
+      const { data } = supabase.storage.from(BRAND_ASSETS_BUCKET).getPublicUrl(path)
+      return data.publicUrl
     } finally {
       setUploading(null)
     }
@@ -79,31 +133,66 @@ export function StaffBreweryBrandingPanel({
 
   async function handleSave() {
     if (saving) return
+    const primaryColor = normalizeHexColor(primaryHex)
+    const accentColor = normalizeHexColor(accentHex)
+    if (primaryHex.trim() && !primaryColor) {
+      toast('warning', 'Primary color needs a hex like #5D2525')
+      return
+    }
+    if (accentHex.trim() && !accentColor) {
+      toast('warning', 'Accent color needs a hex like #F8C701')
+      return
+    }
     setSaving(true)
     try {
       const supabase = getSupabaseBrowser()
       const {
         data: { session },
       } = await supabase.auth.getSession()
-      const token = session?.access_token
-      if (!token) {
+      if (!session?.access_token) {
         toast('error', 'Please sign in again')
         return
       }
-      const { saveStaffBreweryBranding } = await import('@/app/admin/staffActions')
-      const result = await saveStaffBreweryBranding({
-        accessToken: token,
-        breweryId,
-        primaryColor: draft.primaryColor,
-        accentColor: draft.accentColor,
-        logoUrl: draft.logoUrl,
-        logoOnDarkUrl: draft.logoOnDarkUrl,
-      })
-      if (!result.ok) {
-        toast('error', result.error)
+
+      const payload = {
+        brewery_id: breweryId,
+        primary_color: primaryColor,
+        accent_color: accentColor,
+        logo_url: draft.logoUrl?.trim() || null,
+        logo_on_dark_url: draft.logoOnDarkUrl?.trim() || null,
+        updated_at: new Date().toISOString(),
+      }
+
+      // Browser session so auth.uid() is set for RLS (no service role required).
+      const { data, error } = await supabase
+        .from('brewery_admin_branding')
+        .upsert(payload, { onConflict: 'brewery_id' })
+        .select('*')
+        .single()
+
+      if (error) {
+        if (/does not exist|schema cache/i.test(error.message)) {
+          toast(
+            'error',
+            'Brand table missing. Run sql/brewery_admin_branding.sql in the Supabase SQL editor.',
+          )
+          return
+        }
+        toast('error', rlsHint(error.message))
         return
       }
-      onSaved(result.branding)
+
+      const next = data
+        ? brandingFromRow(data as Record<string, unknown>)
+        : {
+            breweryId,
+            primaryColor,
+            accentColor,
+            logoUrl: payload.logo_url,
+            logoOnDarkUrl: payload.logo_on_dark_url,
+            updatedAt: payload.updated_at,
+          }
+      onSaved(next)
       toast('success', 'Brand saved')
     } finally {
       setSaving(false)
@@ -141,7 +230,7 @@ export function StaffBreweryBrandingPanel({
           className="px-4 pb-4 space-y-5 border-t"
           style={{ borderColor: colors.divider }}
         >
-          <div className="grid grid-cols-2 gap-4 pt-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4">
             <label className="space-y-1.5">
               <span
                 className="block text-xs font-semibold uppercase tracking-wide"
@@ -153,20 +242,38 @@ export function StaffBreweryBrandingPanel({
                 <input
                   type="color"
                   value={draft.primaryColor || '#5D2525'}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      primaryColor: normalizeHexColor(e.target.value),
-                    })
-                  }
-                  className="h-10 w-14 cursor-pointer rounded border"
+                  onChange={(e) => {
+                    const hex = normalizeHexColor(e.target.value)
+                    setDraft((prev) => ({ ...prev, primaryColor: hex }))
+                    setPrimaryHex(hex ?? '')
+                  }}
+                  className="h-10 w-12 shrink-0 cursor-pointer rounded border"
                   style={{ borderColor: colors.divider }}
+                  aria-label="Primary color picker"
+                />
+                <input
+                  type="text"
+                  inputMode="text"
+                  spellCheck={false}
+                  placeholder="#5D2525"
+                  value={primaryHex}
+                  onChange={(e) => applyHex('primaryColor', e.target.value, setPrimaryHex)}
+                  onBlur={(e) => commitHex('primaryColor', e.target.value, setPrimaryHex)}
+                  className="flex-1 min-w-0 px-3 py-2 border rounded text-sm font-mono uppercase"
+                  style={{
+                    borderColor: colors.divider,
+                    color: colors.textDark,
+                    backgroundColor: colors.surface,
+                  }}
                 />
                 <button
                   type="button"
-                  className="text-xs underline"
+                  className="text-xs underline shrink-0"
                   style={{ color: colors.textMuted }}
-                  onClick={() => setDraft({ ...draft, primaryColor: null })}
+                  onClick={() => {
+                    setDraft((prev) => ({ ...prev, primaryColor: null }))
+                    setPrimaryHex('')
+                  }}
                 >
                   Clear
                 </button>
@@ -183,20 +290,38 @@ export function StaffBreweryBrandingPanel({
                 <input
                   type="color"
                   value={draft.accentColor || '#F8C701'}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      accentColor: normalizeHexColor(e.target.value),
-                    })
-                  }
-                  className="h-10 w-14 cursor-pointer rounded border"
+                  onChange={(e) => {
+                    const hex = normalizeHexColor(e.target.value)
+                    setDraft((prev) => ({ ...prev, accentColor: hex }))
+                    setAccentHex(hex ?? '')
+                  }}
+                  className="h-10 w-12 shrink-0 cursor-pointer rounded border"
                   style={{ borderColor: colors.divider }}
+                  aria-label="Accent color picker"
+                />
+                <input
+                  type="text"
+                  inputMode="text"
+                  spellCheck={false}
+                  placeholder="#F8C701"
+                  value={accentHex}
+                  onChange={(e) => applyHex('accentColor', e.target.value, setAccentHex)}
+                  onBlur={(e) => commitHex('accentColor', e.target.value, setAccentHex)}
+                  className="flex-1 min-w-0 px-3 py-2 border rounded text-sm font-mono uppercase"
+                  style={{
+                    borderColor: colors.divider,
+                    color: colors.textDark,
+                    backgroundColor: colors.surface,
+                  }}
                 />
                 <button
                   type="button"
-                  className="text-xs underline"
+                  className="text-xs underline shrink-0"
                   style={{ color: colors.textMuted }}
-                  onClick={() => setDraft({ ...draft, accentColor: null })}
+                  onClick={() => {
+                    setDraft((prev) => ({ ...prev, accentColor: null }))
+                    setAccentHex('')
+                  }}
                 >
                   Clear
                 </button>
@@ -252,9 +377,11 @@ export function StaffBreweryBrandingPanel({
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <input
+                    id={`staff-brand-${slot.key}`}
                     type="file"
                     accept=".png,.svg,.jpg,.jpeg,image/png,image/svg+xml,image/jpeg"
                     disabled={uploading === slot.key}
+                    className="sr-only"
                     onChange={async (e) => {
                       const file = e.target.files?.[0]
                       e.target.value = ''
@@ -262,8 +389,17 @@ export function StaffBreweryBrandingPanel({
                       const url = await uploadLogo(file, slot.key)
                       if (url) slot.set(url)
                     }}
-                    className="text-xs max-w-full"
                   />
+                  <AdminButton
+                    variant="edit"
+                    loading={uploading === slot.key}
+                    disabled={uploading != null}
+                    onClick={() => {
+                      document.getElementById(`staff-brand-${slot.key}`)?.click()
+                    }}
+                  >
+                    {uploading === slot.key ? 'Uploading…' : 'Choose file'}
+                  </AdminButton>
                   {slot.value ? (
                     <button
                       type="button"

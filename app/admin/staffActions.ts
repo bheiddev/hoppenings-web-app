@@ -20,7 +20,11 @@ import {
 } from '@/lib/staffSeoAnalytics'
 import type { SeoAnalyticsResult } from '@/lib/gsc'
 import type { CouponsTapTrackersResult } from '@/lib/adminCouponsTapTrackers'
-import { getServerActionClient, getServerReadClient } from '@/lib/supabaseServer'
+import {
+  getServerActionClient,
+  getServerReadClient,
+  getServerUserClient,
+} from '@/lib/supabaseServer'
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
 import { generateBrewerySlug } from '@/lib/slug'
 import { sendAdminPushNotification } from '@/app/admin/actions'
@@ -364,8 +368,8 @@ export async function saveStaffBreweryBranding(opts: {
   const logoUrl = opts.logoUrl?.trim() || null
   const logoOnDarkUrl = opts.logoOnDarkUrl?.trim() || null
 
-  // Prefer service role so branding upserts aren't blocked by RLS in local/dev.
-  const client = getSupabaseAdmin() ?? getServerActionClient(opts.accessToken)
+  // Prefer service role; else caller's JWT so auth.uid() works with RLS.
+  const client = getSupabaseAdmin() ?? getServerUserClient(opts.accessToken)
   const payload = {
     brewery_id: opts.breweryId,
     primary_color: primaryColor,
@@ -388,6 +392,13 @@ export async function saveStaffBreweryBranding(opts: {
         error: 'Brand saving isn’t available yet. Please contact Hoppenings support.',
       }
     }
+    if (/row-level security|rls/i.test(error.message)) {
+      return {
+        ok: false,
+        error:
+          'Couldn’t save brand (permissions). Re-run sql/brewery_admin_branding.sql in Supabase, or set SUPABASE_SERVICE_ROLE_KEY locally.',
+      }
+    }
     return { ok: false, error: error.message }
   }
 
@@ -406,7 +417,7 @@ export async function saveStaffBreweryBranding(opts: {
   }
 }
 
-/** Upload a brewery-admin logo via service role (avoids storage RLS on brand-assets). */
+/** Upload a brewery-admin logo (service role when available, else caller JWT + storage RLS). */
 export async function uploadStaffBreweryBrandLogo(opts: {
   accessToken: string
   breweryId: string
@@ -417,14 +428,6 @@ export async function uploadStaffBreweryBrandLogo(opts: {
 }): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
   const gate = await assertCanAccessStaffBrewery(opts.breweryId, opts.accessToken)
   if (!gate.ok) return { ok: false, error: gate.error }
-
-  const admin = getSupabaseAdmin()
-  if (!admin) {
-    return {
-      ok: false,
-      error: 'Server is not configured to upload brand images. Set SUPABASE_SERVICE_ROLE_KEY.',
-    }
-  }
 
   const name = opts.fileName.toLowerCase()
   const type = (opts.contentType || '').toLowerCase()
@@ -449,14 +452,26 @@ export async function uploadStaffBreweryBrandLogo(opts: {
     return { ok: false, error: 'Logo must be under 2.5 MB' }
   }
 
-  const { error } = await admin.storage.from(BRAND_ASSETS_BUCKET).upload(path, bytes, {
-    contentType:
-      type ||
-      (ext === 'svg' ? 'image/svg+xml' : ext === 'png' ? 'image/png' : 'image/jpeg'),
+  const contentType =
+    type ||
+    (ext === 'svg' ? 'image/svg+xml' : ext === 'png' ? 'image/png' : 'image/jpeg')
+
+  const client = getSupabaseAdmin() ?? getServerUserClient(opts.accessToken)
+  const { error } = await client.storage.from(BRAND_ASSETS_BUCKET).upload(path, bytes, {
+    contentType,
     upsert: false,
   })
-  if (error) return { ok: false, error: error.message }
+  if (error) {
+    if (/row-level security|rls|policy/i.test(error.message)) {
+      return {
+        ok: false,
+        error:
+          'Couldn’t upload logo (storage permissions). Re-run sql/brewery_admin_branding.sql in Supabase, or set SUPABASE_SERVICE_ROLE_KEY locally.',
+      }
+    }
+    return { ok: false, error: error.message }
+  }
 
-  const { data } = admin.storage.from(BRAND_ASSETS_BUCKET).getPublicUrl(path)
+  const { data } = client.storage.from(BRAND_ASSETS_BUCKET).getPublicUrl(path)
   return { ok: true, url: data.publicUrl }
 }

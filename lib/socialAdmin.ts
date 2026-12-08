@@ -36,6 +36,8 @@ export type SocialPost = {
   reel_rendered_at: string | null
   reel_media_id: string | null
   reel_permalink: string | null
+  /** Set for brewery-staff drafts so staff only see their location’s posts. */
+  owner_brewery_id: string | null
 }
 
 /** Carousel preview URLs with legacy daypart chapter title cards removed. */

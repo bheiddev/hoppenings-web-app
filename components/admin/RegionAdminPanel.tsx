@@ -10,6 +10,7 @@ export function RegionAdminPanel({
   hideAddBrewery = false,
   hideTechnicalIds = false,
   hideProposed = false,
+  hideDayOverview = false,
 }: {
   regionBreweries: BreweryWithData[]
   regionLabel: string
@@ -18,14 +19,18 @@ export function RegionAdminPanel({
   hideTechnicalIds?: boolean
   /** Brewery staff: hide proposed-event / proposed-beer review surfaces. */
   hideProposed?: boolean
+  /** Brewery staff: skip the day-over-day week board (more useful for platform admins). */
+  hideDayOverview?: boolean
 }) {
   return (
     <div className="space-y-10">
-      <BreweriesEventsUpcomingByDate
-        regionBreweries={regionBreweries}
-        title={`${regionLabel} · Today`}
-        hideProposed={hideProposed}
-      />
+      {!hideDayOverview ? (
+        <BreweriesEventsUpcomingByDate
+          regionBreweries={regionBreweries}
+          title={`${regionLabel} · Today`}
+          hideProposed={hideProposed}
+        />
+      ) : null}
       <BreweriesEventsBreweryBreakdown
         regionBreweries={regionBreweries}
         hideIds={hideTechnicalIds}
