@@ -11,6 +11,7 @@ import { StaffBreweryLocationPicker } from '@/components/admin/StaffBreweryLocat
 import { StaffMobileAnalyticsSection } from '@/components/admin/StaffMobileAnalyticsSection'
 import { StaffPushSection } from '@/components/admin/StaffPushSection'
 import { StaffThemeProvider, useStaffTheme } from '@/components/admin/StaffTheme'
+import { useSyncStaffNavBrand } from '@/components/admin/StaffNavBrand'
 import { getSupabaseBrowser } from '@/lib/supabaseBrowser'
 import {
   loadStaffBreweryContextClient,
@@ -75,9 +76,11 @@ function StaffAdminShell({
   branding: BreweryAdminBranding | null
   onBrandingSaved: (next: BreweryAdminBranding) => void
 }) {
-  const { colors, logoUrl } = useStaffTheme()
+  const { colors, logoOnDarkUrl } = useStaffTheme()
 
   const brandName = selected?.name ?? breweries[0]?.name ?? 'Brewery'
+  useSyncStaffNavBrand({ name: brandName, logoOnDarkUrl })
+
   const contentLabel =
     breweries.length > 1
       ? brandName
@@ -157,7 +160,7 @@ function StaffAdminShell({
     },
     {
       id: 'coupons-tap-trackers',
-      label: 'Coupons & Tap Trackers',
+      label: 'Tap Tracker',
       panel: (
         <div className="space-y-4">
           {locationPicker}
@@ -198,42 +201,6 @@ function StaffAdminShell({
 
   return (
     <div className="space-y-6" style={{ backgroundColor: colors.background }}>
-      <header
-        className="flex flex-wrap items-center gap-4 rounded-xl border px-4 py-4 sm:px-5"
-        style={{
-          borderColor: colors.divider,
-          backgroundColor: colors.surface,
-        }}
-      >
-        {logoUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={logoUrl}
-            alt=""
-            className="h-10 sm:h-12 w-auto max-w-[160px] object-contain"
-          />
-        ) : (
-          <div
-            className="h-10 w-10 sm:h-12 sm:w-12 rounded-lg flex items-center justify-center text-sm font-bold"
-            style={{ backgroundColor: colors.primary, color: colors.onPrimary }}
-            aria-hidden
-          >
-            {(selected?.name || 'H').trim().charAt(0).toUpperCase()}
-          </div>
-        )}
-        <div className="min-w-0">
-          <h1
-            className="text-2xl sm:text-3xl font-bold truncate"
-            style={{ color: colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
-          >
-            {brandName}
-          </h1>
-          <p className="text-sm mt-0.5" style={{ color: colors.textSecondary }}>
-            Brewery Admin
-          </p>
-        </div>
-      </header>
-
       <AdminHomeTopTabs tabs={tabs} defaultTabId="content" />
     </div>
   )

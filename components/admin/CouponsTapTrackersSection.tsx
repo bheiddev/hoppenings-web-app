@@ -839,7 +839,7 @@ export function CouponsTapTrackersSection({
           className="text-2xl font-bold"
           style={{ color: Colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
         >
-          Coupons &amp; Tap Trackers
+          Tap Tracker
         </h2>
         <p className="mt-1 text-sm max-w-3xl" style={{ color: Colors.textSecondary }}>
           {staffMode

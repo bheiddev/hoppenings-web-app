@@ -335,14 +335,14 @@ export function StaffBreweryBrandingPanel({
                 {
                   key: 'logo' as const,
                   label: 'Logo on light',
-                  hint: 'Header and light backgrounds',
+                  hint: 'Light cards and panels',
                   value: draft.logoUrl,
                   set: (url: string | null) => setDraft({ ...draft, logoUrl: url }),
                 },
                 {
                   key: 'logoDark' as const,
                   label: 'Logo on dark',
-                  hint: 'Dark or brand-colored backgrounds',
+                  hint: 'Top Hoppenings admin header',
                   value: draft.logoOnDarkUrl,
                   set: (url: string | null) => setDraft({ ...draft, logoOnDarkUrl: url }),
                 },

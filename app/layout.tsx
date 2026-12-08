@@ -5,6 +5,7 @@ import Navigation from "@/components/Navigation";
 import { NavigationTracker } from "@/components/NavigationTracker";
 import AppBanner from "@/components/AppBanner";
 import { AuthProvider } from "@/components/auth/AuthProvider";
+import { StaffNavBrandProvider } from "@/components/admin/StaffNavBrand";
 import { Colors } from "@/lib/colors";
 
 const fjallaOne = Fjalla_One({
@@ -47,10 +48,12 @@ export default function RootLayout({
         style={{ backgroundColor: Colors.background, color: Colors.textPrimary, fontFamily: 'var(--font-be-vietnam-pro)' }}
       >
         <AuthProvider>
-          <AppBanner />
-          <Navigation />
-          <NavigationTracker />
-          {children}
+          <StaffNavBrandProvider>
+            <AppBanner />
+            <Navigation />
+            <NavigationTracker />
+            {children}
+          </StaffNavBrandProvider>
         </AuthProvider>
       </body>
     </html>

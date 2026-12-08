@@ -5,10 +5,14 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Colors } from '@/lib/colors'
 import { AuthNavActions } from '@/components/AuthNavActions'
+import { useStaffNavBrand } from '@/components/admin/StaffNavBrand'
 
 export default function Navigation() {
   const pathname = usePathname()
   const isAdminSection = pathname === '/admin' || pathname.startsWith('/admin/')
+  const staffBrand = useStaffNavBrand()
+  const showStaffBrand =
+    isAdminSection && Boolean(staffBrand.name || staffBrand.logoOnDarkUrl)
 
   // Landing-style brewery pages, ad spots, check-in QR funnel, and the region-picker home
   // own the full viewport — those surfaces render AuthNavActions in their own header.
@@ -30,34 +34,68 @@ export default function Navigation() {
       style={{ backgroundColor: Colors.primaryDark }}
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="flex h-16 items-center justify-between">
-          <Link href={isAdminSection ? '/admin' : '/'} className="flex items-center gap-0">
-            <span className="relative h-10 w-10 shrink-0">
-              <Image
-                src="/HoppeningsLogo2White.png"
-                alt=""
-                fill
-                className="object-contain"
-                sizes="40px"
-                priority
-                aria-hidden
-              />
-            </span>
-            <span
-              className="text-3xl font-bold uppercase tracking-wide"
-              style={{ color: Colors.textOnDark, fontFamily: 'var(--font-fjalla-one)' }}
-            >
-              Hoppenings
-            </span>
-            {isAdminSection ? (
-              <span
-                className="ml-2 text-lg font-semibold lowercase tracking-wide"
-                style={{ color: Colors.accent, fontFamily: 'var(--font-be-vietnam-pro)' }}
-              >
-                &lt;admin&gt;
+        <div className="flex h-16 items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+            <Link href={isAdminSection ? '/admin' : '/'} className="flex shrink-0 items-center gap-0">
+              <span className="relative h-10 w-10 shrink-0">
+                <Image
+                  src="/HoppeningsLogo2White.png"
+                  alt=""
+                  fill
+                  className="object-contain"
+                  sizes="40px"
+                  priority
+                  aria-hidden
+                />
               </span>
+              <span
+                className="text-3xl font-bold uppercase tracking-wide"
+                style={{ color: Colors.textOnDark, fontFamily: 'var(--font-fjalla-one)' }}
+              >
+                Hoppenings
+              </span>
+              {isAdminSection ? (
+                <span
+                  className="ml-2 text-lg font-semibold lowercase tracking-wide"
+                  style={{ color: Colors.accent, fontFamily: 'var(--font-be-vietnam-pro)' }}
+                >
+                  &lt;admin&gt;
+                </span>
+              ) : null}
+            </Link>
+
+            {showStaffBrand ? (
+              <div
+                className="flex min-w-0 items-center gap-2.5 border-l pl-3 sm:pl-4"
+                style={{ borderColor: 'rgba(255,255,255,0.22)' }}
+              >
+                {staffBrand.logoOnDarkUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={staffBrand.logoOnDarkUrl}
+                    alt=""
+                    className="h-8 sm:h-9 w-auto max-w-[120px] sm:max-w-[140px] object-contain"
+                  />
+                ) : staffBrand.name ? (
+                  <span
+                    className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-md text-sm font-bold"
+                    style={{ backgroundColor: Colors.accent, color: Colors.primaryDark }}
+                    aria-hidden
+                  >
+                    {staffBrand.name.trim().charAt(0).toUpperCase()}
+                  </span>
+                ) : null}
+                {staffBrand.name ? (
+                  <span
+                    className="truncate text-base sm:text-lg font-semibold"
+                    style={{ color: Colors.textOnDark, fontFamily: 'var(--font-fjalla-one)' }}
+                  >
+                    {staffBrand.name}
+                  </span>
+                ) : null}
+              </div>
             ) : null}
-          </Link>
+          </div>
 
           <AuthNavActions />
         </div>
