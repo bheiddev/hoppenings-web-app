@@ -131,11 +131,11 @@ export async function getSeoAnalyticsSummary(): Promise<SeoAnalyticsResult> {
   const { siteUrl, clientEmail, privateKey } = config
 
   // GSC usually lags ~2–3 days; end on day-3 for mostly final data.
-  // Last ~90 days (3 months) to match the default Search Console UI window.
+  // 28-day window (inclusive), matching brewery mobile analytics.
   const end = new Date()
   end.setUTCDate(end.getUTCDate() - 3)
   const start = new Date(end)
-  start.setUTCDate(start.getUTCDate() - 89)
+  start.setUTCDate(start.getUTCDate() - 27)
   const startDate = isoDate(start)
   const endDate = isoDate(end)
 

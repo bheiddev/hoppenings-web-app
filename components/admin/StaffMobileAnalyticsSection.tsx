@@ -196,16 +196,13 @@ export function StaffMobileAnalyticsSection({
 
   return (
     <section className="space-y-6">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <div>
         <h2
           className="text-2xl font-bold"
           style={{ color: colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
         >
           Mobile App Analytics
         </h2>
-        <p className="text-sm font-medium" style={{ color: colors.textSecondary }}>
-          Last 7 Days
-        </p>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -215,8 +212,7 @@ export function StaffMobileAnalyticsSection({
 
       {totalEvents === 0 ? (
         <p className="text-sm" style={{ color: colors.textMuted }}>
-          No matched app activity in {data.rangeLabel.toLowerCase()} for this brewery name
-          filter.
+          No matched app activity for this brewery name filter.
         </p>
       ) : null}
 

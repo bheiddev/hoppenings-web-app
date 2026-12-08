@@ -400,7 +400,7 @@ export async function getBreweryMobileAnalyticsSummary(
   const { propertyId, clientEmail, privateKey, projectId } = creds
   const client = createClient({ projectId, clientEmail, privateKey })
   const property = `properties/${propertyId}`
-  const dateRanges = [{ startDate: '7daysAgo', endDate: 'today' }]
+  const dateRanges = [{ startDate: '28daysAgo', endDate: 'today' }]
   const breweryDimension = 'customEvent:brewery_name'
 
   const { filter: breweryNameFilter, matchHint } = breweryNameFilterExpression(
@@ -521,7 +521,7 @@ export async function getBreweryMobileAnalyticsSummary(
   return {
     ok: true,
     data: {
-      rangeLabel: 'Last 7 Days',
+      rangeLabel: 'Last 28 days',
       breweryName: name,
       eventCount,
       buttonClicks: eventCount,

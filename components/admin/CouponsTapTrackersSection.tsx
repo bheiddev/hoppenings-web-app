@@ -933,7 +933,7 @@ export function CouponsTapTrackersSection({
 
       <AdminLineChart
         title="Tap trackers · last 90 days"
-        subtitle="Started and completed by day in Mountain Time. Hover a day for exact counts."
+        subtitle="Started, completed, and visit increments by day in Mountain Time. Hover a day for exact counts."
         model={tapTrackerLast90Days}
       />
 

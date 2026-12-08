@@ -5,8 +5,15 @@
 
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
 import { supabase } from '@/lib/supabase'
-import { buildDailyChart, countByMountainDay, type DailyChartModel } from '@/lib/adminDailySeries'
+import {
+  ADMIN_CHART_DAYS,
+  buildDailyChart,
+  countByMountainDay,
+  mountainDayWindow,
+  type DailyChartModel,
+} from '@/lib/adminDailySeries'
 import { Colors } from '@/lib/colors'
+import { addDaysToDateString, normalizeEventDateToMountainTime } from '@/lib/utils'
 
 function getReadClient() {
   return getSupabaseAdmin() ?? supabase
@@ -103,6 +110,13 @@ export type CouponsTapTrackersSummary = {
   activeEnrollments: number
 }
 
+/** One brewery's tap-tracker visit increments on a Mountain day. */
+export type TapTrackerIncrementDay = {
+  breweryId: string
+  ymd: string
+  count: number
+}
+
 export type CouponsTapTrackersResult = {
   summary: CouponsTapTrackersSummary
   people: CouponUsagePersonRow[]
@@ -110,7 +124,9 @@ export type CouponsTapTrackersResult = {
   recentAwards: CouponAwardRow[]
   tapTrackers: TapTrackerProgressRow[]
   enrollments: PourEnrollmentRow[]
-  /** Started + completed tap trackers by day. */
+  /** Per-brewery daily visit increments, used to rebuild the chart for one location. */
+  tapTrackerIncrementDays: TapTrackerIncrementDay[]
+  /** Started, completed, and visit increments by day. */
   tapTrackerLast90Days: DailyChartModel
   /** Coupons redeemed by day. */
   couponsRedeemedLast90Days: DailyChartModel
@@ -119,11 +135,32 @@ export type CouponsTapTrackersResult = {
   error: string | null
 }
 
-const emptyTapTrackerLast90 = (): DailyChartModel =>
-  buildDailyChart([
-    { key: 'started', label: 'Started', color: Colors.primary, counts: new Map() },
-    { key: 'completed', label: 'Completed', color: Colors.success, counts: new Map() },
+function buildTapTrackerLast90Chart(
+  started: Map<string, number>,
+  completed: Map<string, number>,
+  increments: Map<string, number>,
+): DailyChartModel {
+  return buildDailyChart([
+    { key: 'started', label: 'Started', color: Colors.primary, counts: started },
+    { key: 'completed', label: 'Completed', color: Colors.success, counts: completed },
+    { key: 'increments', label: 'Increments', color: Colors.info, counts: increments },
   ])
+}
+
+function incrementCountsFor(
+  days: TapTrackerIncrementDay[] | undefined,
+  breweryId: string | 'all',
+): Map<string, number> {
+  const map = new Map<string, number>()
+  for (const row of days ?? []) {
+    if (breweryId !== 'all' && row.breweryId !== breweryId) continue
+    map.set(row.ymd, (map.get(row.ymd) ?? 0) + row.count)
+  }
+  return map
+}
+
+const emptyTapTrackerLast90 = (): DailyChartModel =>
+  buildTapTrackerLast90Chart(new Map(), new Map(), new Map())
 
 const emptyCouponsRedeemedLast90 = (): DailyChartModel =>
   buildDailyChart([
@@ -187,6 +224,7 @@ export function emptyCouponsTapTrackersResult(error: string | null = null): Coup
     recentAwards: [],
     tapTrackers: [],
     enrollments: [],
+    tapTrackerIncrementDays: [],
     tapTrackerLast90Days: emptyTapTrackerLast90(),
     couponsRedeemedLast90Days: emptyCouponsRedeemedLast90(),
     last90Days: emptyLast90(),
@@ -320,20 +358,11 @@ export function sliceCouponsTapTrackersResult(
     activeEnrollments: enrollments.filter((e) => e.active).length,
   }
 
-  const tapTrackerLast90Days = buildDailyChart([
-    {
-      key: 'started',
-      label: 'Started',
-      color: Colors.primary,
-      counts: countByMountainDay(tapTrackers.map((r) => r.startedAt)),
-    },
-    {
-      key: 'completed',
-      label: 'Completed',
-      color: Colors.success,
-      counts: countByMountainDay(completedRuns.map((r) => r.closedAt || r.completedAt)),
-    },
-  ])
+  const tapTrackerLast90Days = buildTapTrackerLast90Chart(
+    countByMountainDay(tapTrackers.map((r) => r.startedAt)),
+    countByMountainDay(completedRuns.map((r) => r.closedAt || r.completedAt)),
+    incrementCountsFor(result.tapTrackerIncrementDays, breweryId),
+  )
   const couponsRedeemedLast90Days = buildDailyChart([
     {
       key: 'redeemed',
@@ -452,6 +481,57 @@ async function fetchOfferLabels(
 }
 
 /**
+ * Visit rows that advanced a tap tracker (`pour_contest_visit_claims`).
+ * Each claim is one increment and is tied to a brewery visit, so the daily
+ * series should track the visits chart.
+ */
+async function fetchTapTrackerIncrementDays(
+  client: ReturnType<typeof getReadClient>,
+  scopeIds: string[],
+): Promise<TapTrackerIncrementDay[]> {
+  const windowYmds = mountainDayWindow(ADMIN_CHART_DAYS)
+  const windowDays = new Set(windowYmds)
+  const claimedSince = `${addDaysToDateString(windowYmds[0], -1)}T00:00:00.000Z`
+  const pageSize = 1000
+  const maxRows = 50000
+  const claims: { brewery_id: string; claimed_at: string }[] = []
+
+  for (let from = 0; from < maxRows; from += pageSize) {
+    let query = client
+      .from('pour_contest_visit_claims')
+      .select('brewery_id, claimed_at')
+      .gte('claimed_at', claimedSince)
+      .order('claimed_at', { ascending: false })
+      .range(from, from + pageSize - 1)
+    if (scopeIds.length === 1) query = query.eq('brewery_id', scopeIds[0])
+    else if (scopeIds.length > 1) query = query.in('brewery_id', scopeIds)
+
+    const { data, error } = await query
+    if (error) {
+      console.error('Error fetching pour_contest_visit_claims:', error)
+      break
+    }
+    const page = (data ?? []) as { brewery_id: string; claimed_at: string }[]
+    claims.push(...page)
+    if (page.length < pageSize) break
+  }
+
+  const counts = new Map<string, TapTrackerIncrementDay>()
+  for (const row of claims) {
+    const breweryId = row.brewery_id
+    const claimedAt = row.claimed_at
+    if (!breweryId || !claimedAt) continue
+    const ymd = normalizeEventDateToMountainTime(claimedAt)
+    if (!windowDays.has(ymd)) continue
+    const key = `${breweryId}|${ymd}`
+    const existing = counts.get(key)
+    if (existing) existing.count += 1
+    else counts.set(key, { breweryId, ymd, count: 1 })
+  }
+  return [...counts.values()]
+}
+
+/**
  * Load coupon + tap-tracker admin overview.
  * Caps recent award rows for the detail table; people/trackers aggregate from full pages.
  * Pass a brewery id, or an array of ids to scope (staff multi-location).
@@ -518,10 +598,11 @@ export async function getCouponsTapTrackersOverview(
       enrollmentsQuery = enrollmentsQuery.in('brewery_id', scopeIds)
     }
 
-    const [couponsResult, runsResult, enrollmentsResult] = await Promise.all([
+    const [couponsResult, runsResult, enrollmentsResult, tapTrackerIncrementDays] = await Promise.all([
       couponsQuery,
       runsQuery,
       enrollmentsQuery,
+      fetchTapTrackerIncrementDays(client, scopeIds),
     ])
 
     if (couponsResult.error) {
@@ -533,6 +614,7 @@ export async function getCouponsTapTrackersOverview(
         recentAwards: [],
         tapTrackers: [],
         enrollments: [],
+        tapTrackerIncrementDays: [],
         tapTrackerLast90Days: emptyTapTrackerLast90(),
         couponsRedeemedLast90Days: emptyCouponsRedeemedLast90(),
         last90Days: emptyLast90(),
@@ -548,6 +630,7 @@ export async function getCouponsTapTrackersOverview(
         recentAwards: [],
         tapTrackers: [],
         enrollments: [],
+        tapTrackerIncrementDays: [],
         tapTrackerLast90Days: emptyTapTrackerLast90(),
         couponsRedeemedLast90Days: emptyCouponsRedeemedLast90(),
         last90Days: emptyLast90(),
@@ -809,20 +892,11 @@ export async function getCouponsTapTrackersOverview(
         (c) => (c.redeemed_at as string | null) || (c.awarded_at as string | null)
       )
     )
-    const tapTrackerLast90Days = buildDailyChart([
-      {
-        key: 'started',
-        label: 'Started',
-        color: Colors.primary,
-        counts: startedCounts,
-      },
-      {
-        key: 'completed',
-        label: 'Completed',
-        color: Colors.success,
-        counts: completedCounts,
-      },
-    ])
+    const tapTrackerLast90Days = buildTapTrackerLast90Chart(
+      startedCounts,
+      completedCounts,
+      incrementCountsFor(tapTrackerIncrementDays, 'all'),
+    )
     const couponsRedeemedLast90Days = buildDailyChart([
       {
         key: 'redeemed',
@@ -859,6 +933,7 @@ export async function getCouponsTapTrackersOverview(
       recentAwards,
       tapTrackers,
       enrollments: enrollmentRows,
+      tapTrackerIncrementDays,
       tapTrackerLast90Days,
       couponsRedeemedLast90Days,
       last90Days,
@@ -873,6 +948,7 @@ export async function getCouponsTapTrackersOverview(
       recentAwards: [],
       tapTrackers: [],
       enrollments: [],
+      tapTrackerIncrementDays: [],
       tapTrackerLast90Days: emptyTapTrackerLast90(),
       couponsRedeemedLast90Days: emptyCouponsRedeemedLast90(),
       last90Days: emptyLast90(),
