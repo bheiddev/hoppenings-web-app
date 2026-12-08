@@ -177,11 +177,13 @@ function WeekGlanceStrip({
   selectedDate,
   onSelect,
   countsByDay,
+  hideProposed = false,
 }: {
   dates: string[]
   selectedDate: string
   onSelect: (ymd: string) => void
   countsByDay: Map<string, DayCounts>
+  hideProposed?: boolean
 }) {
   return (
     <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2 mb-6">
@@ -195,7 +197,9 @@ function WeekGlanceStrip({
           foodTrucks: 0,
         }
         const selected = ymd === selectedDate
-        const needsReview = counts.proposedEvents + counts.proposedBeers
+        const needsReview = hideProposed
+          ? 0
+          : counts.proposedEvents + counts.proposedBeers
         const title =
           index === 0 ? 'Today' : index === 1 ? 'Tomorrow' : formatEventDateShort(ymd).split(',')[0]
         const subtitle = formatEventDateShort(ymd)
@@ -232,8 +236,12 @@ function WeekGlanceStrip({
               {subtitle}
             </p>
             <div className="flex flex-col gap-0.5 text-[11px] leading-snug">
-              <CountStat label="Prop. events" value={counts.proposedEvents} emphasize />
-              <CountStat label="Prop. beers" value={counts.proposedBeers} emphasize />
+              {!hideProposed ? (
+                <>
+                  <CountStat label="Prop. events" value={counts.proposedEvents} emphasize />
+                  <CountStat label="Prop. beers" value={counts.proposedBeers} emphasize />
+                </>
+              ) : null}
               <CountStat label="Events" value={counts.events} />
               <CountStat label="Beers" value={counts.releases} />
               <CountStat label="HH / deals" value={counts.happyHours} />
@@ -442,10 +450,12 @@ export function BreweriesEventsUpcomingByDate({
   regionBreweries,
   title,
   subtitle,
+  hideProposed = false,
 }: {
   regionBreweries: BreweryWithData[]
   title?: string
   subtitle?: string
+  hideProposed?: boolean
 }) {
   const router = useRouter()
   const [editing, setEditing] = useState<EventRow | null>(null)
@@ -477,7 +487,9 @@ export function BreweriesEventsUpcomingByDate({
   const dayReleases = releasesByDay.get(ymd) ?? []
   const dayFoodTrucks = foodTrucksByDay.get(ymd) ?? []
   const dayHappyHourDeals = happyHourDealsByDay.get(ymd) ?? []
-  const needsReviewCount = dayProposed.length + dayProposedBeers.length
+  const needsReviewCount = hideProposed
+    ? 0
+    : dayProposed.length + dayProposedBeers.length
 
   async function handleAcceptProposed(proposed: ProposedEvent) {
     setActionError(null)
@@ -701,7 +713,9 @@ export function BreweriesEventsUpcomingByDate({
           </h2>
           <p className="text-xs mt-1" style={{ color: Colors.textMuted }}>
             {subtitle ??
-              'Week at a glance — pick a day, clear proposed approvals, then scan live content.'}
+              (hideProposed
+                ? 'Week at a glance — pick a day to review what’s live.'
+                : 'Week at a glance — pick a day, clear proposed approvals, then scan live content.')}
           </p>
         </div>
 
@@ -710,6 +724,7 @@ export function BreweriesEventsUpcomingByDate({
           selectedDate={ymd}
           onSelect={setSelectedDate}
           countsByDay={countsByDay}
+          hideProposed={hideProposed}
         />
 
         {actionError && (
@@ -744,13 +759,16 @@ export function BreweriesEventsUpcomingByDate({
             </h3>
             <p className="text-xs" style={{ color: Colors.textMuted }}>
               {formatEventDateShort(ymd)}
-              {needsReviewCount > 0
-                ? ` · ${needsReviewCount} need${needsReviewCount === 1 ? 's' : ''} review`
-                : ' · inbox clear'}
+              {!hideProposed
+                ? needsReviewCount > 0
+                  ? ` · ${needsReviewCount} need${needsReviewCount === 1 ? 's' : ''} review`
+                  : ' · inbox clear'
+                : null}
             </p>
           </div>
 
           <div className="p-4 flex flex-col gap-5">
+            {!hideProposed ? (
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                 <h4
@@ -857,6 +875,7 @@ export function BreweriesEventsUpcomingByDate({
                 </div>
               </div>
             </div>
+            ) : null}
 
             <div>
               <h4

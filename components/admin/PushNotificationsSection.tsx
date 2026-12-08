@@ -1,12 +1,18 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Colors } from '@/lib/colors'
 import { AdminButton } from '@/components/breweriesEventsAdminButtons'
 import {
   sendAdminPushNotification,
   type SendPushNotificationResult,
 } from '@/app/admin/actions'
+import {
+  listPushNotificationRequests,
+  reviewPushNotificationRequest,
+  type PushRequestRow,
+} from '@/app/admin/staffActions'
+import { getSupabaseBrowser } from '@/lib/supabaseBrowser'
 
 const inputStyle = {
   borderColor: Colors.dividerLight,
@@ -131,7 +137,166 @@ export function PushNotificationsSection() {
       </form>
 
       {result ? <DebugPanel result={result} /> : null}
+
+      <AdminPushApprovalQueue />
     </section>
+  )
+}
+
+function AdminPushApprovalQueue() {
+  const [rows, setRows] = useState<PushRequestRow[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [pendingId, setPendingId] = useState<string | null>(null)
+
+  const refresh = useCallback(async () => {
+    setLoading(true)
+    const supabase = getSupabaseBrowser()
+    const {
+      data: { session },
+    } = await supabase.auth.getSession()
+    const token = session?.access_token
+    if (!token) {
+      setError('Not signed in')
+      setLoading(false)
+      return
+    }
+    const result = await listPushNotificationRequests({
+      accessToken: token,
+      pendingOnly: false,
+    })
+    setRows(result.rows)
+    setError(result.error)
+    setLoading(false)
+  }, [])
+
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
+
+  async function review(id: string, decision: 'approve' | 'reject') {
+    setPendingId(id)
+    setError(null)
+    try {
+      const supabase = getSupabaseBrowser()
+      const {
+        data: { session },
+      } = await supabase.auth.getSession()
+      const token = session?.access_token
+      if (!token) throw new Error('Not signed in')
+      const note =
+        decision === 'reject'
+          ? window.prompt('Optional rejection note') ?? undefined
+          : undefined
+      const result = await reviewPushNotificationRequest({
+        accessToken: token,
+        requestId: id,
+        decision,
+        reviewNote: note,
+      })
+      if (!result.ok) throw new Error(result.error)
+      await refresh()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Review failed')
+    } finally {
+      setPendingId(null)
+    }
+  }
+
+  const pending = rows.filter((r) => r.status === 'pending')
+  const recent = rows.filter((r) => r.status !== 'pending').slice(0, 20)
+
+  return (
+    <div className="space-y-4 max-w-3xl">
+      <div>
+        <h3
+          className="text-xl font-bold"
+          style={{ color: Colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
+        >
+          Brewery staff requests
+        </h3>
+        <p className="text-sm mt-1" style={{ color: Colors.textSecondary }}>
+          Approve to send via Announcements, or reject. Only platform admins can review.
+        </p>
+      </div>
+
+      {error ? (
+        <p className="text-sm" style={{ color: Colors.error }}>
+          {error}
+        </p>
+      ) : null}
+
+      {loading ? (
+        <p className="text-sm" style={{ color: Colors.textMuted }}>
+          Loading requests…
+        </p>
+      ) : pending.length === 0 ? (
+        <p className="text-sm" style={{ color: Colors.textMuted }}>
+          No pending requests.
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {pending.map((row) => (
+            <div
+              key={row.id}
+              className="rounded-lg border p-4"
+              style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surface }}
+            >
+              <p className="text-xs" style={{ color: Colors.textMuted }}>
+                {row.breweryName} · {row.requesterEmail || row.requestedBy} ·{' '}
+                {new Date(row.createdAt).toLocaleString()}
+              </p>
+              <p className="font-semibold mt-1" style={{ color: Colors.textDark }}>
+                {row.title}
+              </p>
+              <p className="text-sm mt-1" style={{ color: Colors.textSecondary }}>
+                {row.body}
+              </p>
+              <div className="flex flex-wrap gap-2 mt-3">
+                <AdminButton
+                  variant="save"
+                  loading={pendingId === row.id}
+                  disabled={pendingId != null}
+                  onClick={() => void review(row.id, 'approve')}
+                >
+                  Approve &amp; send
+                </AdminButton>
+                <AdminButton
+                  variant="delete"
+                  loading={pendingId === row.id}
+                  disabled={pendingId != null}
+                  onClick={() => void review(row.id, 'reject')}
+                >
+                  Reject
+                </AdminButton>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {recent.length > 0 ? (
+        <div className="space-y-2">
+          <h4 className="text-sm font-semibold" style={{ color: Colors.textDark }}>
+            Recent
+          </h4>
+          {recent.map((row) => (
+            <div
+              key={row.id}
+              className="rounded border px-3 py-2 text-sm"
+              style={{ borderColor: Colors.dividerLight }}
+            >
+              <span className="font-medium" style={{ color: Colors.textDark }}>
+                [{row.status}] {row.title}
+              </span>
+              <span className="text-xs ml-2" style={{ color: Colors.textMuted }}>
+                {row.breweryName}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
   )
 }
 

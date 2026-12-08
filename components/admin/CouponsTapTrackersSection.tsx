@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   deletePourContestRun,
@@ -164,7 +164,7 @@ function CompletersTable({
 }: {
   rows: TapTrackerCompleterRow[]
   pendingKey: string | null
-  onDelete: (userId: string, label: string) => void
+  onDelete?: (userId: string, label: string) => void
 }) {
   if (rows.length === 0) {
     return (
@@ -182,7 +182,7 @@ function CompletersTable({
       <table className="w-full min-w-[820px] text-left text-sm">
         <thead>
           <tr style={{ backgroundColor: Colors.surfaceLight }}>
-            {['Person', 'Completed trackers', 'Breweries', 'Last completed', ''].map((h, i) => (
+            {(['Person', 'Completed trackers', 'Breweries', 'Last completed'] as string[]).concat(onDelete ? [''] : []).map((h, i) => (
               <th
                 key={h || `actions-${i}`}
                 className="px-4 py-3 font-semibold"
@@ -222,16 +222,18 @@ function CompletersTable({
                 <td className="px-4 py-3 text-xs" style={{ color: Colors.textMuted }}>
                   {formatWhen(row.lastCompletedAt)}
                 </td>
-                <td className="px-4 py-3 text-right">
-                  <AdminButton
-                    variant="delete"
-                    loading={pendingKey === key}
-                    disabled={pendingKey != null && pendingKey !== key}
-                    onClick={() => onDelete(row.userId, who)}
-                  >
-                    Delete
-                  </AdminButton>
-                </td>
+                {onDelete ? (
+                  <td className="px-4 py-3 text-right">
+                    <AdminButton
+                      variant="delete"
+                      loading={pendingKey === key}
+                      disabled={pendingKey != null && pendingKey !== key}
+                      onClick={() => onDelete(row.userId, who)}
+                    >
+                      Delete
+                    </AdminButton>
+                  </td>
+                ) : null}
               </tr>
             )
           })}
@@ -248,7 +250,7 @@ function CouponPeopleTable({
 }: {
   rows: CouponUsagePersonRow[]
   pendingKey: string | null
-  onDelete: (userId: string, label: string, count: number) => void
+  onDelete?: (userId: string, label: string, count: number) => void
 }) {
   if (rows.length === 0) {
     return (
@@ -314,7 +316,8 @@ function CouponPeopleTable({
                 <td className="px-4 py-3 text-xs" style={{ color: Colors.textMuted }}>
                   {formatWhen(row.lastRedeemedAt)}
                 </td>
-                <td className="px-4 py-3 text-right">
+                {onDelete ? (
+                  <td className="px-4 py-3 text-right">
                   <AdminButton
                     variant="delete"
                     loading={pendingKey === key}
@@ -324,6 +327,7 @@ function CouponPeopleTable({
                     Delete
                   </AdminButton>
                 </td>
+                ) : null}
               </tr>
             )
           })}
@@ -340,7 +344,7 @@ function EnrollmentsTable({
 }: {
   rows: PourEnrollmentRow[]
   pendingKey: string | null
-  onDelete: (enrollmentId: string, label: string) => void
+  onDelete?: (enrollmentId: string, label: string) => void
 }) {
   if (rows.length === 0) {
     return (
@@ -398,7 +402,8 @@ function EnrollmentsTable({
                 <td className="px-4 py-3 text-xs" style={{ color: Colors.textMuted }}>
                   {formatWhen(row.optedOutAt)}
                 </td>
-                <td className="px-4 py-3 text-right">
+                {onDelete ? (
+                  <td className="px-4 py-3 text-right">
                   <AdminButton
                     variant="delete"
                     loading={pendingKey === key}
@@ -408,6 +413,7 @@ function EnrollmentsTable({
                     Delete
                   </AdminButton>
                 </td>
+                ) : null}
               </tr>
             )
           })}
@@ -424,7 +430,7 @@ function AwardsTable({
 }: {
   rows: CouponAwardRow[]
   pendingKey: string | null
-  onDelete: (couponId: string, label: string) => void
+  onDelete?: (couponId: string, label: string) => void
 }) {
   if (rows.length === 0) {
     return (
@@ -506,7 +512,8 @@ function AwardsTable({
                 <td className="px-4 py-3 text-xs" style={{ color: Colors.textMuted }}>
                   {formatWhen(row.redeemedAt)}
                 </td>
-                <td className="px-4 py-3 text-right">
+                {onDelete ? (
+                  <td className="px-4 py-3 text-right">
                   <AdminButton
                     variant="delete"
                     loading={pendingKey === key}
@@ -518,6 +525,7 @@ function AwardsTable({
                     Delete
                   </AdminButton>
                 </td>
+                ) : null}
               </tr>
             )
           })}
@@ -534,7 +542,7 @@ function TapTrackersTable({
 }: {
   rows: TapTrackerProgressRow[]
   pendingKey: string | null
-  onDelete: (runId: string, label: string) => void
+  onDelete?: (runId: string, label: string) => void
 }) {
   if (rows.length === 0) {
     return (
@@ -620,7 +628,8 @@ function TapTrackersTable({
                 <td className="px-4 py-3 text-xs" style={{ color: Colors.textMuted }}>
                   {formatWhen(row.completedAt)}
                 </td>
-                <td className="px-4 py-3 text-right">
+                {onDelete ? (
+                  <td className="px-4 py-3 text-right">
                   <AdminButton
                     variant="delete"
                     loading={pendingKey === key}
@@ -630,6 +639,7 @@ function TapTrackersTable({
                     Delete
                   </AdminButton>
                 </td>
+                ) : null}
               </tr>
             )
           })}
@@ -639,7 +649,16 @@ function TapTrackersTable({
   )
 }
 
-export function CouponsTapTrackersSection({ result }: { result: CouponsTapTrackersResult }) {
+export function CouponsTapTrackersSection({
+  result,
+  staffMode = false,
+  lockedBreweryId = null,
+}: {
+  result: CouponsTapTrackersResult
+  /** Hide destructive admin tools and lock the brewery scope. */
+  staffMode?: boolean
+  lockedBreweryId?: string | null
+}) {
   const router = useRouter()
   const {
     summary,
@@ -653,7 +672,11 @@ export function CouponsTapTrackersSection({ result }: { result: CouponsTapTracke
   } = result
   const [pendingKey, setPendingKey] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [breweryFilter, setBreweryFilter] = useState<string>('all')
+  const [breweryFilter, setBreweryFilter] = useState<string>(lockedBreweryId || 'all')
+
+  useEffect(() => {
+    if (lockedBreweryId) setBreweryFilter(lockedBreweryId)
+  }, [lockedBreweryId])
 
   const breweryOptions = useMemo(() => {
     const map = new Map<string, string>()
@@ -819,49 +842,50 @@ export function CouponsTapTrackersSection({ result }: { result: CouponsTapTracke
           Coupons &amp; Tap Trackers
         </h2>
         <p className="mt-1 text-sm max-w-3xl" style={{ color: Colors.textSecondary }}>
-          Usage is based on completed tap trackers: status <code className="text-xs">closed</code>{' '}
-          with <code className="text-xs">visits_counted = visits_required</code> means a reward
-          coupon was awarded. Every row has Delete. Person rows remove that user&apos;s related
-          records.
+          {staffMode
+            ? 'Completions and coupon redemptions for this location.'
+            : 'Usage is based on completed tap trackers. Every row has Delete. Person rows remove that user’s related records.'}
         </p>
       </div>
 
-      <div
-        className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between rounded-lg border px-4 py-3"
-        style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surfaceLight }}
-      >
-        <div className="min-w-0">
-          <label
-            htmlFor="coupons-tap-brewery-filter"
-            className="block text-xs font-semibold uppercase tracking-wide mb-1"
-            style={{ color: Colors.textSecondary }}
-          >
-            Filter by brewery
-          </label>
-          <p className="text-[11px] leading-snug" style={{ color: Colors.textMuted }}>
-            Tables below update for the selected brewery. Summary cards stay site-wide.
-          </p>
-        </div>
-        <select
-          id="coupons-tap-brewery-filter"
-          value={breweryFilter}
-          onChange={(event) => setBreweryFilter(event.target.value)}
-          className="w-full sm:w-80 rounded-md border px-3 py-2 text-sm"
-          style={{
-            borderColor: Colors.border,
-            backgroundColor: Colors.surface,
-            color: Colors.textPrimary,
-            fontFamily: 'var(--font-be-vietnam-pro)',
-          }}
+      {!staffMode ? (
+        <div
+          className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between rounded-lg border px-4 py-3"
+          style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surfaceLight }}
         >
-          <option value="all">All breweries</option>
-          {breweryOptions.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.name}
-            </option>
-          ))}
-        </select>
-      </div>
+          <div className="min-w-0">
+            <label
+              htmlFor="coupons-tap-brewery-filter"
+              className="block text-xs font-semibold uppercase tracking-wide mb-1"
+              style={{ color: Colors.textSecondary }}
+            >
+              Filter by brewery
+            </label>
+            <p className="text-[11px] leading-snug" style={{ color: Colors.textMuted }}>
+              Tables below update for the selected brewery. Summary cards stay site-wide.
+            </p>
+          </div>
+          <select
+            id="coupons-tap-brewery-filter"
+            value={breweryFilter}
+            onChange={(event) => setBreweryFilter(event.target.value)}
+            className="w-full sm:w-80 rounded-md border px-3 py-2 text-sm"
+            style={{
+              borderColor: Colors.border,
+              backgroundColor: Colors.surface,
+              color: Colors.textPrimary,
+              fontFamily: 'var(--font-be-vietnam-pro)',
+            }}
+          >
+            <option value="all">All breweries</option>
+            {breweryOptions.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
 
       {actionError ? (
         <div
@@ -946,7 +970,7 @@ export function CouponsTapTrackersSection({ result }: { result: CouponsTapTracke
         <CompletersTable
           rows={filteredCompleters}
           pendingKey={pendingKey}
-          onDelete={handleDeleteCompleter}
+          onDelete={staffMode ? undefined : handleDeleteCompleter}
         />
       </div>
 
@@ -968,7 +992,7 @@ export function CouponsTapTrackersSection({ result }: { result: CouponsTapTracke
         <TapTrackersTable
           rows={filteredTapTrackers}
           pendingKey={pendingKey}
-          onDelete={handleDeleteRun}
+          onDelete={staffMode ? undefined : handleDeleteRun}
         />
       </div>
 
@@ -991,7 +1015,7 @@ export function CouponsTapTrackersSection({ result }: { result: CouponsTapTracke
         <EnrollmentsTable
           rows={filteredEnrollments}
           pendingKey={pendingKey}
-          onDelete={handleDeleteEnrollment}
+          onDelete={staffMode ? undefined : handleDeleteEnrollment}
         />
       </div>
 
@@ -1016,7 +1040,7 @@ export function CouponsTapTrackersSection({ result }: { result: CouponsTapTracke
         <CouponPeopleTable
           rows={redeemedPeople.length > 0 ? redeemedPeople : filteredPeople}
           pendingKey={pendingKey}
-          onDelete={handleDeletePersonCoupons}
+          onDelete={staffMode ? undefined : handleDeletePersonCoupons}
         />
       </div>
 
@@ -1036,7 +1060,7 @@ export function CouponsTapTrackersSection({ result }: { result: CouponsTapTracke
         <AwardsTable
           rows={filteredAwards}
           pendingKey={pendingKey}
-          onDelete={handleDeleteCoupon}
+          onDelete={staffMode ? undefined : handleDeleteCoupon}
         />
       </div>
     </section>

@@ -25,6 +25,8 @@ export interface SlideItem {
   description?: string | null;
   /** Clock time for dayparting ("HH:MM:SS"); null = all-day / release. */
   sort_time?: string | null;
+  /** Occurrence YYYY-MM-DD for chronological ordering across multi-day drafts. */
+  sort_date?: string | null;
   // render-post resolves URLs; render-slide fetches them into imageData.
   image?: { url: string; fallback_url: string } | null;
   imageData?: string | null; // data: URI, set by render-slide just before rendering
@@ -191,7 +193,33 @@ function compareArcItems<T extends { title: string; sort_time?: string | null }>
   return a.title.localeCompare(b.title);
 }
 
-/** Sort candidates into day-arc order (releases → morning → … → late night). */
+type ChronoItem = {
+  type: SlideItemType;
+  title: string;
+  sort_time?: string | null;
+  sort_date?: string | null;
+};
+
+/** Effective clock for chrono sort: releases without a time lead the day; other untimed trail. */
+function chronoTime(item: ChronoItem): string {
+  if (item.sort_time) return item.sort_time;
+  return item.type === "release" ? "00:00:00" : "23:59:59";
+}
+
+/** Sort by occurrence date, then time (releases early, other untimed late), then title. */
+export function orderChronological<T extends ChronoItem>(items: T[]): T[] {
+  return [...items].sort((a, b) => {
+    const da = a.sort_date ?? "";
+    const db = b.sort_date ?? "";
+    if (da !== db) return da < db ? -1 : 1;
+    const ta = chronoTime(a);
+    const tb = chronoTime(b);
+    if (ta !== tb) return ta < tb ? -1 : 1;
+    return a.title.localeCompare(b.title);
+  });
+}
+
+/** @deprecated Prefer orderChronological — kept for reel daypart helpers. */
 export function orderForDayArc<T extends { type: SlideItemType; title: string; sort_time?: string | null }>(
   items: T[],
 ): T[] {
@@ -208,11 +236,20 @@ export function orderForDayArc<T extends { type: SlideItemType; title: string; s
 }
 
 /**
- * Which items get their own slide, in day-arc order.
- * Starred items lead; leftover middle slots fill with other included items so
- * cover + items + 2 promos still targets 10 slides. build-draft uses this for captions.
+ * Which items get their own slide, in chronological order.
+ * Starred items are preferred for slot allocation; leftover middle slots fill with
+ * other included items so cover + items + 2 promos still targets 10 slides.
+ * Final slide order is always chronological (date → time).
  */
-export function pickSlideItems<T extends { id: string; type: SlideItemType; title: string; sort_time?: string | null }>(
+export function pickSlideItems<
+  T extends {
+    id: string;
+    type: SlideItemType;
+    title: string;
+    sort_time?: string | null;
+    sort_date?: string | null;
+  },
+>(
   items: T[],
   featuredIds: string[],
   staticTail?: number,
@@ -221,36 +258,41 @@ export function pickSlideItems<T extends { id: string; type: SlideItemType; titl
   const slots = itemSlots(staticTail);
   const ofType = (t: SlideItemType) => items.filter((i) => i.type === t);
 
+  let chosen: T[];
   if (starred.size > 0) {
-    const lead = orderForDayArc(items.filter((i) => starred.has(i.id)));
-    if (lead.length >= slots) return lead.slice(0, slots);
-    const leadIds = new Set(lead.map((i) => i.id));
-    const rest = orderForDayArc(items.filter((i) => !leadIds.has(i.id)));
-    return [...lead, ...rest].slice(0, slots);
+    const lead = orderChronological(items.filter((i) => starred.has(i.id)));
+    if (lead.length >= slots) {
+      chosen = lead.slice(0, slots);
+    } else {
+      const leadIds = new Set(lead.map((i) => i.id));
+      const rest = orderChronological(items.filter((i) => !leadIds.has(i.id)));
+      chosen = [...lead, ...rest].slice(0, slots);
+    }
+  } else {
+    // Prefer releases + a few events + deals, then chrono-sort and cap.
+    const candidates = [
+      ...ofType("release"),
+      ...ofType("event").slice(0, MAX_EVENTS),
+      ...ofType("deal"),
+    ];
+    const seen = new Set<string>();
+    const unique = candidates.filter((i) => {
+      if (seen.has(i.id)) return false;
+      seen.add(i.id);
+      return true;
+    });
+    if (unique.length < slots) {
+      for (const i of ofType("event")) {
+        if (seen.has(i.id)) continue;
+        seen.add(i.id);
+        unique.push(i);
+        if (unique.length >= slots) break;
+      }
+    }
+    chosen = unique.slice(0, slots);
   }
 
-  // Prefer releases + a few events + deals, then arc-sort and cap.
-  const candidates = [
-    ...ofType("release"),
-    ...ofType("event").slice(0, MAX_EVENTS),
-    ...ofType("deal"),
-  ];
-  const seen = new Set<string>();
-  const unique = candidates.filter((i) => {
-    if (seen.has(i.id)) return false;
-    seen.add(i.id);
-    return true;
-  });
-  // If still short of slots, pull remaining included events.
-  if (unique.length < slots) {
-    for (const i of ofType("event")) {
-      if (seen.has(i.id)) continue;
-      seen.add(i.id);
-      unique.push(i);
-      if (unique.length >= slots) break;
-    }
-  }
-  return orderForDayArc(unique).slice(0, slots);
+  return orderChronological(chosen);
 }
 
 /**
@@ -304,7 +346,7 @@ export function planSlides(p: PlanInput): SlideSpec[] {
   const when = p.whenWord?.trim() || "today";
 
   const starred = new Set(p.featuredIds);
-  // Day-arc order, no chapter title cards — daypart names ride the reel Next handoff instead.
+  // Chronological order (date → time); no chapter title cards.
   const shown = pickSlideItems(p.items, p.featuredIds, p.staticTail);
 
   // Cover hero: a beer release always wins when there is one; otherwise the top starred event

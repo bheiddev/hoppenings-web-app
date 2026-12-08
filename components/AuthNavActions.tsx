@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState, useTransition } from 'react'
 import { Colors } from '@/lib/colors'
 import { useAuth } from '@/components/auth/AuthProvider'
-import { canAccessContentAdmin } from '@/lib/auth/adminAccess'
+import { canAccessAdminShell, canAccessContentAdmin } from '@/lib/auth/adminAccess'
 import { AdminSpinner } from '@/components/breweriesEventsAdminButtons'
 
 /** Sign in / Profile / Admin controls used in the site header. */
@@ -14,7 +14,7 @@ export function AuthNavActions() {
   const router = useRouter()
   const { isAuthenticated, profile, isLoading } = useAuth()
   const isAdminSection = pathname === '/admin' || pathname.startsWith('/admin/')
-  const showAdminLink = canAccessContentAdmin(profile) && !isAdminSection
+  const showAdminLink = canAccessAdminShell(profile) && !isAdminSection
   const [adminPending, startAdminTransition] = useTransition()
   const [adminClicked, setAdminClicked] = useState(false)
   const adminLoading = adminPending || adminClicked
@@ -36,7 +36,7 @@ export function AuthNavActions() {
             onClick={() => {
               setAdminClicked(true)
               startAdminTransition(() => {
-                router.push('/admin')
+                router.push(canAccessContentAdmin(profile) ? '/admin/content' : '/admin')
               })
             }}
             className={`inline-flex items-center gap-2 rounded border px-3 py-1.5 text-sm font-medium transition-opacity hover:opacity-90 ${

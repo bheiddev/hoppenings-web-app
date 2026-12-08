@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Colors } from '@/lib/colors'
 import { AdminButton, AdminSpinner } from '@/components/breweriesEventsAdminButtons'
 import { getSupabaseBrowser } from '@/lib/supabaseBrowser'
@@ -15,9 +15,11 @@ import {
   SOCIAL_CITIES_FALLBACK,
   buildDraftToastMessage,
   carouselPreviewUrls,
+  compareSocialItemsByDayThenTime,
   denverToday,
   featuredPhotoUrl,
   functionErrorMessage,
+  groupSocialItemsByDay,
   itemBreweryPlaceholder,
   itemCostBadge,
   itemOriginalDescription,
@@ -27,6 +29,7 @@ import {
   itemTitle,
   itemTitlePlaceholder,
   itemTypeOf,
+  primaryBrewery,
   type BrandColors,
   type BrandFonts,
   type BrandProfile,
@@ -36,13 +39,20 @@ import {
   type SocialPostStatus,
 } from '@/lib/socialAdmin'
 import {
-  DRAFT_FORMAT_OPTIONS,
-  type DraftFormat,
+  draftDatesFromStored,
+  draftDayHeaderLabel,
   draftFormatLabel,
-  snapDraftDate,
+  encodeDraftFormat,
 } from '@/lib/draftFormats'
 import { SocialToasts, type SocialToast } from '@/components/admin/social/SocialToasts'
 import { PostReelPanel, type ReelTopActions } from '@/components/admin/social/PostReelPanel'
+import {
+  StaffBreweryLocationPicker,
+  staffBreweryOptionLabel,
+} from '@/components/admin/StaffBreweryLocationPicker'
+import { StaffBreweryBrandingPanel } from '@/components/admin/StaffBreweryBrandingPanel'
+import type { StaffBreweryOption } from '@/lib/auth/staffBreweryContext'
+import type { BreweryAdminBranding } from '@/lib/breweryAdminBranding'
 
 const inputStyle = {
   borderColor: Colors.dividerLight,
@@ -121,18 +131,59 @@ function normalizeBrand(row: Record<string, unknown>): BrandProfile {
   }
 }
 
-function sectionItems(items: SocialPostItem[], type: SocialItemType) {
+function sectionItems(
+  items: SocialPostItem[],
+  type: SocialItemType,
+  periodDates: string[],
+) {
   const ofType = items.filter((i) => itemTypeOf(i) === type)
-  const included = ofType
-    .filter((i) => i.included)
-    .sort((a, b) => a.position - b.position)
-  const excluded = ofType
-    .filter((i) => !i.included)
-    .sort((a, b) => a.position - b.position)
+  const sortFn = (a: SocialPostItem, b: SocialPostItem) =>
+    periodDates.length > 1
+      ? compareSocialItemsByDayThenTime(a, b, periodDates)
+      : a.position - b.position
+  const included = ofType.filter((i) => i.included).sort(sortFn)
+  const excluded = ofType.filter((i) => !i.included).sort(sortFn)
   return { ofType, included, excluded, ordered: [...included, ...excluded] }
 }
 
-export function SocialSection({ cities = [] }: { cities?: string[] }) {
+function itemMatchesBrewery(item: SocialPostItem, breweryId: string): boolean {
+  const brewery = primaryBrewery(item)
+  if (brewery?.id === breweryId) return true
+  const release = item.beer_releases_base
+  if (!release) return false
+  for (const key of ['b1', 'b2', 'b3'] as const) {
+    const b = release[key]
+    const one = Array.isArray(b) ? b[0] : b
+    if (one && typeof one === 'object' && 'id' in one && String((one as { id: string }).id) === breweryId) {
+      return true
+    }
+  }
+  return false
+}
+
+export function SocialSection({
+  cities = [],
+  canPublishToInstagram = true,
+  staffBreweryId = null,
+  staffBreweryName = null,
+  staffBreweries = null,
+  onStaffBreweryChange,
+  staffBranding = null,
+  onStaffBrandingSaved,
+}: {
+  cities?: string[]
+  /** Platform admins only — staff brewery admin cannot publish to @hoppenings. */
+  canPublishToInstagram?: boolean
+  /** When set, only show / keep items for this brewery. */
+  staffBreweryId?: string | null
+  staffBreweryName?: string | null
+  /** Staff multi-location picker (replaces City on the draft bar). */
+  staffBreweries?: StaffBreweryOption[] | null
+  onStaffBreweryChange?: (breweryId: string) => void
+  staffBranding?: BreweryAdminBranding | null
+  onStaffBrandingSaved?: (next: BreweryAdminBranding) => void
+}) {
+  const isStaffSocial = Boolean(staffBreweryId)
   const cityOptions = useMemo(() => {
     const cleaned = cities.map((c) => c.trim()).filter(Boolean)
     return cleaned.length > 0 ? cleaned : [...SOCIAL_CITIES_FALLBACK]
@@ -141,22 +192,33 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
     cityOptions.find((c) => c.localeCompare('Colorado Springs', undefined, { sensitivity: 'base' }) === 0) ??
     cityOptions[0]
 
+  const staffSelected = useMemo(
+    () => staffBreweries?.find((b) => b.id === staffBreweryId) ?? null,
+    [staffBreweries, staffBreweryId],
+  )
+  const staffDraftCity =
+    staffSelected?.region?.trim() ||
+    staffSelected?.location?.trim() ||
+    defaultCity
+
   const [posts, setPosts] = useState<SocialPost[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [localItems, setLocalItems] = useState<SocialPostItem[]>([])
   const [brand, setBrand] = useState<BrandProfile | null>(null)
 
-  const [draftFormat, setDraftFormat] = useState<DraftFormat>('daily')
-  const [draftDate, setDraftDate] = useState(() => snapDraftDate('daily', denverToday()))
+  const todayYmd = denverToday()
+  const [draftStart, setDraftStart] = useState(todayYmd)
+  const [draftEnd, setDraftEnd] = useState(todayYmd)
   const [draftCity, setDraftCity] = useState(defaultCity)
   /** Included item ids when the selected post was last loaded / rebuilt — used to show Rebuild. */
   const [baselineIncluded, setBaselineIncluded] = useState('')
 
   useEffect(() => {
+    if (isStaffSocial) return
     if (!cityOptions.includes(draftCity)) {
       setDraftCity(defaultCity)
     }
-  }, [cityOptions, defaultCity, draftCity])
+  }, [cityOptions, defaultCity, draftCity, isStaffSocial])
 
   const [caption, setCaption] = useState('')
   const [captionVisible, setCaptionVisible] = useState(false)
@@ -217,6 +279,10 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
   }, [toast])
 
   const loadBrand = useCallback(async () => {
+    if (isStaffSocial) {
+      setBrand(null)
+      return
+    }
     const supabase = getSupabaseBrowser()
     const { data, error } = await supabase
       .from('brand_profiles')
@@ -228,7 +294,7 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
       return
     }
     if (data) setBrand(normalizeBrand(data as Record<string, unknown>))
-  }, [toast])
+  }, [toast, isStaffSocial])
 
   const loadItems = useCallback(
     async (postId: string) => {
@@ -246,7 +312,14 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
         setLoadingDetail(false)
         return
       }
-      const normalized = (data ?? []).map((r) => normalizeItem(r as Record<string, unknown>))
+      let normalized = (data ?? []).map((r) => normalizeItem(r as Record<string, unknown>))
+      if (staffBreweryId) {
+        normalized = normalized.map((item) =>
+          itemMatchesBrewery(item, staffBreweryId)
+            ? item
+            : { ...item, included: false },
+        )
+      }
       setLocalItems(normalized)
       setBaselineIncluded(
         normalized
@@ -255,10 +328,10 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
           .sort()
           .join(',')
       )
-      setItemsDirty(false)
+      setItemsDirty(Boolean(staffBreweryId && normalized.some((i) => !i.included)))
       setLoadingDetail(false)
     },
-    [toast]
+    [toast, staffBreweryId]
   )
 
   const selectPost = useCallback(
@@ -331,10 +404,13 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
     if (building) return
     setBuilding(true)
     try {
+      const start = draftStart <= draftEnd ? draftStart : draftEnd
+      const end = draftStart <= draftEnd ? draftEnd : draftStart
       const { data, errorMsg } = await invokeAndRefresh('build-draft', {
-        date: snapDraftDate(draftFormat, draftDate),
-        city: draftCity,
-        format: draftFormat,
+        date: start,
+        end_date: end,
+        city: isStaffSocial ? staffDraftCity : draftCity,
+        format: encodeDraftFormat(start, end),
       })
       if (errorMsg) return
       const result = data as {
@@ -523,6 +599,10 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
 
   async function handlePublish() {
     if (!selected || publishing) return
+    if (!canPublishToInstagram) {
+      toast('warning', 'Instagram publishing is limited to Hoppenings admins')
+      return
+    }
     setPublishing(true)
     try {
       const { errorMsg } = await invokeAndRefresh('publish-post', {
@@ -616,6 +696,7 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
     !rendering
   const liveCaption = captionDirty ? caption : selected?.caption ?? caption
   const canPublish =
+    canPublishToInstagram &&
     !!selected &&
     ['pending_review', 'approved', 'failed', 'draft'].includes(selected.status) &&
     hasRendered &&
@@ -623,6 +704,14 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
     !hasUnsaved &&
     !publishing &&
     !slidesStale
+
+  const visibleItems = useMemo(
+    () =>
+      staffBreweryId
+        ? localItems.filter((item) => itemMatchesBrewery(item, staffBreweryId))
+        : localItems,
+    [localItems, staffBreweryId],
+  )
 
   const currentIncludedKey = useMemo(
     () =>
@@ -639,14 +728,37 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
     baselineIncluded !== '' &&
     currentIncludedKey !== baselineIncluded
 
-  const featuredItems = useMemo(
-    () => localItems.filter((i) => i.featured).sort((a, b) => a.position - b.position),
-    [localItems]
+  const periodDates = useMemo(
+    () => (selected ? draftDatesFromStored(selected.format, selected.post_date) : []),
+    [selected],
+  )
+  const multiDay = periodDates.length > 1
+
+  const featuredItems = useMemo(() => {
+    const starred = visibleItems.filter((i) => i.featured)
+    if (multiDay) {
+      return [...starred].sort((a, b) => compareSocialItemsByDayThenTime(a, b, periodDates))
+    }
+    return starred.sort((a, b) => a.position - b.position)
+  }, [visibleItems, multiDay, periodDates])
+
+  const featuredDayGroups = useMemo(
+    () => (multiDay ? groupSocialItemsByDay(featuredItems, periodDates) : null),
+    [multiDay, featuredItems, periodDates],
   )
 
-  const releases = useMemo(() => sectionItems(localItems, 'release'), [localItems])
-  const events = useMemo(() => sectionItems(localItems, 'event'), [localItems])
-  const deals = useMemo(() => sectionItems(localItems, 'deal'), [localItems])
+  const releases = useMemo(
+    () => sectionItems(visibleItems, 'release', periodDates),
+    [visibleItems, periodDates],
+  )
+  const events = useMemo(
+    () => sectionItems(visibleItems, 'event', periodDates),
+    [visibleItems, periodDates],
+  )
+  const deals = useMemo(
+    () => sectionItems(visibleItems, 'deal', periodDates),
+    [visibleItems, periodDates],
+  )
 
   return (
     <section className="space-y-6 min-w-0 max-w-full overflow-x-hidden">
@@ -660,8 +772,13 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
           Social
         </h2>
         <p className="mt-1 text-sm max-w-3xl" style={{ color: Colors.textSecondary }}>
-          Build a draft, adjust featured content, render slides, then Build Caption to write the
-          Instagram caption (with brewery tags) before publishing to @hoppenings.
+          {staffBreweryId
+            ? `Build social drafts for ${
+                staffSelected
+                  ? staffBreweryOptionLabel(staffSelected)
+                  : staffBreweryName || 'your brewery'
+              }. Hoppenings publishes the final post for you.`
+            : 'Build a draft, star what matters, render slides, then write the caption before publishing.'}
         </p>
       </div>
 
@@ -671,54 +788,60 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
       >
         <div>
           <label className="block text-xs font-medium mb-1" style={{ color: Colors.textSecondary }}>
-            Draft
-          </label>
-          <select
-            value={draftFormat}
-            onChange={(e) => {
-              const next = e.target.value as DraftFormat
-              setDraftFormat(next)
-              setDraftDate((prev) => snapDraftDate(next, prev))
-            }}
-            className="px-3 py-2 border rounded text-sm"
-            style={inputStyle}
-          >
-            {DRAFT_FORMAT_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label} ({opt.hint})
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="block text-xs font-medium mb-1" style={{ color: Colors.textSecondary }}>
-            {draftFormat === 'daily' ? 'Date' : draftFormat === 'weekend' ? 'Weekend' : 'Week of'}
+            Start
           </label>
           <input
             type="date"
-            value={draftDate}
-            onChange={(e) => setDraftDate(snapDraftDate(draftFormat, e.target.value))}
+            value={draftStart}
+            onChange={(e) => {
+              const next = e.target.value
+              setDraftStart(next)
+              if (next > draftEnd) setDraftEnd(next)
+            }}
             className="px-3 py-2 border rounded text-sm"
             style={inputStyle}
           />
         </div>
         <div>
           <label className="block text-xs font-medium mb-1" style={{ color: Colors.textSecondary }}>
-            City
+            End
           </label>
-          <select
-            value={draftCity}
-            onChange={(e) => setDraftCity(e.target.value)}
+          <input
+            type="date"
+            value={draftEnd}
+            min={draftStart}
+            onChange={(e) => setDraftEnd(e.target.value)}
             className="px-3 py-2 border rounded text-sm"
             style={inputStyle}
-          >
-            {cityOptions.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+          />
         </div>
+        {isStaffSocial && staffBreweries && staffBreweries.length > 0 ? (
+          <div className="pb-0.5">
+            <StaffBreweryLocationPicker
+              breweries={staffBreweries}
+              value={staffBreweryId}
+              onChange={(id) => onStaffBreweryChange?.(id)}
+            />
+          </div>
+        ) : (
+          <div>
+            <label className="block text-xs font-medium mb-1" style={{ color: Colors.textSecondary }}>
+              City
+            </label>
+            <select
+              value={draftCity}
+              onChange={(e) => setDraftCity(e.target.value)}
+              className="px-3 py-2 border rounded text-sm"
+              style={inputStyle}
+            >
+              {cityOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2 pb-0.5">
           <AdminButton
             variant="save"
@@ -744,14 +867,16 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
           >
             Build Caption
           </AdminButton>
-          <AdminButton
-            variant="save"
-            loading={publishing}
-            disabled={!canPublish}
-            onClick={() => setPublishConfirm(true)}
-          >
-            Publish to Instagram
-          </AdminButton>
+          {canPublishToInstagram ? (
+            <AdminButton
+              variant="save"
+              loading={publishing}
+              disabled={!canPublish}
+              onClick={() => setPublishConfirm(true)}
+            >
+              Publish to Instagram
+            </AdminButton>
+          ) : null}
           <AdminButton
             variant="save"
             loading={Boolean(reelActions?.building || reelActions?.preparing)}
@@ -760,14 +885,16 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
           >
             {reelActions?.building ? `Build reel ${reelActions.progress}%` : 'Build reel'}
           </AdminButton>
-          <AdminButton
-            variant="save"
-            loading={Boolean(reelActions?.publishing)}
-            disabled={!reelActions?.canPublish}
-            onClick={() => reelActions?.onPublish()}
-          >
-            Publish reel
-          </AdminButton>
+          {canPublishToInstagram ? (
+            <AdminButton
+              variant="save"
+              loading={Boolean(reelActions?.publishing)}
+              disabled={!reelActions?.canPublish}
+              onClick={() => reelActions?.onPublish()}
+            >
+              Publish reel
+            </AdminButton>
+          ) : null}
           {itemsDirty && !isPublished ? (
             <AdminButton
               variant="save"
@@ -833,6 +960,7 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
                 <ItemTypeSection
                   title="New releases"
                   section={releases}
+                  periodDates={periodDates}
                   isPublished={isPublished}
                   editingItemId={editingItemId}
                   setEditingItemId={setEditingItemId}
@@ -844,6 +972,7 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
                 <ItemTypeSection
                   title="Events"
                   section={events}
+                  periodDates={periodDates}
                   isPublished={isPublished}
                   editingItemId={editingItemId}
                   setEditingItemId={setEditingItemId}
@@ -855,6 +984,7 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
                 <ItemTypeSection
                   title="Happy hours"
                   section={deals}
+                  periodDates={periodDates}
                   isPublished={isPublished}
                   editingItemId={editingItemId}
                   setEditingItemId={setEditingItemId}
@@ -867,94 +997,130 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
 
               {/* Featured — compact photos, caption fields arrow-navigable */}
               {featuredItems.length > 0 ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  {featuredItems.map((item, index) => {
-                    const photo = featuredPhotoUrl(item)
-                    const desc = item.description_override ?? ''
-                    const type = itemTypeOf(item)
+                <div className="space-y-4">
+                  {(featuredDayGroups ?? [{ date: '', items: featuredItems }]).map((group) => {
+                    const baseIndex = featuredItems.findIndex((i) => i.id === group.items[0]?.id)
                     return (
-                      <div
-                        key={item.id}
-                        className="flex flex-col gap-2 rounded border p-3 min-w-0"
-                        style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surfaceLight }}
-                      >
-                        <div
-                          className="h-16 w-full rounded border overflow-hidden flex items-center justify-center text-[10px]"
-                          style={{
-                            borderColor: Colors.dividerLight,
-                            backgroundColor: Colors.surface,
-                            color: Colors.textMuted,
-                          }}
-                        >
-                          {photo ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={photo} alt="" className="h-full w-full object-cover" />
-                          ) : (
-                            'No photo'
-                          )}
+                      <div key={group.date || 'featured'} className="space-y-2">
+                        {group.date && multiDay ? (
+                          <h4
+                            className="text-sm font-semibold"
+                            style={{
+                              color: Colors.primaryDark,
+                              fontFamily: 'var(--font-fjalla-one)',
+                            }}
+                          >
+                            {draftDayHeaderLabel(group.date)}
+                          </h4>
+                        ) : null}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                          {group.items.map((item, localIndex) => {
+                            const index = baseIndex >= 0 ? baseIndex + localIndex : localIndex
+                            const photo = featuredPhotoUrl(item)
+                            const desc = item.description_override ?? ''
+                            const type = itemTypeOf(item)
+                            return (
+                              <div
+                                key={item.id}
+                                className="flex flex-col gap-2 rounded border p-3 min-w-0"
+                                style={{
+                                  borderColor: Colors.dividerLight,
+                                  backgroundColor: Colors.surfaceLight,
+                                }}
+                              >
+                                <div
+                                  className="h-16 w-full rounded border overflow-hidden flex items-center justify-center text-[10px]"
+                                  style={{
+                                    borderColor: Colors.dividerLight,
+                                    backgroundColor: Colors.surface,
+                                    color: Colors.textMuted,
+                                  }}
+                                >
+                                  {photo ? (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img src={photo} alt="" className="h-full w-full object-cover" />
+                                  ) : (
+                                    'No photo'
+                                  )}
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span
+                                      className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded"
+                                      style={{
+                                        backgroundColor: Colors.dividerLight,
+                                        color: Colors.textDark,
+                                      }}
+                                    >
+                                      {ITEM_TYPE_LABEL[type]}
+                                    </span>
+                                    <span
+                                      className="text-sm font-semibold truncate"
+                                      style={{ color: Colors.textDark }}
+                                    >
+                                      {itemTitle(item)}
+                                    </span>
+                                  </div>
+                                  <p
+                                    className="text-xs truncate"
+                                    style={{ color: Colors.textSecondary }}
+                                  >
+                                    {itemSecondLine(item)}
+                                  </p>
+                                </div>
+                                <textarea
+                                  data-featured-caption={index}
+                                  disabled={isPublished}
+                                  value={desc}
+                                  placeholder={itemOriginalDescription(item)}
+                                  onChange={(e) =>
+                                    updateItem(item.id, {
+                                      description_override: e.target.value.trim()
+                                        ? e.target.value
+                                        : null,
+                                    })
+                                  }
+                                  onKeyDown={(e) => {
+                                    const el = e.currentTarget
+                                    const atStart =
+                                      el.selectionStart === 0 && el.selectionEnd === 0
+                                    const atEnd =
+                                      el.selectionStart === el.value.length &&
+                                      el.selectionEnd === el.value.length
+                                    const focusCaption = (i: number, place: 'start' | 'end') => {
+                                      const target = document.querySelector<HTMLTextAreaElement>(
+                                        `textarea[data-featured-caption="${i}"]`,
+                                      )
+                                      if (!target) return
+                                      target.focus()
+                                      const len = target.value.length
+                                      const pos = place === 'end' ? len : 0
+                                      target.setSelectionRange(pos, pos)
+                                    }
+                                    if (
+                                      (e.key === 'ArrowUp' || e.key === 'ArrowLeft') &&
+                                      atStart &&
+                                      index > 0
+                                    ) {
+                                      e.preventDefault()
+                                      focusCaption(index - 1, 'end')
+                                    } else if (
+                                      (e.key === 'ArrowDown' || e.key === 'ArrowRight') &&
+                                      atEnd &&
+                                      index < featuredItems.length - 1
+                                    ) {
+                                      e.preventDefault()
+                                      focusCaption(index + 1, 'start')
+                                    }
+                                  }}
+                                  rows={3}
+                                  className="mt-auto w-full px-2 py-1.5 border rounded text-sm"
+                                  style={inputStyle}
+                                />
+                              </div>
+                            )
+                          })}
                         </div>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded"
-                              style={{ backgroundColor: Colors.dividerLight, color: Colors.textDark }}
-                            >
-                              {ITEM_TYPE_LABEL[type]}
-                            </span>
-                            <span className="text-sm font-semibold truncate" style={{ color: Colors.textDark }}>
-                              {itemTitle(item)}
-                            </span>
-                          </div>
-                          <p className="text-xs truncate" style={{ color: Colors.textSecondary }}>
-                            {itemSecondLine(item)}
-                          </p>
-                        </div>
-                        <textarea
-                          data-featured-caption={index}
-                          disabled={isPublished}
-                          value={desc}
-                          placeholder={itemOriginalDescription(item)}
-                          onChange={(e) =>
-                            updateItem(item.id, {
-                              description_override: e.target.value.trim() ? e.target.value : null,
-                            })
-                          }
-                          onKeyDown={(e) => {
-                            const el = e.currentTarget
-                            const atStart = el.selectionStart === 0 && el.selectionEnd === 0
-                            const atEnd =
-                              el.selectionStart === el.value.length &&
-                              el.selectionEnd === el.value.length
-                            const focusCaption = (i: number, place: 'start' | 'end') => {
-                              const target = document.querySelector<HTMLTextAreaElement>(
-                                `textarea[data-featured-caption="${i}"]`
-                              )
-                              if (!target) return
-                              target.focus()
-                              const len = target.value.length
-                              const pos = place === 'end' ? len : 0
-                              target.setSelectionRange(pos, pos)
-                            }
-                            if (
-                              (e.key === 'ArrowUp' || e.key === 'ArrowLeft') &&
-                              atStart &&
-                              index > 0
-                            ) {
-                              e.preventDefault()
-                              focusCaption(index - 1, 'end')
-                            } else if (
-                              (e.key === 'ArrowDown' || e.key === 'ArrowRight') &&
-                              atEnd &&
-                              index < featuredItems.length - 1
-                            ) {
-                              e.preventDefault()
-                              focusCaption(index + 1, 'start')
-                            }
-                          }}
-                          rows={3}
-                          className="mt-auto w-full px-2 py-1.5 border rounded text-sm"
-                          style={inputStyle}
-                        />
                       </div>
                     )
                   })}
@@ -1109,6 +1275,14 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
         </div>
       </div>
 
+      {isStaffSocial && staffBreweryId ? (
+        <StaffBreweryBrandingPanel
+          breweryId={staffBreweryId}
+          branding={staffBranding}
+          onSaved={(next) => onStaffBrandingSaved?.(next)}
+          toast={toast}
+        />
+      ) : (
       <BrandSettingsPanel
         open={brandOpen}
         onToggle={() => setBrandOpen((o) => !o)}
@@ -1143,6 +1317,7 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
         }}
         toast={toast}
       />
+      )}
 
       {lightboxUrl ? (
         <div
@@ -1225,6 +1400,7 @@ export function SocialSection({ cities = [] }: { cities?: string[] }) {
 function ItemTypeSection({
   title,
   section,
+  periodDates,
   isPublished,
   editingItemId,
   setEditingItemId,
@@ -1235,6 +1411,7 @@ function ItemTypeSection({
 }: {
   title: string
   section: ReturnType<typeof sectionItems>
+  periodDates: string[]
   isPublished: boolean
   editingItemId: string | null
   setEditingItemId: (id: string | null) => void
@@ -1257,6 +1434,10 @@ function ItemTypeSection({
 }) {
   if (section.ofType.length === 0) return null
   const includedCount = section.included.length
+  const multiDay = periodDates.length > 1
+  const dayGroups = multiDay
+    ? groupSocialItemsByDay(section.ordered, periodDates)
+    : [{ date: '', items: section.ordered }]
 
   return (
     <div>
@@ -1282,95 +1463,124 @@ function ItemTypeSection({
             </tr>
           </thead>
           <tbody>
-            {section.ordered.map((item) => {
-              const editing = editingItemId === item.id
-              const grey = !item.included
-              const cost = itemCostBadge(item)
-              const type = itemTypeOf(item)
-              return (
-                <tr
-                  key={item.id}
-                  className="border-t align-top"
-                  style={{ borderColor: Colors.dividerLight, opacity: grey ? 0.55 : 1 }}
-                >
-                  <td className="px-2 py-2 whitespace-nowrap">
-                    {!isPublished ? (
-                      <div className="flex flex-col gap-0.5">
-                        <button type="button" className="text-xs" onClick={() => onMove(item.id, -1)}>
-                          ↑
-                        </button>
-                        <button type="button" className="text-xs" onClick={() => onMove(item.id, 1)}>
-                          ↓
-                        </button>
-                      </div>
-                    ) : null}
-                  </td>
-                  <td className="px-2 py-2">
-                    <input
-                      type="checkbox"
-                      checked={item.included}
-                      disabled={isPublished}
-                      onChange={() => onToggleIncluded(item.id)}
-                    />
-                  </td>
-                  <td className="px-2 py-2">
-                    <button
-                      type="button"
-                      disabled={isPublished}
-                      onClick={() => onToggleFeatured(item.id)}
-                      className="text-base leading-none"
-                      style={{ color: item.featured ? Colors.accent : Colors.textMuted }}
-                      aria-label={item.featured ? 'Unfeature' : 'Feature'}
+            {dayGroups.map((group) => (
+              <Fragment key={group.date || 'all'}>
+                {group.date && multiDay ? (
+                  <tr style={{ backgroundColor: Colors.surfaceLight }}>
+                    <td
+                      colSpan={7}
+                      className="px-2 py-1.5 text-xs font-semibold uppercase tracking-wide"
+                      style={{ color: Colors.primaryDark }}
                     >
-                      ★
-                    </button>
-                  </td>
-                  <td className="px-2 py-2 whitespace-nowrap" style={{ color: Colors.textDark }}>
-                    {type === 'release' && !item.time_override ? (
-                      <span
-                        className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded"
-                        style={{ backgroundColor: Colors.accent, color: Colors.textDark }}
-                      >
-                        New
-                      </span>
-                    ) : (
-                      itemTimeLabel(item)
-                    )}
-                  </td>
-                  <td className="px-2 py-2" style={{ color: Colors.textDark }}>
-                    <div className="font-medium">{itemTitle(item)}</div>
-                  </td>
-                  <td className="px-2 py-2" style={{ color: Colors.textSecondary }}>
-                    <div>
-                      {itemSecondLine(item)}
-                      {cost ? (
-                        <span
-                          className="ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded"
-                          style={{ backgroundColor: Colors.surfaceLight, color: Colors.textDark }}
+                      {draftDayHeaderLabel(group.date)}
+                    </td>
+                  </tr>
+                ) : null}
+                {group.items.map((item) => {
+                  const editing = editingItemId === item.id
+                  const grey = !item.included
+                  const cost = itemCostBadge(item)
+                  const type = itemTypeOf(item)
+                  return (
+                    <tr
+                      key={item.id}
+                      className="border-t align-top"
+                      style={{ borderColor: Colors.dividerLight, opacity: grey ? 0.55 : 1 }}
+                    >
+                      <td className="px-2 py-2 whitespace-nowrap">
+                        {!isPublished ? (
+                          <div className="flex flex-col gap-0.5">
+                            <button
+                              type="button"
+                              className="text-xs"
+                              onClick={() => onMove(item.id, -1)}
+                            >
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              className="text-xs"
+                              onClick={() => onMove(item.id, 1)}
+                            >
+                              ↓
+                            </button>
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="px-2 py-2">
+                        <input
+                          type="checkbox"
+                          checked={item.included}
+                          disabled={isPublished}
+                          onChange={() => onToggleIncluded(item.id)}
+                        />
+                      </td>
+                      <td className="px-2 py-2">
+                        <button
+                          type="button"
+                          disabled={isPublished}
+                          onClick={() => onToggleFeatured(item.id)}
+                          className="text-base leading-none"
+                          style={{ color: item.featured ? Colors.accent : Colors.textMuted }}
+                          aria-label={item.featured ? 'Unfeature' : 'Feature'}
                         >
-                          {cost}
-                        </span>
-                      ) : null}
-                    </div>
-                    {(type === 'event' || type === 'deal') && item.short_description ? (
-                      <div className="text-xs mt-0.5" style={{ color: Colors.textMuted }}>
-                        {item.short_description}
-                      </div>
-                    ) : null}
-                  </td>
-                  <td className="px-2 py-2">
-                    {!isPublished ? (
-                      <AdminButton
-                        variant="edit"
-                        onClick={() => setEditingItemId(editing ? null : item.id)}
+                          ★
+                        </button>
+                      </td>
+                      <td
+                        className="px-2 py-2 whitespace-nowrap"
+                        style={{ color: Colors.textDark }}
                       >
-                        {editing ? 'Close' : 'Edit'}
-                      </AdminButton>
-                    ) : null}
-                  </td>
-                </tr>
-              )
-            })}
+                        {type === 'release' && !item.time_override ? (
+                          <span
+                            className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded"
+                            style={{ backgroundColor: Colors.accent, color: Colors.textDark }}
+                          >
+                            New
+                          </span>
+                        ) : (
+                          itemTimeLabel(item)
+                        )}
+                      </td>
+                      <td className="px-2 py-2" style={{ color: Colors.textDark }}>
+                        <div className="font-medium">{itemTitle(item)}</div>
+                      </td>
+                      <td className="px-2 py-2" style={{ color: Colors.textSecondary }}>
+                        <div>
+                          {itemSecondLine(item)}
+                          {cost ? (
+                            <span
+                              className="ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded"
+                              style={{
+                                backgroundColor: Colors.surfaceLight,
+                                color: Colors.textDark,
+                              }}
+                            >
+                              {cost}
+                            </span>
+                          ) : null}
+                        </div>
+                        {(type === 'event' || type === 'deal') && item.short_description ? (
+                          <div className="text-xs mt-0.5" style={{ color: Colors.textMuted }}>
+                            {item.short_description}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="px-2 py-2">
+                        {!isPublished ? (
+                          <AdminButton
+                            variant="edit"
+                            onClick={() => setEditingItemId(editing ? null : item.id)}
+                          >
+                            {editing ? 'Close' : 'Edit'}
+                          </AdminButton>
+                        ) : null}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </Fragment>
+            ))}
           </tbody>
         </table>
       </div>

@@ -123,14 +123,14 @@ export default function ProfilePage() {
       </dl>
 
       {canAccessContentAdmin(profile) ? (
-        <Link href="/admin" className="btn-primary w-full py-3 text-center mb-3 block">
+        <Link href="/admin/content" className="btn-primary w-full py-3 text-center mb-3 block">
           Open Content Admin
         </Link>
       ) : null}
 
-      {canAccessBreweryStaffAdmin(profile) ? (
-        <Link href="/staff" className="btn-primary w-full py-3 text-center mb-3 block">
-          Manage Brewery
+      {canAccessBreweryStaffAdmin(profile) && !canAccessContentAdmin(profile) ? (
+        <Link href="/admin" className="btn-primary w-full py-3 text-center mb-3 block">
+          Brewery Admin
         </Link>
       ) : null}
 

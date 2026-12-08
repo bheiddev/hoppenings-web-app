@@ -152,6 +152,19 @@ const emptySummary = (): CouponsTapTrackersSummary => ({
   activeEnrollments: 0,
 })
 
+export function emptyCouponsTapTrackersResult(error: string | null = null): CouponsTapTrackersResult {
+  return {
+    summary: emptySummary(),
+    people: [],
+    tapTrackerCompleters: [],
+    recentAwards: [],
+    tapTrackers: [],
+    enrollments: [],
+    last90Days: emptyLast90(),
+    error,
+  }
+}
+
 type ProfileLite = { display_name: string | null; email: string | null }
 
 async function fetchProfilesByIds(
@@ -238,27 +251,25 @@ async function fetchOfferLabels(
  * Load coupon + tap-tracker admin overview.
  * Caps recent award rows for the detail table; people/trackers aggregate from full pages.
  */
-export async function getCouponsTapTrackersOverview(): Promise<CouponsTapTrackersResult> {
+export async function getCouponsTapTrackersOverview(
+  breweryId?: string | null,
+): Promise<CouponsTapTrackersResult> {
   const client = getReadClient()
   const summary = emptySummary()
+  const scopeBreweryId = breweryId?.trim() || null
 
   try {
-    const [
-      couponsResult,
-      runsResult,
-      enrollmentsResult,
-    ] = await Promise.all([
-      client
-        .from('user_coupons')
-        .select(
-          'id, offer_id, user_id, device_id, brewery_id, kind, status, awarded_at, redeemed_at, expires_at, source'
-        )
-        .order('awarded_at', { ascending: false })
-        .limit(5000),
-      client
-        .from('pour_contest_runs')
-        .select(
-          `
+    let couponsQuery = client
+      .from('user_coupons')
+      .select(
+        'id, offer_id, user_id, device_id, brewery_id, kind, status, awarded_at, redeemed_at, expires_at, source'
+      )
+      .order('awarded_at', { ascending: false })
+      .limit(5000)
+    let runsQuery = client
+      .from('pour_contest_runs')
+      .select(
+        `
           id,
           user_id,
           brewery_id,
@@ -272,14 +283,25 @@ export async function getCouponsTapTrackersOverview(): Promise<CouponsTapTracker
           close_reason,
           coupon_pour_counted
         `
-        )
-        .order('started_at', { ascending: false })
-        .limit(5000),
-      client
-        .from('user_pour_enrollments')
-        .select('id, user_id, brewery_id, opted_in_at, opted_out_at')
-        .order('opted_in_at', { ascending: false })
-        .limit(5000),
+      )
+      .order('started_at', { ascending: false })
+      .limit(5000)
+    let enrollmentsQuery = client
+      .from('user_pour_enrollments')
+      .select('id, user_id, brewery_id, opted_in_at, opted_out_at')
+      .order('opted_in_at', { ascending: false })
+      .limit(5000)
+
+    if (scopeBreweryId) {
+      couponsQuery = couponsQuery.eq('brewery_id', scopeBreweryId)
+      runsQuery = runsQuery.eq('brewery_id', scopeBreweryId)
+      enrollmentsQuery = enrollmentsQuery.eq('brewery_id', scopeBreweryId)
+    }
+
+    const [couponsResult, runsResult, enrollmentsResult] = await Promise.all([
+      couponsQuery,
+      runsQuery,
+      enrollmentsQuery,
     ])
 
     if (couponsResult.error) {

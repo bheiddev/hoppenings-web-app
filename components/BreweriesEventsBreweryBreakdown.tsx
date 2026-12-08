@@ -8,6 +8,9 @@ import { adminVisibleEvents, shouldShowEventInAdmin } from '@/lib/utils'
 
 interface BreweriesEventsBreweryBreakdownProps {
   regionBreweries: BreweryWithData[]
+  /** Hide internal IDs (brewery staff / customer-facing admin). */
+  hideIds?: boolean
+  hideProposed?: boolean
 }
 
 interface BreweryBreakdownRow {
@@ -24,9 +27,13 @@ interface BreweryBreakdownRow {
 function BreweryBreakdownEntry({
   row,
   onNavigate,
+  hideIds = false,
+  hideProposed = false,
 }: {
   row: BreweryBreakdownRow
   onNavigate: () => void
+  hideIds?: boolean
+  hideProposed?: boolean
 }) {
   return (
     <div
@@ -41,13 +48,15 @@ function BreweryBreakdownEntry({
       >
         {row.breweryName}
       </a>
-      <div
-        className="mt-0.5 truncate font-mono text-xs"
-        style={{ color: Colors.textSecondary }}
-        title="Brewery UUID"
-      >
-        {row.breweryId}
-      </div>
+      {!hideIds ? (
+        <div
+          className="mt-0.5 truncate font-mono text-xs"
+          style={{ color: Colors.textSecondary }}
+          title="Brewery UUID"
+        >
+          {row.breweryId}
+        </div>
+      ) : null}
       <div className="mt-0.5 text-xs truncate" style={{ color: Colors.textSecondary }}>
         {(() => {
           const label = formatInstagramLabel(row.instagram)
@@ -80,26 +89,30 @@ function BreweryBreakdownEntry({
           <span style={{ color: Colors.textSecondary }}>Events </span>
           {row.events}
         </span>
-        <span
-          style={
-            row.proposed > 0 ? { color: Colors.primaryDark, fontWeight: 600 } : undefined
-          }
-        >
-          <span style={{ color: Colors.textSecondary, fontWeight: 400 }}>Proposed </span>
-          {row.proposed}
-        </span>
+        {!hideProposed ? (
+          <span
+            style={
+              row.proposed > 0 ? { color: Colors.primaryDark, fontWeight: 600 } : undefined
+            }
+          >
+            <span style={{ color: Colors.textSecondary, fontWeight: 400 }}>Proposed </span>
+            {row.proposed}
+          </span>
+        ) : null}
         <span>
           <span style={{ color: Colors.textSecondary }}>Releases </span>
           {row.releases}
         </span>
-        <span
-          style={
-            row.proposedBeers > 0 ? { color: Colors.primaryDark, fontWeight: 600 } : undefined
-          }
-        >
-          <span style={{ color: Colors.textSecondary, fontWeight: 400 }}>Prop. beers </span>
-          {row.proposedBeers}
-        </span>
+        {!hideProposed ? (
+          <span
+            style={
+              row.proposedBeers > 0 ? { color: Colors.primaryDark, fontWeight: 600 } : undefined
+            }
+          >
+            <span style={{ color: Colors.textSecondary, fontWeight: 400 }}>Prop. beers </span>
+            {row.proposedBeers}
+          </span>
+        ) : null}
         <span>
           <span style={{ color: Colors.textSecondary }}>Deals </span>
           {row.deals}
@@ -111,6 +124,8 @@ function BreweryBreakdownEntry({
 
 export function BreweriesEventsBreweryBreakdown({
   regionBreweries,
+  hideIds = false,
+  hideProposed = false,
 }: BreweriesEventsBreweryBreakdownProps) {
   const [open, setOpen] = useState(false)
   const titleId = useId()
@@ -121,7 +136,9 @@ export function BreweriesEventsBreweryBreakdown({
         .sort((a, b) => a.brewery.name.localeCompare(b.brewery.name))
         .map((row) => ({
           breweryId: row.brewery.id,
-          breweryName: row.brewery.name,
+          breweryName: row.brewery.location?.trim()
+            ? `${row.brewery.name} · ${row.brewery.location.trim()}`
+            : row.brewery.name,
           instagram: row.brewery.instagram ?? null,
           events: adminVisibleEvents(row.events).length,
           proposed: row.proposedEvents.filter((proposed) =>
@@ -209,7 +226,9 @@ export function BreweriesEventsBreweryBreakdown({
                   Breweries
                 </p>
                 <p className="mt-1 text-xs" style={{ color: Colors.textSecondary }}>
-                  Jump to events, proposed &amp; releases
+                  {hideProposed
+                    ? 'Jump to events & releases'
+                    : 'Jump to events, proposed & releases'}
                 </p>
               </div>
               <button
@@ -232,6 +251,8 @@ export function BreweriesEventsBreweryBreakdown({
                   <BreweryBreakdownEntry
                     key={row.breweryId}
                     row={row}
+                    hideIds={hideIds}
+                    hideProposed={hideProposed}
                     onNavigate={() => setOpen(false)}
                   />
                 ))

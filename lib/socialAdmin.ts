@@ -63,7 +63,10 @@ export type SocialEventBase = {
   description: string | null
   start_time: string | null
   cost: number | null
+  event_date?: string | null
   is_recurring: boolean | null
+  is_recurring_biweekly?: boolean | null
+  is_recurring_monthly?: boolean | null
   breweries: SocialBrewery | SocialBrewery[] | null
 }
 
@@ -156,7 +159,7 @@ export const MAX_UPLOAD_BYTES = 6 * 1024 * 1024
 export const APP_MOCKUP_MAX_BYTES = 1024 * 1024
 
 export const ITEMS_SELECT = `*,
-    events_base(id, title, description, start_time, cost, is_recurring, breweries(*)),
+    events_base(id, title, description, start_time, cost, event_date, is_recurring, is_recurring_biweekly, is_recurring_monthly, breweries(*)),
     beer_releases_base(id, beer_name, description, "ABV", "Type", release_date,
       b1:breweries!beer_releases_brewery_id_fkey(*),
       b2:breweries!beer_releases_brewery_id2_fkey(*),
@@ -438,4 +441,107 @@ export function buildDraftToastMessage(result: {
   const releases = result.found?.releases ?? 0
   const deals = result.found?.deals ?? 0
   return `${events} events · ${releases} releases · ${deals} happy hours (${included} included)`
+}
+
+function weekdayShortUtc(ymd: string): string {
+  const [y, m, d] = ymd.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', {
+    timeZone: 'UTC',
+    weekday: 'long',
+  })
+}
+
+/**
+ * Which calendar day within the draft period this item belongs to.
+ * Used for admin day headers + chronological sorting.
+ */
+export function itemOccurrenceYmd(
+  item: SocialPostItem,
+  periodDates: string[],
+): string {
+  const fallback = periodDates[0] ?? ''
+  const type = itemTypeOf(item)
+
+  if (type === 'release') {
+    const d = item.beer_releases_base?.release_date?.slice(0, 10) ?? null
+    if (d && (!periodDates.length || periodDates.includes(d))) return d
+    return d || fallback
+  }
+
+  if (type === 'deal') {
+    const dated = item.happy_hour_deals?.deal_date?.slice(0, 10) ?? null
+    if (dated && (!periodDates.length || periodDates.includes(dated))) return dated
+    const want = (item.happy_hour_deals?.day_of_week ?? '').trim().toLowerCase()
+    if (want && periodDates.length) {
+      const hit = periodDates.find((d) => weekdayShortUtc(d).toLowerCase() === want)
+      if (hit) return hit
+    }
+    return dated || fallback
+  }
+
+  const base = item.events_base?.event_date?.slice(0, 10) ?? null
+  if (base && periodDates.includes(base)) return base
+  if (base && periodDates.length) {
+    const recurring = Boolean(
+      item.events_base?.is_recurring ||
+        item.events_base?.is_recurring_biweekly ||
+        item.events_base?.is_recurring_monthly,
+    )
+    if (recurring) {
+      const want = weekdayShortUtc(base).toLowerCase()
+      const hit = periodDates.find((d) => weekdayShortUtc(d).toLowerCase() === want)
+      if (hit) return hit
+    }
+  }
+  if (base && !periodDates.length) return base
+  return base && periodDates.includes(base) ? base : fallback || base || ''
+}
+
+/** Sort key time "HH:MM:SS" — releases without a clock sort early; other untimed late. */
+export function itemSortTimeKey(item: SocialPostItem): string {
+  const type = itemTypeOf(item)
+  if (type === 'release') return '00:00:00'
+  if (type === 'deal') {
+    const h = item.happy_hour_deals?.time_start
+    if (h == null) return '23:59:59'
+    return `${String(h).padStart(2, '0')}:00:00`
+  }
+  return item.events_base?.start_time || '23:59:59'
+}
+
+export function compareSocialItemsByDayThenTime(
+  a: SocialPostItem,
+  b: SocialPostItem,
+  periodDates: string[],
+): number {
+  const da = itemOccurrenceYmd(a, periodDates)
+  const db = itemOccurrenceYmd(b, periodDates)
+  if (da !== db) return da < db ? -1 : 1
+  const ta = itemSortTimeKey(a)
+  const tb = itemSortTimeKey(b)
+  if (ta !== tb) return ta < tb ? -1 : 1
+  return a.position - b.position
+}
+
+export type SocialDayGroup = {
+  date: string
+  items: SocialPostItem[]
+}
+
+/** Group items by occurrence day (chronological). Single-day periods return one group. */
+export function groupSocialItemsByDay(
+  items: SocialPostItem[],
+  periodDates: string[],
+): SocialDayGroup[] {
+  const sorted = [...items].sort((a, b) =>
+    compareSocialItemsByDayThenTime(a, b, periodDates),
+  )
+  const map = new Map<string, SocialPostItem[]>()
+  for (const item of sorted) {
+    const d = itemOccurrenceYmd(item, periodDates) || periodDates[0] || 'unknown'
+    const list = map.get(d)
+    if (list) list.push(item)
+    else map.set(d, [item])
+  }
+  return [...map.entries()].map(([date, groupItems]) => ({ date, items: groupItems }))
 }

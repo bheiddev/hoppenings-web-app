@@ -3,7 +3,6 @@
 // slide via render-slide. Sets status -> pending_review with image_urls, or -> failed.
 import { adminClient, env, HttpError, json, serve } from "../_shared/common.ts";
 import {
-  parseDraftFormat,
   resolveDraftPeriod,
   withDayPrefix,
 } from "../_shared/draftRange.ts";
@@ -133,7 +132,7 @@ serve(async (req) => {
   // Starred items lead the carousel; every item gets its own photo slide.
   const featuredIds: string[] = resolved.filter(({ r }) => isFeatured(r)).map(({ r }) => r.id);
 
-  const period = resolveDraftPeriod(parseDraftFormat(post.format), post.post_date);
+  const period = resolveDraftPeriod(post.format, post.post_date);
   const multiDay = period.dates.length > 1;
 
   const items: (SlideItem & { id: string })[] = resolved.map(({ r, x }) => {
@@ -144,11 +143,12 @@ serve(async (req) => {
       : type === "deal"
       ? r.happy_hour_deals
       : r.events_base;
+    const occ = occurrenceDate(type, source, period.dates);
     const rawTime = r.time_override || d.time_label;
-    // Weekend/week slides show the weekday; daily stays time-only. Honor manual overrides as-is.
+    // Multi-day slides show the weekday; daily stays time-only. Honor manual overrides as-is.
     const time = r.time_override
       ? rawTime
-      : withDayPrefix(rawTime, occurrenceDate(type, source, period.dates), multiDay);
+      : withDayPrefix(rawTime, occ, multiDay);
     return {
       id: r.id,
       type: d.type,
@@ -161,10 +161,10 @@ serve(async (req) => {
       blurb: d.type === "release" ? null : (r.short_description ?? shortBlurb(d.description)),
       description: r.description_override || d.description || null,
       sort_time: d.sort_time ?? null,
+      sort_date: occ ?? period.dates[0] ?? post.post_date,
       image: null, // filled in after planning, only for items that get a slide
     };
   });
-  // Order comes from `position` (admin can reorder); slides group items by type.
 
   // Cover counts always reflect what's actually included.
   const cover = coverLine(resolved.map(({ x }) => x!.day));

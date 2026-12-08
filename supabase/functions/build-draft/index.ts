@@ -1,4 +1,4 @@
-// POST { date?: "YYYY-MM-DD", city?: string, format?: "daily"|"weekend"|"week" }
+// POST { date?: "YYYY-MM-DD", end_date?: "YYYY-MM-DD", city?: string, format?: "daily"|"range"|… }
 //   → finds inventory, curates with Haiku, creates a draft post. Does NOT render.
 //     Instagram caption is left empty — use caption_only after render.
 // POST { post_id: string }
@@ -9,9 +9,8 @@
 //     (post-render step for brewery tagging).
 import { adminClient, HttpError, json, serve, todayInTz } from "../_shared/common.ts";
 import {
-  type DraftFormat,
   dayPrefix,
-  parseDraftFormat,
+  encodeDraftFormat,
   resolveDraftPeriod,
   withDayPrefix,
 } from "../_shared/draftRange.ts";
@@ -62,10 +61,11 @@ function mergeItems(periodDates: string[], gather: (date: string) => DayItem[]):
     const prefix = periodDates.length > 1 ? dayPrefix(date) : null;
     for (const item of gather(date)) {
       if (byKey.has(item.key)) continue;
-      byKey.set(
-        item.key,
-        prefix ? { ...item, time_label: `${prefix} · ${item.time_label}` } : item,
-      );
+      byKey.set(item.key, {
+        ...item,
+        sort_date: date,
+        time_label: prefix ? `${prefix} · ${item.time_label}` : item.time_label,
+      });
     }
   }
   return [...byKey.values()];
@@ -141,6 +141,7 @@ function rowToDayItem(r: any, postDate: string, periodDates: string[]): DayItem 
   const time_label = r.time_override
     ? rawTime
     : withDayPrefix(rawTime, occ, multiDay);
+  day = { ...day, sort_date: occ ?? periodDates[0] ?? postDate };
 
   return {
     ...day,
@@ -163,12 +164,21 @@ serve(async (req) => {
     return await rebuildFromAdminMarks(postId);
   }
 
-  const format: DraftFormat = parseDraftFormat(body.format ?? body.range);
   const rawDate: string = body.date ?? todayInTz();
+  const rawEnd: string | undefined =
+    typeof body.end_date === "string" ? body.end_date : undefined;
   const city: string = body.city ?? "Colorado Springs";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) throw new HttpError(400, "date must be YYYY-MM-DD");
+  if (rawEnd && !/^\d{4}-\d{2}-\d{2}$/.test(rawEnd)) {
+    throw new HttpError(400, "end_date must be YYYY-MM-DD");
+  }
 
-  const period = resolveDraftPeriod(format, rawDate);
+  // Prefer explicit start/end from the admin UI; fall back to legacy format presets.
+  const format =
+    rawEnd != null
+      ? encodeDraftFormat(rawDate, rawEnd)
+      : String(body.format ?? body.range ?? "daily");
+  const period = resolveDraftPeriod(format, rawDate, rawEnd ?? null);
   const { anchor: date, dates: periodDates } = period;
   const lastDate = periodDates[periodDates.length - 1];
   const weekdays = [...new Set(periodDates.map((d) => formatDate(d).weekday))];
@@ -217,7 +227,7 @@ serve(async (req) => {
     ...dealItemsForDay(dealRows, d, city),
   ]);
   if (items.length === 0) {
-    const scope = format === "daily" ? date : `${periodDates[0]}–${lastDate} (${format})`;
+    const scope = periodDates.length === 1 ? date : `${periodDates[0]}–${lastDate}`;
     return json({ error: `Nothing found for ${city} on ${scope}` }, 404);
   }
 
@@ -356,7 +366,7 @@ async function writeInstagramCaption(opts: {
   const db = adminClient();
   const date = String(opts.post.post_date);
   const city = (opts.post.city as string | null) ?? "Colorado Springs";
-  const period = resolveDraftPeriod(parseDraftFormat(opts.post.format), date);
+  const period = resolveDraftPeriod(opts.post.format, date);
   const periodCtx = { long: period.long, when: period.when };
 
   const { data: brand } = opts.post.brand_profile_id
@@ -369,18 +379,19 @@ async function writeInstagramCaption(opts: {
     promoSlides(brand).length,
   );
   const lead = slideItems.slice(0, CAPTION_ITEMS);
+  const rest = slideItems.slice(CAPTION_ITEMS);
 
   let warning: string | null = null;
   let caption: string;
   let usedLlm = false;
   try {
-    caption = await captionWithLlm(lead, opts.includedItems, date, city, periodCtx);
+    caption = await captionWithLlm(lead, opts.includedItems, date, city, periodCtx, rest);
     usedLlm = true;
   } catch (e) {
     warning = `LLM caption failed, used template caption: ${(e as Error).message}`;
     caption = captionDeterministic(lead, date, city, opts.blurbs, periodCtx);
   }
-  caption = finalizeTags(caption, opts.allItems, lead);
+  caption = finalizeTags(caption, opts.allItems, slideItems);
   return { caption, usedLlm, warning };
 }
 
@@ -394,7 +405,7 @@ async function buildCaptionOnly(postId: string) {
   }
 
   const date = String(post.post_date);
-  const period = resolveDraftPeriod(parseDraftFormat(post.format), date);
+  const period = resolveDraftPeriod(post.format, date);
   const loaded = await loadResolvedItems(postId, date, period.dates);
   const { caption, usedLlm, warning } = await writeInstagramCaption({
     post,
@@ -433,7 +444,7 @@ async function rebuildFromAdminMarks(postId: string) {
   }
 
   const date = String(post.post_date);
-  const period = resolveDraftPeriod(parseDraftFormat(post.format), date);
+  const period = resolveDraftPeriod(post.format, date);
   const loaded = await loadResolvedItems(postId, date, period.dates);
 
   const orderedKeys = loaded.allItems.map((i) => i.key);

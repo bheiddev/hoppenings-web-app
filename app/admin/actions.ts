@@ -14,7 +14,10 @@ import { getEventsBaseId } from '@/lib/utils'
 const ADMIN_PATH = '/admin'
 
 function revalidateBreweriesEvents() {
-  revalidatePath(ADMIN_PATH, 'layout')
+  // Page only — layout revalidation was forcing a full /admin content graph reload
+  // (~6 queries × every brewery) after each tiny mutation and saturating the pool.
+  revalidatePath(ADMIN_PATH)
+  revalidatePath(`${ADMIN_PATH}/[region]`, 'page')
 }
 
 /** Public listing + sitemap after event/release mutations (ISR detail paths too). */
@@ -23,7 +26,8 @@ function revalidatePublicEventReleasePaths(detailPaths: string[] = []) {
   revalidatePath('/events')
   revalidatePath('/releases')
   revalidatePath('/sitemap.xml')
-  for (const path of detailPaths) {
+  // Cap detail revalidations after bulk deletes (occurrence URLs can number in the hundreds).
+  for (const path of detailPaths.slice(0, 25)) {
     if (path) revalidatePath(path)
   }
 }

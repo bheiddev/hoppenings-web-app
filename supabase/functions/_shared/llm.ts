@@ -250,8 +250,8 @@ Call submit_curation with:
 }
 
 /**
- * Caption for the first slides (the lead items, in slide order). Every lead item is mentioned in
- * a sentence, and each brewery is written as its @handle inside that sentence.
+ * Caption for the post. The lead items (first slides) get the full write-up; the rest of the
+ * slides get a short mention. Every brewery in the post is tagged once, at its first mention.
  */
 export async function captionWithLlm(
   lead: DayItem[],
@@ -259,6 +259,7 @@ export async function captionWithLlm(
   date: string,
   city: string,
   period?: PeriodContext,
+  more: DayItem[] = [],
 ): Promise<string> {
   const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("ANTHROPIC_API_KEY not set");
@@ -278,19 +279,27 @@ export async function captionWithLlm(
     ...(it.description?.trim() ? { description: it.description.trim().replace(/\s+/g, " ").slice(0, 400) } : {}),
   }));
   const n = (t: string) => all.filter((i) => i.type === t).length;
+  const compactMore = more.map((it) => ({
+    type: TYPE_LABEL[it.type],
+    title: it.title,
+    brewery: it.brewery.split(" × ")[0],
+    ...(it.brewery_handle ? { handle: it.brewery_handle } : {}),
+    ...(it.collabs?.length ? { collab_with: it.collabs.map((c) => c.handle ? { brewery: c.brewery, handle: c.handle } : { brewery: c.brewery }) } : {}),
+  }));
 
   const prompt = `You write the Instagram caption for Hoppenings, a brewery events app in ${city}.
 Period: ${periodLong}. Scope: ${when}. Overall: ${n("event")} events, ${n("release")} beer releases, ${n("deal")} happy hours/deals.
 These are the first ${lead.length} slides of the carousel for ${when}, in order:
 ${JSON.stringify(compact)}
-
+${compactMore.length ? `\nThe rest of the slides in the post (brief mention only):\n${JSON.stringify(compactMore)}\n` : ""}
 Call submit_caption with the caption as a list of short paragraphs (one array entry per paragraph, no line breaks inside an entry):
 1. One hook line that plays on "What's Hoppening?" (the brand name) without overdoing the pun. Reference ${when} naturally when it fits.
-2. Then mention EVERY item listed above, in natural sentences, grouped by type (skip a group with no items):
+2. Then mention EVERY item in the first slides, in natural sentences, grouped by type (skip a group with no items):
    - Events: "Check out <event> at <brewery>, it's <a specific detail from its description>." then "Also check out <event> at <brewery>, and <event> at <brewery>." If an event has no description, skip the detail rather than inventing one.
    - Beer releases: "<beer> is on tap at <brewery>" (work the style in naturally, e.g. "a new Hazy IPA"; for a collab, name every brewery).
-   - Happy hours: "And there's <happy hour> at <brewery>, <why it's worth it, from its description>."
-   Write each brewery as its "handle" exactly as given (e.g. "@goatpatchbrewing") the first time you mention it; breweries without a handle use the plain name. Never invent or guess a handle. Every tag must sit inside a sentence: no tag lists, no "featuring" line.
+   - Happy hours: "And there's <happy hour> at <brewery>, <why it's worth it, from its description>."${compactMore.length ? `
+   Then one short sentence for the rest of the slides, e.g. "Plus <item> at <brewery>, <item> at <brewery>, and <item> at <brewery>." Every brewery in the rest of the slides must appear in it unless it was already mentioned above.` : ""}
+   TAGGING: tag EVERY brewery in the post (first slides, rest of the slides, and every collab brewery) by writing its "handle" exactly as given (e.g. "@goatpatchbrewing") the first time it appears. Tag each brewery only once: after its first tag, write any later mention as the plain brewery name. Breweries without a handle use the plain name. Never invent or guess a handle. Every tag must sit inside a sentence: no tag lists, no "featuring" line.
 3. "Everything happening ${when} is on Hoppenings, link in bio."
 4. 3-5 local hashtags, space-separated, as the last entry.
 Friendly local voice, not cheesy, at most 2 emoji. Only mention the items listed above. Never invent items, times, prices or details; every detail must come from the items above.`;
@@ -397,17 +406,17 @@ export function limitTags(caption: string, items: DayItem[], allowed: DayItem[] 
   return autoTag(filterTags(caption, items, allowed), allowed);
 }
 
-/** How many item slides the caption covers (and tags), from the first item slide on. */
+/** How many item slides the caption writes up in detail; later slides get a brief mention. */
 export const CAPTION_ITEMS = 5;
 
 /**
- * Final tagging pass. Only the caption's lead items (the first item slides) get tagged, each
- * brewery once, collabs included; any other brewery the caption mentions is written as its plain
- * name. A lead item the caption left out gets a short "Plus <item> at @brewery." sentence before
- * the link-in-bio line, so every tag sits in the narrative (no separate tag list).
+ * Final tagging pass. Every brewery in the post (all item slides, collabs included) gets tagged
+ * once, at its first mention; later mentions and breweries not in the post stay plain names. A
+ * slide whose brewery the caption never mentions gets a short "Plus <item> at @brewery." sentence
+ * before the link-in-bio line, so every tag sits in the narrative (no separate tag list).
  */
-export function finalizeTags(caption: string, allItems: DayItem[], lead: DayItem[]): string {
-  return limitTags(mentionMissing(caption, lead), allItems, lead);
+export function finalizeTags(caption: string, allItems: DayItem[], inPost: DayItem[]): string {
+  return limitTags(mentionMissing(caption, inPost), allItems, inPost);
 }
 
 /** [brewery name, @handle] for every brewery in the items, collab breweries included. */

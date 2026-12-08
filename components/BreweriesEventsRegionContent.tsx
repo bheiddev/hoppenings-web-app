@@ -15,12 +15,20 @@ interface BreweriesEventsRegionContentProps {
   regionBreweries: BreweryWithData[]
   sectionHeading: string
   regionLabel: string
+  /** Brewery staff: hide “Add brewery” and empty-state copy about creating one. */
+  hideAddBrewery?: boolean
+  hideTechnicalIds?: boolean
+  /** Brewery staff: hide proposed event / beer tables. */
+  hideProposed?: boolean
 }
 
 export function BreweriesEventsRegionContent({
   regionBreweries,
   sectionHeading,
   regionLabel,
+  hideAddBrewery = false,
+  hideTechnicalIds = false,
+  hideProposed = false,
 }: BreweriesEventsRegionContentProps) {
   const sorted = [...regionBreweries].sort((a, b) =>
     a.brewery.name.localeCompare(b.brewery.name)
@@ -35,11 +43,13 @@ export function BreweriesEventsRegionContent({
         {sectionHeading}
       </h2>
 
-      <AddBreweryControl regionLabel={regionLabel} />
+      {hideAddBrewery ? null : <AddBreweryControl regionLabel={regionLabel} />}
 
       {sorted.length === 0 ? (
         <p className="text-sm" style={{ color: Colors.textSecondary }}>
-          No breweries in this region yet. Use Add brewery above to create one.
+          {hideAddBrewery
+            ? 'No brewery content loaded for this location.'
+            : 'No breweries in this region yet. Use Add brewery above to create one.'}
         </p>
       ) : (
         sorted.map(
@@ -65,13 +75,15 @@ export function BreweriesEventsRegionContent({
                 >
                   {brewery.name}
                 </h3>
-                <p
-                  className="text-xs font-mono"
-                  style={{ color: Colors.textSecondary }}
-                  title="Brewery UUID"
-                >
-                  {brewery.id}
-                </p>
+                {!hideTechnicalIds ? (
+                  <p
+                    className="text-xs font-mono"
+                    style={{ color: Colors.textSecondary }}
+                    title="Brewery UUID"
+                  >
+                    {brewery.id}
+                  </p>
+                ) : null}
                 <p className="text-sm" style={{ color: Colors.textSecondary }}>
                   {(() => {
                     const label = formatInstagramLabel(brewery.instagram)
@@ -105,25 +117,27 @@ export function BreweriesEventsRegionContent({
                 <div className="min-w-0">
                   <EventsTableWithDelete
                     events={adminVisibleEvents(events)}
-                    title="Events (events_base)"
+                    title={hideTechnicalIds ? 'Events' : 'Events (events_base)'}
                     breweryId={brewery.id}
                   />
                 </div>
-                <div className="min-w-0">
-                  <ProposedEventsTable
-                    proposed={proposedEvents.filter((proposed) =>
-                      proposed.event_date?.trim()
-                        ? shouldShowEventInAdmin({
-                            event_date: proposed.event_date,
-                            is_recurring: Boolean(proposed.is_recurring),
-                            is_recurring_biweekly: Boolean(proposed.is_recurring_biweekly),
-                            is_recurring_monthly: Boolean(proposed.is_recurring_monthly),
-                          })
-                        : true
-                    )}
-                    title="Proposed events (proposed_events)"
-                  />
-                </div>
+                {!hideProposed ? (
+                  <div className="min-w-0">
+                    <ProposedEventsTable
+                      proposed={proposedEvents.filter((proposed) =>
+                        proposed.event_date?.trim()
+                          ? shouldShowEventInAdmin({
+                              event_date: proposed.event_date,
+                              is_recurring: Boolean(proposed.is_recurring),
+                              is_recurring_biweekly: Boolean(proposed.is_recurring_biweekly),
+                              is_recurring_monthly: Boolean(proposed.is_recurring_monthly),
+                            })
+                          : true
+                      )}
+                      title="Proposed events (proposed_events)"
+                    />
+                  </div>
+                ) : null}
                 <div className="min-w-0">
                   <FoodTrucksTableWithActions
                     foodTrucks={foodTrucks}
@@ -138,12 +152,14 @@ export function BreweriesEventsRegionContent({
                     breweryId={brewery.id}
                   />
                 </div>
-                <div className="min-w-0">
-                  <ProposedBeerReleasesTable
-                    proposed={proposedBeerReleases}
-                    title="Proposed beers (proposed_beer_releases)"
-                  />
-                </div>
+                {!hideProposed ? (
+                  <div className="min-w-0">
+                    <ProposedBeerReleasesTable
+                      proposed={proposedBeerReleases}
+                      title="Proposed beers (proposed_beer_releases)"
+                    />
+                  </div>
+                ) : null}
                 <div className="min-w-0">
                   <HappyHourDealsTableWithActions
                     deals={happyHourDeals}

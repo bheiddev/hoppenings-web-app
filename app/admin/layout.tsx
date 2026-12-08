@@ -7,5 +7,5 @@ export const metadata: Metadata = {
 }
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  return <RequireAuth requireAdmin>{children}</RequireAuth>
+  return <RequireAuth requireAdminOrStaff>{children}</RequireAuth>
 }

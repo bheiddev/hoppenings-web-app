@@ -1,4 +1,4 @@
-import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
+import { getServerActionClient, getServerReadClient } from '@/lib/supabaseServer'
 import type { Profile } from '@/types/supabase'
 
 export type BreweryEditorAccess =
@@ -11,7 +11,7 @@ export type BreweryEditorAccess =
 
 /**
  * Verify a browser access token and confirm the user may edit `breweryId`
- * (site admin, or brewery staff with brewery_admin + matching staff_brewery_id).
+ * (site admin, or brewery staff with brewery_admin + matching assignment).
  */
 export async function assertCanEditBrewery(
   breweryId: string,
@@ -22,50 +22,78 @@ export async function assertCanEditBrewery(
 
   const { profile } = access
   const isContentAdmin = Boolean(profile.admin)
-  const isStaffForBrewery =
-    Boolean(profile.brewery_admin) && profile.staff_brewery_id === breweryId
+  if (isContentAdmin) return access
 
-  if (!isContentAdmin && !isStaffForBrewery) {
+  if (!profile.brewery_admin) {
     return { ok: false, error: 'Not authorized to edit this brewery' }
   }
 
-  return access
+  if (profile.staff_brewery_id === breweryId) return access
+
+  const client = getServerActionClient(accessToken)
+  const { data: membership } = await client
+    .from('profile_staff_breweries')
+    .select('brewery_id')
+    .eq('user_id', access.userId)
+    .eq('brewery_id', breweryId)
+    .maybeSingle()
+
+  if (membership?.brewery_id === breweryId) return access
+
+  return { ok: false, error: 'Not authorized to edit this brewery' }
 }
 
-/** Resolve the signed-in profile from a browser access token (service-role lookup). */
+/**
+ * Resolve the signed-in profile from a browser access token.
+ * Uses service role when available; otherwise the same anon key + JWT as the browser.
+ */
 export async function getProfileFromAccessToken(
   accessToken: string | null | undefined
 ): Promise<BreweryEditorAccess> {
   const token = accessToken?.trim()
   if (!token) return { ok: false, error: 'Not signed in' }
 
-  const admin = getSupabaseAdmin()
-  if (!admin) {
-    return {
-      ok: false,
-      error:
-        'Server not configured for mutations. Add SUPABASE_SERVICE_ROLE_KEY to your environment.',
-    }
-  }
+  const client = getServerActionClient(token)
 
   const {
     data: { user },
     error: userError,
-  } = await admin.auth.getUser(token)
+  } = await client.auth.getUser(token)
 
   if (userError || !user) {
     return { ok: false, error: 'Not signed in' }
   }
 
-  const { data: profile, error: profileError } = await admin
+  const read = getServerReadClient()
+  const { data: profile, error: profileError } = await read
     .from('profiles')
     .select('admin, brewery_admin, staff_brewery_id')
     .eq('id', user.id)
     .maybeSingle()
 
   if (profileError) {
-    console.error('Error loading profile from access token:', profileError)
-    return { ok: false, error: 'Could not verify permissions' }
+    // Anon + JWT fallback if public profiles select is allowed for the user.
+    const { data: ownProfile, error: ownError } = await client
+      .from('profiles')
+      .select('admin, brewery_admin, staff_brewery_id')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    if (ownError) {
+      console.error('Error loading profile from access token:', profileError, ownError)
+      return { ok: false, error: 'Could not verify permissions' }
+    }
+    if (!ownProfile) return { ok: false, error: 'Profile not found' }
+
+    return {
+      ok: true,
+      userId: user.id,
+      profile: {
+        admin: ownProfile.admin,
+        brewery_admin: ownProfile.brewery_admin,
+        staff_brewery_id: ownProfile.staff_brewery_id,
+      },
+    }
   }
 
   if (!profile) return { ok: false, error: 'Profile not found' }

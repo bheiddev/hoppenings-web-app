@@ -28,7 +28,11 @@ export interface BreweryWithSlug extends Brewery {
  * Fetch all breweries and generate slugs
  * Used for static page generation
  */
-export async function getAllBreweriesWithSlugs(): Promise<BreweryWithSlug[]> {
+export async function getAllBreweriesWithSlugs(options?: {
+  /** Default true for public pages. Admin bulk loads should pass false to avoid mass URL writes. */
+  refreshImages?: boolean
+}): Promise<BreweryWithSlug[]> {
+  const refreshImages = options?.refreshImages !== false
   try {
     const { data, error } = await supabase
       .from('breweries')
@@ -41,6 +45,24 @@ export async function getAllBreweriesWithSlugs(): Promise<BreweryWithSlug[]> {
     }
 
     if (!data) return []
+
+    const toSlugRow = (brewery: Brewery): BreweryWithSlug => {
+      const slug = generateBrewerySlug(
+        brewery.name,
+        brewery.location ?? null,
+        brewery.id
+      )
+      const legacySlug = generateLegacyBrewerySlug(
+        brewery.name,
+        brewery.location ?? null,
+        brewery.id
+      )
+      return { ...brewery, slug, legacySlug }
+    }
+
+    if (!refreshImages) {
+      return data.map((brewery: Brewery) => toSlugRow(brewery))
+    }
 
     // Refresh signed storage URLs (brewery-images is private; tokens expire ~yearly).
     const breweriesWithSlugs: BreweryWithSlug[] = await Promise.all(

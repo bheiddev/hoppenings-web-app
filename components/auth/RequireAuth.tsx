@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { useAuth } from '@/components/auth/AuthProvider'
 import {
+  canAccessAdminShell,
   canAccessBreweryStaffAdmin,
   canAccessContentAdmin,
 } from '@/lib/auth/adminAccess'
@@ -13,8 +14,8 @@ import { Colors } from '@/lib/colors'
  * Client gate for protected routes. Auth is browser/localStorage-based,
  * so this is the access control surface for admin / staff UI.
  *
- * Content admin uses profiles.admin. Staff brewery admin requires
- * staff_brewery_id + brewery_admin.
+ * Content admin uses profiles.admin. Brewery staff uses brewery_admin.
+ * `/admin` accepts either via requireAdminOrStaff.
  *
  * Once the user has passed the gate, keep children mounted across brief
  * auth revalidations so UI state (e.g. admin tabs) is not wiped.
@@ -23,11 +24,14 @@ export function RequireAuth({
   children,
   requireAdmin = false,
   requireStaffBrewery = false,
+  requireAdminOrStaff = false,
 }: {
   children: React.ReactNode
   requireAdmin?: boolean
-  /** Staff brewery managers (staff_brewery_id + brewery_admin). */
+  /** Staff brewery managers (`brewery_admin`). */
   requireStaffBrewery?: boolean
+  /** Platform content admin OR brewery staff — `/admin` shell. */
+  requireAdminOrStaff?: boolean
 }) {
   const router = useRouter()
   const pathname = usePathname()
@@ -39,11 +43,13 @@ export function RequireAuth({
   const waitingOnProfile = isAuthenticated && profile === null
   const isContentAdmin = canAccessContentAdmin(profile)
   const isStaffAdmin = canAccessBreweryStaffAdmin(profile)
+  const isAdminShell = canAccessAdminShell(profile)
 
   const isAuthorized =
     isAuthenticated &&
     (!requireAdmin || isContentAdmin) &&
-    (!requireStaffBrewery || isStaffAdmin)
+    (!requireStaffBrewery || isStaffAdmin) &&
+    (!requireAdminOrStaff || isAdminShell)
 
   if (isAuthorized) {
     unlockedRef.current = true
@@ -58,16 +64,22 @@ export function RequireAuth({
     if (!isAuthenticated) {
       redirectingRef.current = true
       unlockedRef.current = false
-      const fallback = requireStaffBrewery ? '/staff' : '/admin'
-      const next = encodeURIComponent(pathname || fallback)
+      const next = encodeURIComponent(pathname || '/admin')
       router.replace(`/auth/sign-in?next=${next}`)
+      return
+    }
+
+    if (requireAdminOrStaff && !isAdminShell) {
+      redirectingRef.current = true
+      unlockedRef.current = false
+      router.replace('/profile')
       return
     }
 
     if (requireAdmin && !isContentAdmin) {
       redirectingRef.current = true
       unlockedRef.current = false
-      router.replace(isStaffAdmin ? '/staff' : '/profile')
+      router.replace(isStaffAdmin ? '/admin' : '/profile')
       return
     }
 
@@ -82,8 +94,10 @@ export function RequireAuth({
     isAuthenticated,
     isContentAdmin,
     isStaffAdmin,
+    isAdminShell,
     requireAdmin,
     requireStaffBrewery,
+    requireAdminOrStaff,
     router,
     pathname,
   ])
@@ -107,6 +121,7 @@ export function RequireAuth({
   }
 
   if (!isAuthenticated) return null
+  if (requireAdminOrStaff && !isAdminShell) return null
   if (requireAdmin && !isContentAdmin) return null
   if (requireStaffBrewery && !isStaffAdmin) return null
 

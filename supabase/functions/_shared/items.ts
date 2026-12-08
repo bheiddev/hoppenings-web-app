@@ -25,6 +25,8 @@ export interface DayItem {
   brewery_handle: string | null;
   title: string;
   sort_time: string | null;    // "HH:MM:SS" for ordering; null = all day / no time
+  /** Occurrence YYYY-MM-DD within a multi-day draft (for chronological slides / admin headers). */
+  sort_date?: string | null;
   time_label: string;          // "6 PM", "4–6 PM", "After 8 PM", "New release"
   meta: string | null;         // releases: "Hazy IPA · 6.5% ABV"
   description: string | null;
