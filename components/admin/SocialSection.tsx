@@ -41,7 +41,6 @@ import {
 import {
   draftDatesFromStored,
   draftDayHeaderLabel,
-  draftFormatLabel,
   encodeDraftFormat,
 } from '@/lib/draftFormats'
 import { SocialToasts, type SocialToast } from '@/components/admin/social/SocialToasts'
@@ -431,6 +430,12 @@ export function SocialSection({
     const post = posts.find((p) => p.id === selectedId)
     if (post) setCaption(post.caption ?? '')
   }, [posts, selectedId, captionDirty])
+
+  useEffect(() => {
+    if (loadingPosts || posts.length === 0) return
+    if (selectedId && posts.some((p) => p.id === selectedId)) return
+    void selectPost(posts[0])
+  }, [loadingPosts, posts, selectedId, selectPost])
 
   const needsPoll = posts.some((p) => p.status === 'rendering' || p.status === 'publishing')
   useEffect(() => {
@@ -1013,9 +1018,15 @@ export function SocialSection({
           style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surface }}
         >
           {!selected ? (
-            <p className="text-sm" style={{ color: Colors.textSecondary }}>
-              Select a post to review and edit.
-            </p>
+            loadingPosts ? (
+              <div className="flex items-center gap-2 text-sm" style={{ color: Colors.textSecondary }}>
+                <AdminSpinner /> Loading…
+              </div>
+            ) : (
+              <p className="text-sm" style={{ color: Colors.textSecondary }}>
+                Build a draft to start.
+              </p>
+            )
           ) : loadingDetail ? (
             <div className="flex items-center gap-2 text-sm" style={{ color: Colors.textSecondary }}>
               <AdminSpinner /> Loading post…
@@ -1285,84 +1296,6 @@ export function SocialSection({
           )}
         </div>
 
-        <div
-          className="rounded-lg border overflow-hidden min-w-0"
-          style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surface }}
-        >
-          <div
-            className="px-3 py-2 text-sm font-semibold border-b"
-            style={{
-              borderColor: Colors.dividerLight,
-              backgroundColor: Colors.surfaceLight,
-              color: Colors.textDark,
-              fontFamily: 'var(--font-fjalla-one)',
-            }}
-          >
-            Recent posts
-          </div>
-          {loadingPosts ? (
-            <div className="p-4 flex items-center gap-2 text-sm" style={{ color: Colors.textSecondary }}>
-              <AdminSpinner /> Loading…
-            </div>
-          ) : posts.length === 0 ? (
-            <p className="p-4 text-sm" style={{ color: Colors.textSecondary }}>
-              No posts yet. Build a draft to start.
-            </p>
-          ) : (
-            <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 divide-y sm:divide-y-0 sm:gap-px max-h-[360px] overflow-y-auto" style={{ backgroundColor: Colors.dividerLight }}>
-              {posts.map((p) => {
-                const selectedRow = p.id === selectedId
-                return (
-                  <li key={p.id} style={{ backgroundColor: selectedRow ? Colors.surfaceLight : Colors.surface }}>
-                    <button
-                      type="button"
-                      onClick={() => void selectPost(p)}
-                      className="w-full text-left px-3 py-2.5 hover:opacity-90 transition-opacity"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-semibold" style={{ color: Colors.textDark }}>
-                          {p.post_date}
-                          {p.format && p.format !== 'daily' ? (
-                            <span
-                              className="ml-1.5 text-[10px] font-semibold uppercase tracking-wide"
-                              style={{ color: Colors.textSecondary }}
-                            >
-                              {draftFormatLabel(p.format)}
-                            </span>
-                          ) : null}
-                        </span>
-                        {p.status === 'published' && p.permalink ? (
-                          <span
-                            className="text-[10px] font-semibold uppercase tracking-wide"
-                            style={{ color: Colors.success }}
-                          >
-                            Live
-                          </span>
-                        ) : null}
-                      </div>
-                      <div
-                        className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs"
-                        style={{ color: Colors.textSecondary }}
-                      >
-                        <span>{p.city || '—'}</span>
-                        <span>·</span>
-                        <span>{p.slide_count || 0} slides</span>
-                        {p.used_llm ? (
-                          <span
-                            className="px-1 rounded text-[10px] font-semibold"
-                            style={{ backgroundColor: Colors.accent, color: Colors.textDark }}
-                          >
-                            AI
-                          </span>
-                        ) : null}
-                      </div>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </div>
       </div>
 
       {isStaffSocial && brandingBreweryId ? (

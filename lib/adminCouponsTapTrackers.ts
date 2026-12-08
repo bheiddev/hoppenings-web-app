@@ -7,6 +7,7 @@ import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
 import { supabase } from '@/lib/supabase'
 import { buildDailyChart, countByMountainDay, type DailyChartModel } from '@/lib/adminDailySeries'
 import { Colors } from '@/lib/colors'
+import { normalizeEventDateToMountainTime } from '@/lib/utils'
 
 function getReadClient() {
   return getSupabaseAdmin() ?? supabase
@@ -114,9 +115,17 @@ export type CouponsTapTrackersResult = {
   tapTrackerLast90Days: DailyChartModel
   /** Coupons redeemed by day. */
   couponsRedeemedLast90Days: DailyChartModel
+  /** Earliest tap-tracker start date (Mountain Time) per brewery. */
+  firstTapTrackerStarts: FirstTapTrackerStart[]
   /** @deprecated Prefer tapTrackerLast90Days + couponsRedeemedLast90Days. */
   last90Days: DailyChartModel
   error: string | null
+}
+
+/** Mountain Time day the first pour-contest run started at a brewery. */
+export type FirstTapTrackerStart = {
+  breweryId: string
+  startedOn: string
 }
 
 function buildTapTrackerLast90Chart(
@@ -196,9 +205,55 @@ export function emptyCouponsTapTrackersResult(error: string | null = null): Coup
     enrollments: [],
     tapTrackerLast90Days: emptyTapTrackerLast90(),
     couponsRedeemedLast90Days: emptyCouponsRedeemedLast90(),
+    firstTapTrackerStarts: [],
     last90Days: emptyLast90(),
     error,
   }
+}
+
+function rememberFirstStart(
+  first: Map<string, string>,
+  breweryId: string | null | undefined,
+  startedAt: string | null | undefined,
+) {
+  if (!breweryId || !startedAt) return
+  const ymd = normalizeEventDateToMountainTime(startedAt)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return
+  const existing = first.get(breweryId)
+  if (!existing || ymd < existing) first.set(breweryId, ymd)
+}
+
+/** Oldest pour_contest_runs.started_at per brewery, as a Mountain Time date. */
+async function fetchFirstTapTrackerStarts(
+  client: ReturnType<typeof getReadClient>,
+  scopeIds: string[],
+): Promise<FirstTapTrackerStart[]> {
+  const pageSize = 1000
+  const maxRows = 50000
+  const first = new Map<string, string>()
+  for (let from = 0; from < maxRows; from += pageSize) {
+    let query = client
+      .from('pour_contest_runs')
+      .select('brewery_id, started_at')
+      .not('started_at', 'is', null)
+      .order('started_at', { ascending: true })
+      .range(from, from + pageSize - 1)
+    if (scopeIds.length === 1) query = query.eq('brewery_id', scopeIds[0])
+    else if (scopeIds.length > 1) query = query.in('brewery_id', scopeIds)
+    const { data, error } = await query
+    if (error) {
+      console.error('Error fetching first tap tracker starts:', error)
+      break
+    }
+    const page = data ?? []
+    for (const row of page) {
+      // Ascending order: the first row we see for a brewery is its earliest start.
+      if (row.brewery_id && first.has(row.brewery_id)) continue
+      rememberFirstStart(first, row.brewery_id, row.started_at)
+    }
+    if (page.length < pageSize) break
+  }
+  return [...first.entries()].map(([breweryId, startedOn]) => ({ breweryId, startedOn }))
 }
 
 function isOneDollarCoupon(row: Pick<CouponAwardRow, 'source' | 'offerLabel'>): boolean {
@@ -515,10 +570,11 @@ export async function getCouponsTapTrackersOverview(
       enrollmentsQuery = enrollmentsQuery.in('brewery_id', scopeIds)
     }
 
-    const [couponsResult, runsResult, enrollmentsResult] = await Promise.all([
+    const [couponsResult, runsResult, enrollmentsResult, firstTapTrackerStarts] = await Promise.all([
       couponsQuery,
       runsQuery,
       enrollmentsQuery,
+      fetchFirstTapTrackerStarts(client, scopeIds),
     ])
 
     if (couponsResult.error) {
@@ -532,6 +588,7 @@ export async function getCouponsTapTrackersOverview(
         enrollments: [],
         tapTrackerLast90Days: emptyTapTrackerLast90(),
         couponsRedeemedLast90Days: emptyCouponsRedeemedLast90(),
+        firstTapTrackerStarts,
         last90Days: emptyLast90(),
         error: couponsResult.error.message,
       }
@@ -547,6 +604,7 @@ export async function getCouponsTapTrackersOverview(
         enrollments: [],
         tapTrackerLast90Days: emptyTapTrackerLast90(),
         couponsRedeemedLast90Days: emptyCouponsRedeemedLast90(),
+        firstTapTrackerStarts,
         last90Days: emptyLast90(),
         error: runsResult.error.message,
       }
@@ -806,6 +864,15 @@ export async function getCouponsTapTrackersOverview(
         (c) => (c.redeemed_at as string | null) || (c.awarded_at as string | null)
       )
     )
+    const startsByBrewery = new Map(firstTapTrackerStarts.map((row) => [row.breweryId, row.startedOn]))
+    for (const run of runs) {
+      rememberFirstStart(startsByBrewery, run.brewery_id as string | null, run.started_at as string | null)
+    }
+    const mergedFirstStarts = [...startsByBrewery.entries()].map(([breweryId, startedOn]) => ({
+      breweryId,
+      startedOn,
+    }))
+
     const tapTrackerLast90Days = buildTapTrackerLast90Chart(startedCounts, completedCounts)
     const couponsRedeemedLast90Days = buildDailyChart([
       {
@@ -845,6 +912,7 @@ export async function getCouponsTapTrackersOverview(
       enrollments: enrollmentRows,
       tapTrackerLast90Days,
       couponsRedeemedLast90Days,
+      firstTapTrackerStarts: mergedFirstStarts,
       last90Days,
       error: null,
     }
@@ -859,6 +927,7 @@ export async function getCouponsTapTrackersOverview(
       enrollments: [],
       tapTrackerLast90Days: emptyTapTrackerLast90(),
       couponsRedeemedLast90Days: emptyCouponsRedeemedLast90(),
+      firstTapTrackerStarts: [],
       last90Days: emptyLast90(),
       error: err instanceof Error ? err.message : 'Failed to load coupons / tap trackers',
     }

@@ -19,28 +19,61 @@ import type {
   CouponAwardRow,
   CouponUsagePersonRow,
   CouponsTapTrackersResult,
+  FirstTapTrackerStart,
   PourEnrollmentRow,
   TapTrackerCompleterRow,
   TapTrackerProgressRow,
 } from '@/lib/adminCouponsTapTrackers'
 import { sliceCouponsTapTrackersResult } from '@/lib/adminCouponsTapTrackers'
+import { normalizeEventDateToMountainTime } from '@/lib/utils'
 
-/** Confirmed total plus daily brewery-visit counts for the tap-tracker chart. */
+function mountainDay(value: string): string | null {
+  const ymd = normalizeEventDateToMountainTime(value)
+  return /^\d{4}-\d{2}-\d{2}$/.test(ymd) ? ymd : null
+}
+
+function formatStartDate(ymd: string): string {
+  const [year, month, day] = ymd.split('-').map(Number)
+  if (!year || !month || !day) return ymd
+  return new Date(year, month - 1, day).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
+/**
+ * Confirmed visits on or after the first tap-tracker start at that brewery,
+ * plus the daily counts that feed the tap-tracker chart.
+ */
 function breweryVisitStats(
   visits: BreweryVisitsResult,
   breweryId: string | 'all',
-): { confirmed: number; dayCounts: Map<string, number> } {
+  starts: FirstTapTrackerStart[],
+): { confirmed: number; dayCounts: Map<string, number>; startedOn: string | null } {
+  const startByBrewery = new Map(starts.map((row) => [row.breweryId, row.startedOn]))
   const rows = visits.filterRows
     ? breweryId === 'all'
       ? visits.filterRows
       : visits.filterRows.filter((row) => row.breweryId === breweryId)
     : null
+  const startedOn = breweryId === 'all' ? null : (startByBrewery.get(breweryId) ?? null)
   if (!rows) {
-    return { confirmed: 0, dayCounts: new Map() }
+    return { confirmed: 0, dayCounts: new Map(), startedOn }
+  }
+  const counted: string[] = []
+  for (const row of rows) {
+    if (!row.confirmed) continue
+    const start = startByBrewery.get(row.breweryId)
+    if (!start) continue
+    const ymd = mountainDay(row.visitedAt)
+    if (!ymd || ymd < start) continue
+    counted.push(row.visitedAt)
   }
   return {
-    confirmed: rows.filter((row) => row.confirmed).length,
-    dayCounts: countByMountainDay(rows.map((row) => row.visitedAt)),
+    confirmed: counted.length,
+    dayCounts: countByMountainDay(counted),
+    startedOn,
   }
 }
 
@@ -708,8 +741,13 @@ export function CouponsTapTrackersSection({
   } = sliced
 
   const visitStats = useMemo(
-    () => breweryVisitStats(visits, breweryFilter === 'all' ? 'all' : breweryFilter),
-    [breweryFilter, visits],
+    () =>
+      breweryVisitStats(
+        visits,
+        breweryFilter === 'all' ? 'all' : breweryFilter,
+        result.firstTapTrackerStarts ?? [],
+      ),
+    [breweryFilter, result.firstTapTrackerStarts, visits],
   )
   const tapChart = useMemo(() => {
     const values = tapTrackerLast90Days.days.map((day) => visitStats.dayCounts.get(day.ymd) ?? 0)
@@ -719,7 +757,7 @@ export function CouponsTapTrackersSection({
       ...tapTrackerLast90Days,
       series: [
         ...tapTrackerLast90Days.series.filter((series) => series.key !== 'visits' && series.key !== 'increments'),
-        { key: 'visits', label: 'Visits', color: Colors.info, values },
+        { key: 'visits', label: 'Confirmed visits', color: Colors.info, values },
         { key: 'redeemed', label: '$1 redeemed', color: '#B8860B', values: redeemedValues },
       ],
     }
@@ -955,6 +993,13 @@ export function CouponsTapTrackersSection({
         <StatCard
           label="Confirmed Visits"
           value={visitStats.confirmed.toLocaleString()}
+          hint={
+            breweryFilter === 'all'
+              ? "Since each brewery's first tap tracker"
+              : visitStats.startedOn
+                ? `Since ${formatStartDate(visitStats.startedOn)}`
+                : 'No tap tracker started yet'
+          }
         />
         <StatCard
           label="Free beers given"
@@ -980,7 +1025,7 @@ export function CouponsTapTrackersSection({
 
       <AdminLineChart
         title="Tap trackers · last 90 days"
-        subtitle="Started, completed, brewery visits, and $1 coupons redeemed by day in Mountain Time. Hover a day for exact counts."
+        subtitle="Started, completed, confirmed visits since the first tap tracker, and $1 coupons redeemed by day in Mountain Time. Hover a day for exact counts."
         model={tapChart}
       />
 
