@@ -112,7 +112,7 @@ export async function PlatformAdminHome() {
     {
       id: 'coupons-tap-trackers',
       label: 'Tap Tracker',
-      panel: <CouponsTapTrackersSection result={couponsTapTrackers} />,
+      panel: <CouponsTapTrackersSection result={couponsTapTrackers} visits={breweryVisits} />,
     },
     {
       id: 'profiles',

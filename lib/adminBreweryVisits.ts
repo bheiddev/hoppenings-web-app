@@ -448,7 +448,6 @@ export async function getBreweryVisitsOverview(opts?: {
     )
 
     const confirmedOnly = Boolean(opts?.confirmedOnly)
-    const includeFilterRows = Boolean(opts?.breweryIds?.length)
 
     if (error && visits.length === 0) {
       return {
@@ -458,7 +457,7 @@ export async function getBreweryVisitsOverview(opts?: {
         byBrewery: [],
         recent: [],
         last90Days: emptyLast90(confirmedOnly),
-        filterRows: includeFilterRows ? [] : undefined,
+        filterRows: [],
         error,
       }
     }
@@ -667,14 +666,12 @@ export async function getBreweryVisitsOverview(opts?: {
           },
         ])
 
-    const filterRows: BreweryVisitFilterRow[] = includeFilterRows
-      ? visits.map((v) => ({
-          breweryId: v.brewery_id,
-          userId: v.user_id,
-          visitedAt: v.visited_at,
-          confirmed: Boolean(v.is_visit_confirmed),
-        }))
-      : []
+    const filterRows: BreweryVisitFilterRow[] = visits.map((v) => ({
+      breweryId: v.brewery_id,
+      userId: v.user_id,
+      visitedAt: v.visited_at,
+      confirmed: Boolean(v.is_visit_confirmed),
+    }))
 
     return {
       summary,
@@ -683,8 +680,7 @@ export async function getBreweryVisitsOverview(opts?: {
       byBrewery,
       recent,
       last90Days,
-      // Always send an array for staff so location filtering can rebuild totals.
-      filterRows: includeFilterRows ? filterRows : undefined,
+      filterRows,
       error: error
         ? `Loaded ${visits.length.toLocaleString()} visits with a partial read error: ${error}`
         : null,
@@ -698,7 +694,7 @@ export async function getBreweryVisitsOverview(opts?: {
       byBrewery: [],
       recent: [],
       last90Days: emptyLast90(Boolean(opts?.confirmedOnly)),
-      filterRows: opts?.breweryIds?.length ? [] : undefined,
+      filterRows: [],
       error: err instanceof Error ? err.message : 'Failed to load brewery visits',
     }
   }

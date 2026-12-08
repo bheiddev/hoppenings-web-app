@@ -166,6 +166,7 @@ function StaffAdminShell({
       panel: (
         <CouponsTapTrackersSection
           result={coupons ?? emptyCouponsTapTrackersResult(loadingData ? 'Loading…' : null)}
+          visits={visits ?? emptyBreweryVisitsResult(loadingData ? 'Loading…' : null)}
           staffMode
           staffBreweries={breweries}
         />

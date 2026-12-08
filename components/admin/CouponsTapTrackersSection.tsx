@@ -12,6 +12,9 @@ import {
 import { AdminLineChart } from '@/components/admin/AdminLineChart'
 import { AdminButton } from '@/components/breweriesEventsAdminButtons'
 import { Colors } from '@/lib/colors'
+import { countByMountainDay } from '@/lib/adminDailySeries'
+import type { BreweryVisitsResult } from '@/lib/adminBreweryVisits'
+import { emptyBreweryVisitsResult } from '@/lib/adminBreweryVisits'
 import type {
   CouponAwardRow,
   CouponUsagePersonRow,
@@ -21,6 +24,25 @@ import type {
   TapTrackerProgressRow,
 } from '@/lib/adminCouponsTapTrackers'
 import { sliceCouponsTapTrackersResult } from '@/lib/adminCouponsTapTrackers'
+
+/** Confirmed total plus daily brewery-visit counts for the tap-tracker chart. */
+function breweryVisitStats(
+  visits: BreweryVisitsResult,
+  breweryId: string | 'all',
+): { confirmed: number; dayCounts: Map<string, number> } {
+  const rows = visits.filterRows
+    ? breweryId === 'all'
+      ? visits.filterRows
+      : visits.filterRows.filter((row) => row.breweryId === breweryId)
+    : null
+  if (!rows) {
+    return { confirmed: 0, dayCounts: new Map() }
+  }
+  return {
+    confirmed: rows.filter((row) => row.confirmed).length,
+    dayCounts: countByMountainDay(rows.map((row) => row.visitedAt)),
+  }
+}
 
 function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
@@ -652,10 +674,13 @@ function TapTrackersTable({
 
 export function CouponsTapTrackersSection({
   result,
+  visits = emptyBreweryVisitsResult(),
   staffMode = false,
   staffBreweries = [],
 }: {
   result: CouponsTapTrackersResult
+  /** Same brewery-visit rows as the Brewery Visits tab, so the tally and line match. */
+  visits?: BreweryVisitsResult
   /** Hide destructive admin tools; use staff location filter (defaults to All). */
   staffMode?: boolean
   /** Staff locations for the header Location control. */
@@ -681,6 +706,24 @@ export function CouponsTapTrackersSection({
     tapTrackerLast90Days,
     couponsRedeemedLast90Days,
   } = sliced
+
+  const visitStats = useMemo(
+    () => breweryVisitStats(visits, breweryFilter === 'all' ? 'all' : breweryFilter),
+    [breweryFilter, visits],
+  )
+  const tapChart = useMemo(() => {
+    const values = tapTrackerLast90Days.days.map((day) => visitStats.dayCounts.get(day.ymd) ?? 0)
+    const redeemed = couponsRedeemedLast90Days.series.find((series) => series.key === 'redeemed')
+    const redeemedValues = tapTrackerLast90Days.days.map((_, index) => redeemed?.values[index] ?? 0)
+    return {
+      ...tapTrackerLast90Days,
+      series: [
+        ...tapTrackerLast90Days.series.filter((series) => series.key !== 'visits' && series.key !== 'increments'),
+        { key: 'visits', label: 'Visits', color: Colors.info, values },
+        { key: 'redeemed', label: '$1 redeemed', color: '#B8860B', values: redeemedValues },
+      ],
+    }
+  }, [couponsRedeemedLast90Days, tapTrackerLast90Days, visitStats])
 
   const breweryOptions = useMemo(() => {
     if (staffMode && staffBreweries.length > 0) {
@@ -908,7 +951,11 @@ export function CouponsTapTrackersSection({
         </div>
       ) : null}
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
+        <StatCard
+          label="Confirmed Visits"
+          value={visitStats.confirmed.toLocaleString()}
+        />
         <StatCard
           label="Free beers given"
           value={summary.completedTapTrackersCouponAwarded.toLocaleString()}
@@ -933,14 +980,8 @@ export function CouponsTapTrackersSection({
 
       <AdminLineChart
         title="Tap trackers · last 90 days"
-        subtitle="Started, completed, and visit increments by day in Mountain Time. Hover a day for exact counts."
-        model={tapTrackerLast90Days}
-      />
-
-      <AdminLineChart
-        title="Coupons redeemed · last 90 days"
-        subtitle="Redemptions by day in Mountain Time. Hover a day for exact counts."
-        model={couponsRedeemedLast90Days}
+        subtitle="Started, completed, brewery visits, and $1 coupons redeemed by day in Mountain Time. Hover a day for exact counts."
+        model={tapChart}
       />
 
       {summary.guestDeviceCoupons > 0 ? (
