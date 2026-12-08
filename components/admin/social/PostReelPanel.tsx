@@ -75,12 +75,15 @@ export function PostReelPanel({
   onPostUpdated,
   toast,
   onTopActionsChange,
+  omitHoppeningsAds = false,
 }: {
   post: SocialPost
   brand: BrandProfile | null
   onPostUpdated: () => Promise<void> | void
   toast: (kind: 'success' | 'error' | 'warning' | 'info', message: string) => void
   onTopActionsChange?: (actions: ReelTopActions | null) => void
+  /** Brewery-staff drafts: no Hoppenings promo / paid-ad slides. */
+  omitHoppeningsAds?: boolean
 }) {
   const { buildReel, building, progress, error, isSafari } = useBuildReel()
   const [publishing, setPublishing] = useState(false)
@@ -106,7 +109,8 @@ export function PostReelPanel({
         // Carousel JPEGs keep static storage ads; reels inject the Paid Ad templates as-is.
         const [specs, brandObj] = await Promise.all([
           prepareSpecs(base, brand, {
-            injectPaidAds: true,
+            injectPaidAds: !omitHoppeningsAds,
+            stripPaidAds: omitHoppeningsAds,
             demotePromos: false,
             city: post.city,
           }),
@@ -128,7 +132,7 @@ export function PostReelPanel({
       cancelled = true
     }
     // Re-prepare when slide data or brand assets change.
-  }, [post.id, post.slide_specs, post.image_urls, brand])
+  }, [post.id, post.slide_specs, post.image_urls, brand, omitHoppeningsAds])
 
   // Keep handoff selections live without re-fetching media.
   useEffect(() => {

@@ -1,4 +1,9 @@
 import { Colors } from '@/lib/colors'
+import {
+  DEFAULT_BRAND_COLORS,
+  type BrandColors,
+  type BrandProfile,
+} from '@/lib/socialAdmin'
 
 export type BreweryAdminBranding = {
   breweryId: string
@@ -162,4 +167,43 @@ export function brandingHasVisuals(b: BreweryAdminBranding | null | undefined): 
       b.logoUrl ||
       b.logoOnDarkUrl,
   )
+}
+
+/** Map brewery portal branding into a social BrandProfile for reels / carousel preview. */
+export function brandProfileFromBreweryAdmin(
+  branding: BreweryAdminBranding | null | undefined,
+  opts: { name: string; breweryId?: string | null },
+): BrandProfile {
+  const name = opts.name.trim() || 'Brewery'
+  const primary =
+    normalizeHexColor(branding?.primaryColor) || DEFAULT_BRAND_COLORS.primary
+  const secondary = normalizeHexColor(branding?.secondaryColor)
+  const accent =
+    normalizeHexColor(branding?.accentColor) || DEFAULT_BRAND_COLORS.accent
+  const highlight = normalizeHexColor(branding?.highlightColor)
+
+  const colors: BrandColors = {
+    ...DEFAULT_BRAND_COLORS,
+    primary,
+    primary_dark: secondary || darkenHex(primary, 0.28),
+    accent: highlight || accent,
+  }
+
+  const logoLight = branding?.logoUrl?.trim() || null
+  const logoDark = branding?.logoOnDarkUrl?.trim() || null
+
+  return {
+    id: opts.breweryId || branding?.breweryId || 'brewery-brand',
+    slug: 'brewery',
+    name,
+    colors,
+    fonts: {},
+    logo_url: logoDark || logoLight,
+    logo_light_url: logoLight || logoDark,
+    app_image_url: null,
+    reel_audio_url: null,
+    handle: name,
+    cta_text: `Visit ${name}`,
+    is_default: false,
+  }
 }

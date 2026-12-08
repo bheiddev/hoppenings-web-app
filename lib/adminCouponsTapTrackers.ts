@@ -98,10 +98,8 @@ export type CouponsTapTrackersSummary = {
   completedTapTrackersCouponAwarded: number
   /** Unique people with at least one completed tap tracker (free beer). */
   uniqueUsersTapTrackerCouponAwarded: number
-  /** Active trackers currently at each visit count. */
-  tapTrackersAt1Visit: number
-  tapTrackersAt2Visit: number
-  tapTrackersAt3Visit: number
+  /** Active trackers at 0–3 visits (not yet completed). */
+  tapTrackersInProgress: number
   activeEnrollments: number
 }
 
@@ -165,9 +163,7 @@ const emptySummary = (): CouponsTapTrackersSummary => ({
   closedTapTrackers: 0,
   completedTapTrackersCouponAwarded: 0,
   uniqueUsersTapTrackerCouponAwarded: 0,
-  tapTrackersAt1Visit: 0,
-  tapTrackersAt2Visit: 0,
-  tapTrackersAt3Visit: 0,
+  tapTrackersInProgress: 0,
   activeEnrollments: 0,
 })
 
@@ -195,6 +191,169 @@ export function emptyCouponsTapTrackersResult(error: string | null = null): Coup
     couponsRedeemedLast90Days: emptyCouponsRedeemedLast90(),
     last90Days: emptyLast90(),
     error,
+  }
+}
+
+function isOneDollarCoupon(row: Pick<CouponAwardRow, 'source' | 'offerLabel'>): boolean {
+  // Free-beer / tap-tracker reward coupons are source=pour_contest — never count those.
+  if (row.source === 'pour_contest') return false
+  if (row.source === 'catalog') return true
+  return isOneDollarOfferLabel(row.offerLabel)
+}
+
+/** Rebuild summary + charts + lists for the staff location dropdown. */
+export function sliceCouponsTapTrackersResult(
+  result: CouponsTapTrackersResult,
+  breweryId: string | 'all',
+): Pick<
+  CouponsTapTrackersResult,
+  | 'summary'
+  | 'people'
+  | 'tapTrackerCompleters'
+  | 'recentAwards'
+  | 'tapTrackers'
+  | 'enrollments'
+  | 'tapTrackerLast90Days'
+  | 'couponsRedeemedLast90Days'
+> {
+  if (breweryId === 'all') {
+    return {
+      summary: result.summary,
+      people: result.people,
+      tapTrackerCompleters: result.tapTrackerCompleters,
+      recentAwards: result.recentAwards,
+      tapTrackers: result.tapTrackers,
+      enrollments: result.enrollments,
+      tapTrackerLast90Days: result.tapTrackerLast90Days,
+      couponsRedeemedLast90Days: result.couponsRedeemedLast90Days,
+    }
+  }
+
+  const tapTrackers = result.tapTrackers.filter((row) => row.breweryId === breweryId)
+  const recentAwards = result.recentAwards.filter((row) => row.breweryId === breweryId)
+  const enrollments = result.enrollments.filter((row) => row.breweryId === breweryId)
+
+  const completedRuns = tapTrackers.filter((row) => row.couponAwarded)
+  const completersMap = new Map<string, TapTrackerCompleterRow>()
+  for (const row of completedRuns) {
+    const existing = completersMap.get(row.userId) ?? {
+      userId: row.userId,
+      displayName: row.displayName,
+      email: row.email,
+      completedRuns: 0,
+      breweryNames: [],
+      lastCompletedAt: null,
+    }
+    existing.completedRuns += 1
+    if (!existing.breweryNames.includes(row.breweryName)) {
+      existing.breweryNames.push(row.breweryName)
+    }
+    const completedAt = row.closedAt || row.completedAt
+    if (completedAt && (!existing.lastCompletedAt || completedAt > existing.lastCompletedAt)) {
+      existing.lastCompletedAt = completedAt
+    }
+    completersMap.set(row.userId, existing)
+  }
+  const tapTrackerCompleters = Array.from(completersMap.values()).sort((a, b) => {
+    if (b.completedRuns !== a.completedRuns) return b.completedRuns - a.completedRuns
+    const aKey = (a.displayName || a.email || a.userId).toLowerCase()
+    const bKey = (b.displayName || b.email || b.userId).toLowerCase()
+    return aKey.localeCompare(bKey)
+  })
+
+  const peopleMap = new Map<string, CouponUsagePersonRow>()
+  for (const c of recentAwards) {
+    const uid = c.userId
+    if (!uid) continue
+    const existing = peopleMap.get(uid) ?? {
+      userId: uid,
+      displayName: c.displayName,
+      email: c.email,
+      awardedCount: 0,
+      redeemedCount: 0,
+      readyCount: 0,
+      breweryNames: [],
+      lastAwardedAt: null,
+      lastRedeemedAt: null,
+    }
+    existing.awardedCount += 1
+    if (c.status === 'redeemed' || c.redeemedAt) existing.redeemedCount += 1
+    if (c.status === 'ready') existing.readyCount += 1
+    if (!existing.breweryNames.includes(c.breweryName)) {
+      existing.breweryNames.push(c.breweryName)
+    }
+    if (!existing.lastAwardedAt || c.awardedAt > existing.lastAwardedAt) {
+      existing.lastAwardedAt = c.awardedAt
+    }
+    if (c.redeemedAt && (!existing.lastRedeemedAt || c.redeemedAt > existing.lastRedeemedAt)) {
+      existing.lastRedeemedAt = c.redeemedAt
+    }
+    peopleMap.set(uid, existing)
+  }
+  const people = Array.from(peopleMap.values()).sort((a, b) => {
+    if (b.redeemedCount !== a.redeemedCount) return b.redeemedCount - a.redeemedCount
+    if (b.awardedCount !== a.awardedCount) return b.awardedCount - a.awardedCount
+    const aKey = (a.displayName || a.email || a.userId).toLowerCase()
+    const bKey = (b.displayName || b.email || b.userId).toLowerCase()
+    return aKey.localeCompare(bKey)
+  })
+
+  const redeemedAwards = recentAwards.filter((c) => c.status === 'redeemed' || c.redeemedAt)
+  const oneDollarRedeemed = redeemedAwards.filter(isOneDollarCoupon)
+  const summary: CouponsTapTrackersSummary = {
+    ...emptySummary(),
+    couponsAwarded: recentAwards.length,
+    couponsRedeemed: oneDollarRedeemed.length,
+    oneDollarCouponsRedeemed: oneDollarRedeemed.length,
+    uniqueUsersWithCoupon: people.length,
+    uniqueUsersRedeemed: people.filter((p) => p.redeemedCount > 0).length,
+    guestDeviceCoupons: recentAwards.filter((c) => !c.userId && c.deviceId).length,
+    activeTapTrackers: tapTrackers.filter((r) => r.status === 'active').length,
+    rewardedTapTrackers: tapTrackers.filter((r) => r.status === 'rewarded').length,
+    closedTapTrackers: tapTrackers.filter((r) => r.status === 'closed').length,
+    completedTapTrackersCouponAwarded: completedRuns.length,
+    uniqueUsersTapTrackerCouponAwarded: completersMap.size,
+    tapTrackersInProgress: tapTrackers.filter((r) => {
+      if (r.status !== 'active') return false
+      return r.visitsCounted >= 0 && r.visitsCounted <= 3
+    }).length,
+    activeEnrollments: enrollments.filter((e) => e.active).length,
+  }
+
+  const tapTrackerLast90Days = buildDailyChart([
+    {
+      key: 'started',
+      label: 'Started',
+      color: Colors.primary,
+      counts: countByMountainDay(tapTrackers.map((r) => r.startedAt)),
+    },
+    {
+      key: 'completed',
+      label: 'Completed',
+      color: Colors.success,
+      counts: countByMountainDay(completedRuns.map((r) => r.closedAt || r.completedAt)),
+    },
+  ])
+  const couponsRedeemedLast90Days = buildDailyChart([
+    {
+      key: 'redeemed',
+      label: 'Redeemed',
+      color: '#B8860B',
+      counts: countByMountainDay(
+        oneDollarRedeemed.map((c) => c.redeemedAt || c.awardedAt)
+      ),
+    },
+  ])
+
+  return {
+    summary,
+    people,
+    tapTrackerCompleters,
+    recentAwards,
+    tapTrackers,
+    enrollments,
+    tapTrackerLast90Days,
+    couponsRedeemedLast90Days,
   }
 }
 
@@ -230,6 +389,12 @@ async function fetchProfilesByIds(
   return map
 }
 
+function formatBreweryLabel(name: string | null | undefined, location: string | null | undefined): string {
+  const breweryName = (name || '').trim() || 'Unknown brewery'
+  const loc = (location || '').trim()
+  return loc ? `${breweryName} · ${loc}` : breweryName
+}
+
 async function fetchBreweryNames(
   client: ReturnType<typeof getReadClient>,
   breweryIds: string[]
@@ -238,13 +403,19 @@ async function fetchBreweryNames(
   const unique = [...new Set(breweryIds.filter(Boolean))]
   if (unique.length === 0) return map
 
-  const { data, error } = await client.from('breweries').select('id, name').in('id', unique)
+  const { data, error } = await client
+    .from('breweries')
+    .select('id, name, location')
+    .in('id', unique)
   if (error) {
     console.error('Error fetching brewery names for coupon admin:', error)
     return map
   }
   for (const b of data ?? []) {
-    map.set(b.id as string, (b.name as string) || 'Unknown brewery')
+    map.set(
+      b.id as string,
+      formatBreweryLabel(b.name as string | null, b.location as string | null)
+    )
   }
   return map
 }
@@ -393,9 +564,6 @@ export async function getCouponsTapTrackersOverview(
     const activeEnrollments = enrollments.filter((e) => !e.opted_out_at)
 
     summary.couponsAwarded = coupons.length
-    summary.couponsRedeemed = coupons.filter(
-      (c) => c.status === 'redeemed' || c.redeemed_at
-    ).length
     summary.guestDeviceCoupons = coupons.filter((c) => !c.user_id && c.device_id).length
     summary.activeEnrollments = activeEnrollments.length
     summary.activeTapTrackers = runs.filter((r) => r.status === 'active').length
@@ -414,19 +582,11 @@ export async function getCouponsTapTrackersOverview(
       couponAwardedRuns.map((r) => r.user_id as string)
     ).size
 
-    let at1 = 0
-    let at2 = 0
-    let at3 = 0
-    for (const r of runs) {
-      if ((r.status as string) !== 'active') continue
+    summary.tapTrackersInProgress = runs.filter((r) => {
+      if ((r.status as string) !== 'active') return false
       const visits = Number(r.visits_counted) || 0
-      if (visits === 1) at1 += 1
-      else if (visits === 2) at2 += 1
-      else if (visits === 3) at3 += 1
-    }
-    summary.tapTrackersAt1Visit = at1
-    summary.tapTrackersAt2Visit = at2
-    summary.tapTrackersAt3Visit = at3
+      return visits >= 0 && visits <= 3
+    }).length
 
     const userIdsWithCoupon = new Set<string>()
     const userIdsRedeemed = new Set<string>()
@@ -459,12 +619,16 @@ export async function getCouponsTapTrackersOverview(
       fetchOfferLabels(client, offerIds),
     ])
 
-    // $1-off starter coupons: catalog redemptions, or offers labeled as $1 off.
-    summary.oneDollarCouponsRedeemed = coupons.filter((c) => {
+    // $1-off starter only — exclude tap-tracker / pour_contest free-beer coupons.
+    const oneDollarRedeemedCoupons = coupons.filter((c) => {
       if (!(c.status === 'redeemed' || c.redeemed_at)) return false
-      if ((c.source as string) === 'catalog') return true
-      return isOneDollarOfferLabel(offerLabels.get(c.offer_id as string))
-    }).length
+      return isOneDollarCoupon({
+        source: c.source as string,
+        offerLabel: offerLabels.get(c.offer_id as string) ?? null,
+      })
+    })
+    summary.oneDollarCouponsRedeemed = oneDollarRedeemedCoupons.length
+    summary.couponsRedeemed = oneDollarRedeemedCoupons.length
 
     const enrollmentById = new Map<
       string,
@@ -641,9 +805,9 @@ export async function getCouponsTapTrackersOverview(
       couponAwardedRuns.map((r) => (r.closed_at as string | null) || (r.completed_at as string | null))
     )
     const redeemedCounts = countByMountainDay(
-      coupons
-        .filter((c) => c.status === 'redeemed' || c.redeemed_at)
-        .map((c) => (c.redeemed_at as string | null) || (c.awarded_at as string | null))
+      oneDollarRedeemedCoupons.map(
+        (c) => (c.redeemed_at as string | null) || (c.awarded_at as string | null)
+      )
     )
     const tapTrackerLast90Days = buildDailyChart([
       {

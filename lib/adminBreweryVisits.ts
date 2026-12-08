@@ -126,20 +126,63 @@ export function sliceBreweryVisitsResult(
   BreweryVisitsResult,
   'summary' | 'people' | 'byDay' | 'recent' | 'last90Days'
 > {
-  const rows =
-    breweryId === 'all'
-      ? result.filterRows ?? []
-      : (result.filterRows ?? []).filter((r) => r.breweryId === breweryId)
-
-  if (!result.filterRows || result.filterRows.length === 0) {
+  // Only fall back when filter rows were never provided (platform admin).
+  // An empty array means “no visits in scope” and should yield empty sliced stats.
+  if (result.filterRows == null) {
+    if (breweryId === 'all') {
+      return {
+        summary: result.summary,
+        people: result.people,
+        byDay: result.byDay,
+        recent: result.recent,
+        last90Days: result.last90Days,
+      }
+    }
+    // Fallback without filter rows: use per-brewery aggregates for summary cards.
+    const brewery = result.byBrewery.find((b) => b.breweryId === breweryId)
+    const people = result.people
+      .map((p) => {
+        const breakdown = p.breweryBreakdown.filter((b) => b.breweryId === breweryId)
+        const totalVisits = breakdown.reduce((sum, b) => sum + b.count, 0)
+        if (totalVisits === 0) return null
+        return {
+          ...p,
+          totalVisits,
+          confirmedVisits: Math.min(p.confirmedVisits, totalVisits),
+          uniqueBreweries: breakdown.length,
+          breweryBreakdown: breakdown,
+        }
+      })
+      .filter((p): p is BreweryVisitPersonRow => p != null)
+      .sort((a, b) => b.totalVisits - a.totalVisits)
+    const recent = result.recent.filter((r) => r.breweryId === breweryId)
     return {
-      summary: result.summary,
-      people: result.people,
+      summary: {
+        totalVisits: brewery?.totalVisits ?? 0,
+        confirmedVisits: brewery?.confirmedVisits ?? 0,
+        uniqueUsers: brewery?.uniqueUsers ?? people.length,
+        uniqueBreweries: brewery ? 1 : 0,
+        visitsToday: recent.filter((r) => {
+          return normalizeEventDateToMountainTime(r.visitedAt) === getTodayMountainDateString()
+        }).length,
+        confirmedToday: recent.filter((r) => {
+          return (
+            r.confirmed &&
+            normalizeEventDateToMountainTime(r.visitedAt) === getTodayMountainDateString()
+          )
+        }).length,
+      },
+      people,
       byDay: result.byDay,
-      recent: result.recent,
+      recent,
       last90Days: result.last90Days,
     }
   }
+
+  const rows =
+    breweryId === 'all'
+      ? result.filterRows
+      : result.filterRows.filter((r) => r.breweryId === breweryId)
 
   const today = getTodayMountainDateString()
   const profileByUser = new Map(
@@ -296,6 +339,12 @@ async function fetchProfilesByIds(
   return map
 }
 
+function formatBreweryLabel(name: string | null | undefined, location: string | null | undefined): string {
+  const breweryName = (name || '').trim() || 'Unknown brewery'
+  const loc = (location || '').trim()
+  return loc ? `${breweryName} · ${loc}` : breweryName
+}
+
 async function fetchBreweryNames(
   client: ReturnType<typeof getReadClient>,
   breweryIds: string[]
@@ -307,13 +356,19 @@ async function fetchBreweryNames(
   const chunkSize = 200
   for (let i = 0; i < unique.length; i += chunkSize) {
     const chunk = unique.slice(i, i + chunkSize)
-    const { data, error } = await client.from('breweries').select('id, name').in('id', chunk)
+    const { data, error } = await client
+      .from('breweries')
+      .select('id, name, location')
+      .in('id', chunk)
     if (error) {
       console.error('Error fetching brewery names for visits admin:', error)
       continue
     }
     for (const b of data ?? []) {
-      map.set(b.id as string, (b.name as string) || 'Unknown brewery')
+      map.set(
+        b.id as string,
+        formatBreweryLabel(b.name as string | null, b.location as string | null)
+      )
     }
   }
   return map
@@ -612,14 +667,14 @@ export async function getBreweryVisitsOverview(opts?: {
           },
         ])
 
-    const filterRows: BreweryVisitFilterRow[] | undefined = includeFilterRows
+    const filterRows: BreweryVisitFilterRow[] = includeFilterRows
       ? visits.map((v) => ({
           breweryId: v.brewery_id,
           userId: v.user_id,
           visitedAt: v.visited_at,
           confirmed: Boolean(v.is_visit_confirmed),
         }))
-      : undefined
+      : []
 
     return {
       summary,
@@ -628,7 +683,8 @@ export async function getBreweryVisitsOverview(opts?: {
       byBrewery,
       recent,
       last90Days,
-      filterRows,
+      // Always send an array for staff so location filtering can rebuild totals.
+      filterRows: includeFilterRows ? filterRows : undefined,
       error: error
         ? `Loaded ${visits.length.toLocaleString()} visits with a partial read error: ${error}`
         : null,

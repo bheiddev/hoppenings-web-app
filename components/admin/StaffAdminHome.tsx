@@ -150,6 +150,7 @@ function StaffAdminShell({
               <SeoAnalyticsSection
                 result={seo ?? { ok: false, error: 'Loading…' }}
                 breweries={[seoBrewery]}
+                rangeCaption="Last 7 Days"
               />
             </div>
           ) : (

@@ -196,16 +196,15 @@ export function StaffMobileAnalyticsSection({
 
   return (
     <section className="space-y-6">
-      <div>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h2
           className="text-2xl font-bold"
           style={{ color: colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
         >
           Mobile App Analytics
         </h2>
-        <p className="mt-1 text-sm max-w-3xl" style={{ color: colors.textSecondary }}>
-          How people engage with <strong>{data.breweryName}</strong> in the Hoppenings app ·{' '}
-          {data.rangeLabel}
+        <p className="text-sm font-medium" style={{ color: colors.textSecondary }}>
+          Last 7 Days
         </p>
       </div>
 

@@ -131,9 +131,12 @@ function SeoTable({
 export function SeoAnalyticsSection({
   result,
   breweries,
+  rangeCaption,
 }: {
   result: SeoAnalyticsResult
   breweries: SeoBreweryRef[]
+  /** Static range shown next to the title (e.g. staff “Last 7 Days”). */
+  rangeCaption?: string
 }) {
   const mappedBreweries = breweries.filter(
     (b): b is SeoBreweryRef & { latitude: number; longitude: number } =>
@@ -171,26 +174,18 @@ export function SeoAnalyticsSection({
       style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surface }}
     >
       <div className="flex flex-wrap items-end justify-between gap-2 mb-6">
-        <div>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h2
             className="text-xl font-bold"
             style={{ color: Colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
           >
             Web SEO performance
           </h2>
-          <p className="text-xs mt-1 max-w-xl" style={{ color: Colors.textMuted }}>
-            How hoppeningsco.com shows up in Google Search over the last ~3 months — visibility, clicks,
-            and which queries and pages are driving traffic. Search Console data typically lags 2–3 days.
+          <p className="text-sm font-medium" style={{ color: Colors.textSecondary }}>
+            {rangeCaption ?? (result.ok ? result.data.rangeLabel : null)}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {result.ok ? (
-            <p className="text-xs" style={{ color: Colors.textMuted }}>
-              {result.data.rangeLabel}
-            </p>
-          ) : null}
-          <AnalyticsRefreshButton />
-        </div>
+        <AnalyticsRefreshButton />
       </div>
 
       {!result.ok ? (

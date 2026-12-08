@@ -121,6 +121,15 @@ export function injectPaidAds(
   return out
 }
 
+function stripPaidAdSpecs(specs: ReelSpec[]): ReelSpec[] {
+  return specs.filter((s) => {
+    if (s.kind === 'promo') return false
+    if (s.kind === 'chapter') return false
+    if (s.kind === 'static' && variantFromUrl(s.url)) return false
+    return true
+  })
+}
+
 /** Deep-copies specs and fills imageData from image.url / image.fallback_url. */
 export async function prepareSpecs(
   specs: ReelSpec[],
@@ -129,12 +138,16 @@ export async function prepareSpecs(
     demotePromos?: boolean
     /** Replace static carousel ads with animated Paid Ad templates (social reels). */
     injectPaidAds?: boolean
+    /** Drop Hoppenings promo / paid-ad slides entirely (brewery-staff drafts). */
+    stripPaidAds?: boolean
     city?: string | null
   }
 ): Promise<ReelSpec[]> {
   // Drop legacy chapter title cards from older renders (dayparts use the Next blade).
   let preferred: ReelSpec[] = specs.filter((s) => s.kind !== 'chapter')
-  if (opts?.injectPaidAds) {
+  if (opts?.stripPaidAds) {
+    preferred = stripPaidAdSpecs(preferred)
+  } else if (opts?.injectPaidAds) {
     preferred = injectPaidAds(preferred, {
       city: opts.city,
       cta: brand?.cta_text,

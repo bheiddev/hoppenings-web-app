@@ -172,6 +172,15 @@ serve(async (req) => {
     typeof body.brewery_id === "string" && body.brewery_id.trim()
       ? body.brewery_id.trim()
       : null;
+  const ownerBreweryIds: string[] = Array.isArray(body.brewery_ids)
+    ? [...new Set(
+      (body.brewery_ids as unknown[])
+        .filter((id): id is string => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id.trim()))
+        .map((id) => id.trim()),
+    )]
+    : ownerBreweryId
+    ? [ownerBreweryId]
+    : [];
   if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) throw new HttpError(400, "date must be YYYY-MM-DD");
   if (rawEnd && !/^\d{4}-\d{2}-\d{2}$/.test(rawEnd)) {
     throw new HttpError(400, "end_date must be YYYY-MM-DD");
@@ -225,18 +234,17 @@ serve(async (req) => {
         .or(
           `deal_date.in.(${dateInList}),and(deal_date.is.null,day_of_week.in.(${weekdayInList}))`,
         );
-      if (ownerBreweryId) q = q.eq("brewery_id", ownerBreweryId);
+      if (ownerBreweryIds.length === 1) q = q.eq("brewery_id", ownerBreweryIds[0]);
+      else if (ownerBreweryIds.length > 1) q = q.in("brewery_id", ownerBreweryIds);
       return q.range(a, b);
     }, "Happy hour"),
   ]);
 
   // deno-lint-ignore no-explicit-any
   const matchesBrewery = (row: any): boolean => {
-    if (!ownerBreweryId) return true;
-    return (
-      row?.brewery_id === ownerBreweryId ||
-      row?.brewery_id2 === ownerBreweryId ||
-      row?.brewery_id3 === ownerBreweryId
+    if (ownerBreweryIds.length === 0) return true;
+    return ownerBreweryIds.some((id) =>
+      row?.brewery_id === id || row?.brewery_id2 === id || row?.brewery_id3 === id
     );
   };
 
@@ -245,7 +253,7 @@ serve(async (req) => {
   const dealRows = dealRowsRaw;
 
   // Staff brewery drafts skip city filter so location labels don't drop matches.
-  const cityFilter = ownerBreweryId ? null : city;
+  const cityFilter = ownerBreweryIds.length > 0 ? null : city;
   const items: DayItem[] = mergeItems(periodDates, (d) => [
     ...eventItemsForDay(eventRows, d, cityFilter),
     ...releaseItemsForDay(releaseRows, d, cityFilter),
@@ -253,7 +261,7 @@ serve(async (req) => {
   ]);
   if (items.length === 0) {
     const scope = periodDates.length === 1 ? date : `${periodDates[0]}–${lastDate}`;
-    const who = ownerBreweryId ? "this brewery" : city;
+    const who = ownerBreweryIds.length > 0 ? "this brewery" : city;
     return json({ error: `Nothing found for ${who} on ${scope}` }, 404);
   }
 

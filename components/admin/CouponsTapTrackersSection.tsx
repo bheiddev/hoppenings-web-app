@@ -20,6 +20,7 @@ import type {
   TapTrackerCompleterRow,
   TapTrackerProgressRow,
 } from '@/lib/adminCouponsTapTrackers'
+import { sliceCouponsTapTrackersResult } from '@/lib/adminCouponsTapTrackers'
 
 function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
@@ -661,6 +662,15 @@ export function CouponsTapTrackersSection({
   staffBreweries?: { id: string; name: string; location: string | null }[]
 }) {
   const router = useRouter()
+  const { error } = result
+  const [pendingKey, setPendingKey] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [breweryFilter, setBreweryFilter] = useState<string>('all')
+
+  const sliced = useMemo(
+    () => sliceCouponsTapTrackersResult(result, breweryFilter === 'all' ? 'all' : breweryFilter),
+    [breweryFilter, result]
+  )
   const {
     summary,
     people,
@@ -670,11 +680,7 @@ export function CouponsTapTrackersSection({
     enrollments,
     tapTrackerLast90Days,
     couponsRedeemedLast90Days,
-    error,
-  } = result
-  const [pendingKey, setPendingKey] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
-  const [breweryFilter, setBreweryFilter] = useState<string>('all')
+  } = sliced
 
   const breweryOptions = useMemo(() => {
     if (staffMode && staffBreweries.length > 0) {
@@ -686,63 +692,30 @@ export function CouponsTapTrackersSection({
         .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
     }
     const map = new Map<string, string>()
-    for (const row of recentAwards) {
+    for (const row of result.recentAwards) {
       if (row.breweryId) map.set(row.breweryId, row.breweryName || 'Unknown brewery')
     }
-    for (const row of tapTrackers) {
+    for (const row of result.tapTrackers) {
       if (row.breweryId) map.set(row.breweryId, row.breweryName || 'Unknown brewery')
     }
-    for (const row of enrollments) {
+    for (const row of result.enrollments) {
       if (row.breweryId) map.set(row.breweryId, row.breweryName || 'Unknown brewery')
     }
     return [...map.entries()]
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
-  }, [enrollments, recentAwards, staffBreweries, staffMode, tapTrackers])
+  }, [result.enrollments, result.recentAwards, result.tapTrackers, staffBreweries, staffMode])
 
   const selectedBreweryName =
     breweryFilter === 'all'
       ? null
       : breweryOptions.find((option) => option.id === breweryFilter)?.name ?? null
 
-  const filteredAwards = useMemo(
-    () =>
-      breweryFilter === 'all'
-        ? recentAwards
-        : recentAwards.filter((row) => row.breweryId === breweryFilter),
-    [breweryFilter, recentAwards]
-  )
-  const filteredTapTrackers = useMemo(
-    () =>
-      breweryFilter === 'all'
-        ? tapTrackers
-        : tapTrackers.filter((row) => row.breweryId === breweryFilter),
-    [breweryFilter, tapTrackers]
-  )
-  const filteredEnrollments = useMemo(
-    () =>
-      breweryFilter === 'all'
-        ? enrollments
-        : enrollments.filter((row) => row.breweryId === breweryFilter),
-    [breweryFilter, enrollments]
-  )
-  const filteredPeople = useMemo(() => {
-    if (breweryFilter === 'all' || !selectedBreweryName) return people
-    return people.filter((row) =>
-      row.breweryNames.some(
-        (name) => name.localeCompare(selectedBreweryName, undefined, { sensitivity: 'base' }) === 0
-      )
-    )
-  }, [breweryFilter, people, selectedBreweryName])
-  const filteredCompleters = useMemo(() => {
-    if (breweryFilter === 'all' || !selectedBreweryName) return tapTrackerCompleters
-    return tapTrackerCompleters.filter((row) =>
-      row.breweryNames.some(
-        (name) => name.localeCompare(selectedBreweryName, undefined, { sensitivity: 'base' }) === 0
-      )
-    )
-  }, [breweryFilter, selectedBreweryName, tapTrackerCompleters])
-
+  const filteredAwards = recentAwards
+  const filteredTapTrackers = tapTrackers
+  const filteredEnrollments = enrollments
+  const filteredPeople = people
+  const filteredCompleters = tapTrackerCompleters
   const redeemedPeople = filteredPeople.filter((p) => p.redeemedCount > 0)
 
   async function handleDeleteCoupon(couponId: string, label: string) {
@@ -903,7 +876,7 @@ export function CouponsTapTrackersSection({
               Filter by brewery
             </p>
             <p className="text-[11px] leading-snug" style={{ color: Colors.textMuted }}>
-              Tables below update for the selected brewery. Summary cards stay site-wide.
+              Totals, charts, and tables update for the selected brewery.
             </p>
           </div>
           {locationSelect}
@@ -935,7 +908,7 @@ export function CouponsTapTrackersSection({
         </div>
       ) : null}
 
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <StatCard
           label="Free beers given"
           value={summary.completedTapTrackersCouponAwarded.toLocaleString()}
@@ -947,19 +920,9 @@ export function CouponsTapTrackersSection({
           hint="Unique people who finished"
         />
         <StatCard
-          label="At 1 visit"
-          value={summary.tapTrackersAt1Visit.toLocaleString()}
-          hint="Active trackers"
-        />
-        <StatCard
-          label="At 2 visits"
-          value={summary.tapTrackersAt2Visit.toLocaleString()}
-          hint="Active trackers"
-        />
-        <StatCard
-          label="At 3 visits"
-          value={summary.tapTrackersAt3Visit.toLocaleString()}
-          hint="Active trackers"
+          label="In Progress"
+          value={summary.tapTrackersInProgress.toLocaleString()}
+          hint="Active trackers at 0–3 visits"
         />
         <StatCard
           label="$1 coupons redeemed"

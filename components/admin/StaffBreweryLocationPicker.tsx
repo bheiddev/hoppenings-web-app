@@ -13,17 +13,22 @@ export function StaffBreweryLocationPicker({
   value,
   onChange,
   label = 'Location',
+  allowAll = false,
+  allLabel = 'All locations',
 }: {
   breweries: StaffBreweryOption[]
   value: string | null
   onChange: (breweryId: string) => void
   label?: string
+  /** When true, include an All option (value `"all"`). */
+  allowAll?: boolean
+  allLabel?: string
 }) {
   const { colors } = useStaffTheme()
 
   if (breweries.length === 0) return null
 
-  if (breweries.length === 1) {
+  if (breweries.length === 1 && !allowAll) {
     const only = breweries[0]
     return (
       <p className="text-sm font-medium" style={{ color: colors.textDark }}>
@@ -38,7 +43,7 @@ export function StaffBreweryLocationPicker({
         {label}
       </span>
       <select
-        value={value ?? ''}
+        value={value ?? (allowAll ? 'all' : '')}
         onChange={(e) => onChange(e.target.value)}
         className="px-3 py-2 border rounded min-w-[220px] text-sm"
         style={{
@@ -47,6 +52,7 @@ export function StaffBreweryLocationPicker({
           backgroundColor: colors.surface,
         }}
       >
+        {allowAll ? <option value="all">{allLabel}</option> : null}
         {breweries.map((b) => (
           <option key={b.id} value={b.id}>
             {staffBreweryOptionLabel(b)}

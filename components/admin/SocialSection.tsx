@@ -52,7 +52,10 @@ import {
 } from '@/components/admin/StaffBreweryLocationPicker'
 import { StaffBreweryBrandingPanel } from '@/components/admin/StaffBreweryBrandingPanel'
 import type { StaffBreweryOption } from '@/lib/auth/staffBreweryContext'
-import type { BreweryAdminBranding } from '@/lib/breweryAdminBranding'
+import {
+  brandProfileFromBreweryAdmin,
+  type BreweryAdminBranding,
+} from '@/lib/breweryAdminBranding'
 
 const inputStyle = {
   borderColor: Colors.dividerLight,
@@ -162,6 +165,11 @@ function itemMatchesBrewery(item: SocialPostItem, breweryId: string): boolean {
   return false
 }
 
+function itemMatchesAnyBrewery(item: SocialPostItem, breweryIds: string[]): boolean {
+  if (breweryIds.length === 0) return true
+  return breweryIds.some((id) => itemMatchesBrewery(item, id))
+}
+
 export function SocialSection({
   cities = [],
   canPublishToInstagram = true,
@@ -184,7 +192,7 @@ export function SocialSection({
   staffBranding?: BreweryAdminBranding | null
   onStaffBrandingSaved?: (next: BreweryAdminBranding) => void
 }) {
-  const isStaffSocial = Boolean(staffBreweryId)
+  const isStaffSocial = Boolean(staffBreweryId) || Boolean(staffBreweries && staffBreweries.length > 0)
   const cityOptions = useMemo(() => {
     const cleaned = cities.map((c) => c.trim()).filter(Boolean)
     return cleaned.length > 0 ? cleaned : [...SOCIAL_CITIES_FALLBACK]
@@ -193,14 +201,34 @@ export function SocialSection({
     cityOptions.find((c) => c.localeCompare('Colorado Springs', undefined, { sensitivity: 'base' }) === 0) ??
     cityOptions[0]
 
-  const staffSelected = useMemo(
-    () => staffBreweries?.find((b) => b.id === staffBreweryId) ?? null,
-    [staffBreweries, staffBreweryId],
-  )
+  /** Social-local location scope: `"all"` or a brewery uuid. Defaults to All. */
+  const [staffLocationFilter, setStaffLocationFilter] = useState<string>('all')
+
+  const staffScopeIds = useMemo(() => {
+    if (!isStaffSocial) return [] as string[]
+    if (staffLocationFilter === 'all') {
+      return (staffBreweries ?? []).map((b) => b.id).filter(Boolean)
+    }
+    return [staffLocationFilter]
+  }, [isStaffSocial, staffBreweries, staffLocationFilter])
+
+  const staffSelected = useMemo(() => {
+    if (staffLocationFilter === 'all') return null
+    return staffBreweries?.find((b) => b.id === staffLocationFilter) ?? null
+  }, [staffBreweries, staffLocationFilter])
+
+  const brandingBrewery =
+    staffSelected ??
+    staffBreweries?.find((b) => b.id === staffBreweryId) ??
+    staffBreweries?.[0] ??
+    null
+
   const staffDraftCity =
-    staffSelected?.region?.trim() ||
-    staffSelected?.location?.trim() ||
+    brandingBrewery?.region?.trim() ||
+    brandingBrewery?.location?.trim() ||
     defaultCity
+
+  const brandingBreweryId = brandingBrewery?.id ?? staffBreweryId
 
   const [posts, setPosts] = useState<SocialPost[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -271,9 +299,11 @@ export function SocialSection({
       .select('*')
       .order('created_at', { ascending: false })
       .limit(30)
-    // Brewery staff only see drafts owned by their selected location.
-    if (staffBreweryId) {
-      query = query.eq('owner_brewery_id', staffBreweryId)
+    // Brewery staff only see drafts owned by their locations.
+    if (isStaffSocial && staffScopeIds.length === 1) {
+      query = query.eq('owner_brewery_id', staffScopeIds[0])
+    } else if (isStaffSocial && staffScopeIds.length > 1) {
+      query = query.in('owner_brewery_id', staffScopeIds)
     }
     const { data, error } = await query
     if (error) {
@@ -289,11 +319,24 @@ export function SocialSection({
     }
     setPosts((data ?? []).map((r) => normalizePost(r as Record<string, unknown>)))
     setLoadingPosts(false)
-  }, [toast, staffBreweryId])
+  }, [toast, isStaffSocial, staffScopeIds])
 
   const loadBrand = useCallback(async () => {
     if (isStaffSocial) {
-      setBrand(null)
+      const name =
+        brandingBrewery?.name ||
+        staffBreweryName ||
+        'Brewery'
+      const brandingForScope =
+        staffBranding && brandingBreweryId && staffBranding.breweryId === brandingBreweryId
+          ? staffBranding
+          : null
+      setBrand(
+        brandProfileFromBreweryAdmin(brandingForScope, {
+          name,
+          breweryId: brandingBreweryId,
+        }),
+      )
       return
     }
     const supabase = getSupabaseBrowser()
@@ -307,7 +350,14 @@ export function SocialSection({
       return
     }
     if (data) setBrand(normalizeBrand(data as Record<string, unknown>))
-  }, [toast, isStaffSocial])
+  }, [
+    toast,
+    isStaffSocial,
+    staffBranding,
+    brandingBrewery,
+    brandingBreweryId,
+    staffBreweryName,
+  ])
 
   const loadItems = useCallback(
     async (postId: string) => {
@@ -326,9 +376,9 @@ export function SocialSection({
         return
       }
       let normalized = (data ?? []).map((r) => normalizeItem(r as Record<string, unknown>))
-      if (staffBreweryId) {
+      if (isStaffSocial && staffScopeIds.length > 0) {
         normalized = normalized.map((item) =>
-          itemMatchesBrewery(item, staffBreweryId)
+          itemMatchesAnyBrewery(item, staffScopeIds)
             ? item
             : { ...item, included: false },
         )
@@ -341,10 +391,12 @@ export function SocialSection({
           .sort()
           .join(',')
       )
-      setItemsDirty(Boolean(staffBreweryId && normalized.some((i) => !i.included)))
+      setItemsDirty(
+        Boolean(isStaffSocial && staffScopeIds.length > 0 && normalized.some((i) => !i.included)),
+      )
       setLoadingDetail(false)
     },
-    [toast, staffBreweryId]
+    [toast, isStaffSocial, staffScopeIds]
   )
 
   const selectPost = useCallback(
@@ -367,12 +419,12 @@ export function SocialSection({
   }, [refreshPosts, loadBrand])
 
   useEffect(() => {
-    // Switching staff location clears the selected Hoppenings/city post.
-    if (!staffBreweryId) return
+    // Switching staff location clears the selected draft.
+    if (!isStaffSocial) return
     setSelectedId(null)
     setLocalItems([])
     setBaselineIncluded('')
-  }, [staffBreweryId])
+  }, [isStaffSocial, staffLocationFilter])
 
   useEffect(() => {
     if (!selectedId || captionDirty) return
@@ -427,12 +479,21 @@ export function SocialSection({
     try {
       const start = draftStart <= draftEnd ? draftStart : draftEnd
       const end = draftStart <= draftEnd ? draftEnd : draftStart
+      const ownerId =
+        staffLocationFilter === 'all'
+          ? brandingBreweryId
+          : staffLocationFilter
       const { data, errorMsg } = await invokeAndRefresh('build-draft', {
         date: start,
         end_date: end,
         city: isStaffSocial ? staffDraftCity : draftCity,
         format: encodeDraftFormat(start, end),
-        ...(staffBreweryId ? { brewery_id: staffBreweryId } : {}),
+        ...(isStaffSocial && staffScopeIds.length > 0
+          ? {
+              brewery_id: ownerId,
+              brewery_ids: staffScopeIds,
+            }
+          : {}),
       })
       if (errorMsg) return
       const result = data as {
@@ -729,10 +790,10 @@ export function SocialSection({
 
   const visibleItems = useMemo(
     () =>
-      staffBreweryId
-        ? localItems.filter((item) => itemMatchesBrewery(item, staffBreweryId))
+      isStaffSocial && staffScopeIds.length > 0
+        ? localItems.filter((item) => itemMatchesAnyBrewery(item, staffScopeIds))
         : localItems,
-    [localItems, staffBreweryId],
+    [localItems, isStaffSocial, staffScopeIds],
   )
 
   const currentIncludedKey = useMemo(
@@ -794,11 +855,13 @@ export function SocialSection({
           Social
         </h2>
         <p className="mt-1 text-sm max-w-3xl" style={{ color: Colors.textSecondary }}>
-          {staffBreweryId
+          {isStaffSocial
             ? `Build social drafts for ${
-                staffSelected
-                  ? staffBreweryOptionLabel(staffSelected)
-                  : staffBreweryName || 'your brewery'
+                staffLocationFilter === 'all'
+                  ? 'all your locations'
+                  : staffSelected
+                    ? staffBreweryOptionLabel(staffSelected)
+                    : staffBreweryName || 'your brewery'
               }. Hoppenings publishes the final post for you.`
             : 'Build a draft, star what matters, render slides, then write the caption before publishing.'}
         </p>
@@ -841,8 +904,12 @@ export function SocialSection({
           <div className="pb-0.5">
             <StaffBreweryLocationPicker
               breweries={staffBreweries}
-              value={staffBreweryId}
-              onChange={(id) => onStaffBreweryChange?.(id)}
+              value={staffLocationFilter}
+              allowAll
+              onChange={(id) => {
+                setStaffLocationFilter(id)
+                if (id !== 'all') onStaffBreweryChange?.(id)
+              }}
             />
           </div>
         ) : (
@@ -1180,6 +1247,7 @@ export function SocialSection({
               <PostReelPanel
                 post={selected}
                 brand={brand}
+                omitHoppeningsAds={isStaffSocial}
                 onPostUpdated={async () => {
                   await refreshPosts()
                 }}
@@ -1297,10 +1365,14 @@ export function SocialSection({
         </div>
       </div>
 
-      {isStaffSocial && staffBreweryId ? (
+      {isStaffSocial && brandingBreweryId ? (
         <StaffBreweryBrandingPanel
-          breweryId={staffBreweryId}
-          branding={staffBranding}
+          breweryId={brandingBreweryId}
+          branding={
+            staffBranding && staffBranding.breweryId === brandingBreweryId
+              ? staffBranding
+              : null
+          }
           onSaved={(next) => onStaffBrandingSaved?.(next)}
           toast={toast}
         />

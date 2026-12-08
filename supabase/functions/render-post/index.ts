@@ -73,8 +73,67 @@ serve(async (req) => {
   const brandQuery = post.brand_profile_id
     ? db.from("brand_profiles").select("*").eq("id", post.brand_profile_id).single()
     : db.from("brand_profiles").select("*").eq("is_default", true).limit(1).single();
-  const { data: brand, error: brandErr } = await brandQuery;
-  if (brandErr || !brand) throw new HttpError(500, "No brand profile found");
+  const { data: baseBrand, error: brandErr } = await brandQuery;
+  if (brandErr || !baseBrand) throw new HttpError(500, "No brand profile found");
+
+  // Brewery-staff drafts: overlay brewery portal branding onto the default profile
+  // (keeps promo slide config, swaps colors / logos / name).
+  // deno-lint-ignore no-explicit-any
+  let brand: any = baseBrand;
+  const ownerBreweryId =
+    typeof post.owner_brewery_id === "string" && post.owner_brewery_id.trim()
+      ? post.owner_brewery_id.trim()
+      : null;
+  if (ownerBreweryId) {
+    const [{ data: brewery }, { data: breweryBrand }] = await Promise.all([
+      db.from("breweries").select("id, name").eq("id", ownerBreweryId).maybeSingle(),
+      db.from("brewery_admin_branding").select("*").eq("brewery_id", ownerBreweryId).maybeSingle(),
+    ]);
+    const breweryNameLabel =
+      typeof brewery?.name === "string" && brewery.name.trim()
+        ? brewery.name.trim()
+        : "Brewery";
+    const primary =
+      typeof breweryBrand?.primary_color === "string" && breweryBrand.primary_color.trim()
+        ? breweryBrand.primary_color.trim()
+        : null;
+    const secondary =
+      typeof breweryBrand?.secondary_color === "string" && breweryBrand.secondary_color.trim()
+        ? breweryBrand.secondary_color.trim()
+        : null;
+    const accent =
+      typeof breweryBrand?.accent_color === "string" && breweryBrand.accent_color.trim()
+        ? breweryBrand.accent_color.trim()
+        : null;
+    const highlight =
+      typeof breweryBrand?.highlight_color === "string" && breweryBrand.highlight_color.trim()
+        ? breweryBrand.highlight_color.trim()
+        : null;
+    const logoLight =
+      typeof breweryBrand?.logo_url === "string" && breweryBrand.logo_url.trim()
+        ? breweryBrand.logo_url.trim()
+        : null;
+    const logoDark =
+      typeof breweryBrand?.logo_on_dark_url === "string" && breweryBrand.logo_on_dark_url.trim()
+        ? breweryBrand.logo_on_dark_url.trim()
+        : null;
+    const baseColors =
+      baseBrand.colors && typeof baseBrand.colors === "object" ? baseBrand.colors : {};
+    brand = {
+      ...baseBrand,
+      name: breweryNameLabel,
+      handle: breweryNameLabel,
+      cta_text: `Visit ${breweryNameLabel}`,
+      logo_url: logoDark || logoLight || baseBrand.logo_url,
+      logo_light_url: logoLight || logoDark || baseBrand.logo_light_url,
+      colors: {
+        ...baseColors,
+        ...(primary ? { primary, primary_dark: secondary || primary } : {}),
+        ...(secondary && !primary ? { primary_dark: secondary } : {}),
+        ...(highlight || accent ? { accent: highlight || accent } : {}),
+      },
+    };
+  }
 
   const { data: rows, error: itemsErr } = await db
     .from("social_post_items")
@@ -171,11 +230,13 @@ serve(async (req) => {
   if (cover !== post.cover_line) await db.from("social_posts").update({ cover_line: cover }).eq("id", post_id);
 
   // Promo slides (see _shared/promos.ts): static storage URLs from the brand profile.
-  const promos = promoSlides(brand);
+  // Brewery-staff drafts skip Hoppenings advertisement slides entirely.
+  const promos = ownerBreweryId ? [] : promoSlides(brand);
   const city = post.city ?? "Colorado Springs";
 
   /** Insert promo specs at their positions (static storage URLs; templates only if explicitly configured). */
   const placePromos = (base: SlideSpec[]): SlideSpec[] => {
+    if (promos.length === 0) return base;
     const out = [...base];
     const toSpec = (p: Promo): SlideSpec =>
       p.kind === "template"
