@@ -8,7 +8,7 @@ import {
   slugIndexKeys,
 } from './slugAliases'
 import { getReleaseListDateBounds, isReleaseInIndexableWindow } from './contentExpiry'
-import { ensureFreshBreweryImages } from './storageUrls'
+import { ensureFreshBreweryImages, ensureFreshStorageUrl } from './storageUrls'
 
 export interface BeerReleaseWithSlug extends BeerRelease {
   slug: string
@@ -74,7 +74,8 @@ const loadAllReleasesWithSlugs = memoizeListLoader(async (): Promise<BeerRelease
           id,
           name,
           location,
-          Region
+          Region,
+          image_url
         )
       `)
       .not('release_date', 'is', null)
@@ -106,7 +107,8 @@ const loadAllReleasesWithSlugs = memoizeListLoader(async (): Promise<BeerRelease
         id: release.breweries?.id || '',
         name: release.breweries?.name || 'Unknown Brewery',
         location: release.breweries?.location || null,
-        Region: release.breweries?.Region || null
+        Region: release.breweries?.Region || null,
+        image_url: release.breweries?.image_url || null,
       }
     })) as BeerRelease[]
 
@@ -135,8 +137,17 @@ const loadAllReleasesWithSlugs = memoizeListLoader(async (): Promise<BeerRelease
     })
 
     // Defense in depth — same window as the query / mobile.
-    return releasesWithSlugs.filter((release) =>
+    const inWindow = releasesWithSlugs.filter((release) =>
       isReleaseInIndexableWindow(release.release_date)
+    )
+    return Promise.all(
+      inWindow.map(async (release) => ({
+        ...release,
+        breweries: {
+          ...release.breweries,
+          image_url: await ensureFreshStorageUrl(release.breweries.image_url),
+        },
+      }))
     )
   } catch (error) {
     console.error('Error fetching releases with slugs:', error)

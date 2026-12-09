@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { Colors } from '@/lib/colors'
 import { HoppeningsAppPromo } from '@/components/breweryDemo/HoppeningsAppPromo'
@@ -10,11 +10,6 @@ import {
   type ExploreTeaserBreweryStatus,
   type ExploreTeaserItem,
 } from '@/components/ExploreTeaserRow'
-
-/** Wait for the left nav list to settle, then flip the content card. */
-const FLIP_OPEN_DELAY_MS = 1200
-/** Pause on each flipped face before advancing to the next piece. */
-const FLIP_FACE_HOLD_MS = 3200
 
 export type { ExploreTeaserBreweryStatus, ExploreTeaserItem }
 
@@ -97,8 +92,6 @@ export function RegionExploreLanding({
   const [activeId, setActiveId] = useState(sections[0]?.id ?? '')
   const [dayIndex, setDayIndex] = useState(0)
   const [flipPhase, setFlipPhase] = useState<'idle' | 'out' | 'in'>('idle')
-  const [autoplayOn, setAutoplayOn] = useState(true)
-  const userTouchedRef = useRef(false)
   const active = sections.find((section) => section.id === activeId) ?? sections[0]
   const dayPages = active?.dayPages
   const dayGroups = active?.dayGroups
@@ -108,18 +101,11 @@ export function RegionExploreLanding({
   const pageNavPrevLabel = 'Previous day'
   const pageNavNextLabel = 'Next day'
 
-  /** Primary nav faces: first three sections (the three-line list). Autoplay flips to 2nd & 3rd. */
-  const primarySections = sections.slice(0, 3)
-
   useEffect(() => {
     setDayIndex(0)
   }, [activeId])
 
-  function selectSection(id: string, fromUser = false) {
-    if (fromUser) {
-      userTouchedRef.current = true
-      setAutoplayOn(false)
-    }
+  function selectSection(id: string) {
     if (id === activeId) return
     setFlipPhase('out')
     window.setTimeout(() => {
@@ -128,44 +114,6 @@ export function RegionExploreLanding({
       window.setTimeout(() => setFlipPhase('idle'), 520)
     }, 280)
   }
-
-  // After the three-line list sits for ~1s, flip the content card through the 2nd and 3rd pieces.
-  useEffect(() => {
-    if (!autoplayOn || primarySections.length < 2) return
-    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      return
-    }
-
-    const timers: number[] = []
-    const targets = primarySections.slice(1) // 2nd and 3rd — not the initial list selection
-
-    timers.push(
-      window.setTimeout(() => {
-        if (userTouchedRef.current) return
-        let step = 0
-        const advance = () => {
-          if (userTouchedRef.current || step >= targets.length) {
-            setAutoplayOn(false)
-            return
-          }
-          selectSection(targets[step].id)
-          step += 1
-          if (step < targets.length) {
-            timers.push(window.setTimeout(advance, FLIP_FACE_HOLD_MS))
-          } else {
-            timers.push(window.setTimeout(() => setAutoplayOn(false), FLIP_FACE_HOLD_MS))
-          }
-        }
-        advance()
-      }, FLIP_OPEN_DELAY_MS)
-    )
-
-    return () => {
-      for (const id of timers) window.clearTimeout(id)
-    }
-    // Only kick off once per mount for this region page.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
 
   const panelLabel = currentDay?.dateLabel ?? active?.panelLabel ?? ''
   const emptyMessage = currentDay?.emptyMessage ?? active?.emptyMessage ?? ''
@@ -228,7 +176,7 @@ export function RegionExploreLanding({
                 <button
                   key={section.id}
                   type="button"
-                  onClick={() => selectSection(section.id, true)}
+                  onClick={() => selectSection(section.id)}
                   className="hop-home-region relative inline-flex items-baseline gap-4 py-2 text-left"
                   style={{
                     animationDelay: `${0.35 + index * 0.08}s`,
@@ -282,11 +230,7 @@ export function RegionExploreLanding({
                           direction="prev"
                           label={pageNavPrevLabel}
                           disabled={dayIndex <= 0}
-                          onClick={() => {
-                            userTouchedRef.current = true
-                            setAutoplayOn(false)
-                            setDayIndex((i) => Math.max(0, i - 1))
-                          }}
+                          onClick={() => setDayIndex((i) => Math.max(0, i - 1))}
                         />
                       ) : null}
                       <h2
@@ -300,11 +244,9 @@ export function RegionExploreLanding({
                           direction="next"
                           label={pageNavNextLabel}
                           disabled={dayIndex >= (dayPages?.length ?? 1) - 1}
-                          onClick={() => {
-                            userTouchedRef.current = true
-                            setAutoplayOn(false)
+                          onClick={() =>
                             setDayIndex((i) => Math.min((dayPages?.length ?? 1) - 1, i + 1))
-                          }}
+                          }
                         />
                       ) : null}
                     </div>

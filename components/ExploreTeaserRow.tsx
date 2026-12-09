@@ -28,7 +28,7 @@ export type ExploreTeaserItem = {
   breweryStatus?: ExploreTeaserBreweryStatus
 }
 
-const STATUS_ICON_SIZE = 16
+const STATUS_ICON_SIZE = 26
 const HOURS_ICON_SIZE = 48
 
 function StatusIcon({ src, active }: { src: string; active: boolean }) {
@@ -38,7 +38,7 @@ function StatusIcon({ src, active }: { src: string; active: boolean }) {
       style={{
         width: STATUS_ICON_SIZE,
         height: STATUS_ICON_SIZE,
-        backgroundColor: active ? Colors.accent : 'rgba(249, 247, 242, 0.45)',
+        backgroundColor: active ? Colors.textOnDark : 'rgba(249, 247, 242, 0.45)',
         WebkitMaskImage: `url(${src})`,
         WebkitMaskSize: 'contain',
         WebkitMaskRepeat: 'no-repeat',
@@ -65,8 +65,8 @@ function BreweryStatusBlock({ status }: { status: ExploreTeaserBreweryStatus }) 
         <span className="flex min-w-0 items-center gap-2">
           <StatusIcon src="/beer.svg" active />
           <span
-            className="truncate text-xs font-semibold uppercase tracking-[0.14em]"
-            style={{ color: Colors.accent, fontFamily: 'var(--font-be-vietnam-pro)' }}
+            className="truncate text-base font-semibold uppercase tracking-[0.08em]"
+            style={{ color: Colors.textOnDark, fontFamily: 'var(--font-be-vietnam-pro)' }}
             title={status.releaseName ?? undefined}
           >
             {status.releaseName}
@@ -78,8 +78,8 @@ function BreweryStatusBlock({ status }: { status: ExploreTeaserBreweryStatus }) 
         <span className="flex min-w-0 items-center gap-2">
           <StatusIcon src={status.eventIconSrc || '/event.svg'} active />
           <span
-            className="truncate text-xs font-semibold uppercase tracking-[0.14em]"
-            style={{ color: Colors.accent, fontFamily: 'var(--font-be-vietnam-pro)' }}
+            className="truncate text-base font-semibold uppercase tracking-[0.08em]"
+            style={{ color: Colors.textOnDark, fontFamily: 'var(--font-be-vietnam-pro)' }}
             title={status.eventTitle ?? undefined}
           >
             {status.eventTitle}
@@ -91,8 +91,8 @@ function BreweryStatusBlock({ status }: { status: ExploreTeaserBreweryStatus }) 
         <span className="flex min-w-0 items-center gap-2">
           <StatusIcon src="/happy-hour.svg" active />
           <span
-            className="truncate text-xs font-semibold uppercase tracking-[0.14em]"
-            style={{ color: Colors.accent, fontFamily: 'var(--font-be-vietnam-pro)' }}
+            className="truncate text-base font-semibold uppercase tracking-[0.08em]"
+            style={{ color: Colors.textOnDark, fontFamily: 'var(--font-be-vietnam-pro)' }}
             title={status.happyHourTitle ?? undefined}
           >
             {status.happyHourTitle}
@@ -165,15 +165,6 @@ export function ExploreTeaserRow({ item }: { item: ExploreTeaserItem }) {
                   style={{ filter: 'brightness(0) invert(1)' }}
                   aria-hidden
                 />
-              </span>
-              <span
-                className="max-w-[8.5rem] text-right text-[11px] font-semibold uppercase leading-tight tracking-[0.08em] sm:text-xs"
-                style={{
-                  color: item.breweryStatus.hoursOpen ? Colors.accent : 'rgba(249, 247, 242, 0.78)',
-                  fontFamily: 'var(--font-be-vietnam-pro)',
-                }}
-              >
-                {item.breweryStatus.hoursDetail || item.breweryStatus.hoursLabel}
               </span>
               {item.breweryStatus.happyHourActive ? (
                 <span

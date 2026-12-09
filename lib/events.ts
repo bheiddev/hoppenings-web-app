@@ -4,7 +4,7 @@ import {
   expandRecurringEvents,
   getTodayMountainDateString,
   normalizeEventDateToMountainTime,
-  shouldShowEventOnListings,
+  shouldShowEventInAdmin,
 } from './utils'
 import { generateEventSlug, generateLegacyEventSlug, generateSlug } from './slug'
 import { isEventInIndexableWindow } from './contentExpiry'
@@ -150,7 +150,7 @@ export async function fetchEventsBaseRows(options?: {
 /** Expanded upcoming events for listing pages (/events, city pages). */
 export async function getExpandedEventsForListing(): Promise<Event[]> {
   const rows = await fetchEventsBaseRows()
-  const expanded = expandRecurringEvents(rows).filter((event) => shouldShowEventOnListings(event))
+  const expanded = expandRecurringEvents(rows).filter((event) => shouldShowEventInAdmin(event))
   return withFreshBreweryImages(expanded)
 }
 
@@ -160,7 +160,9 @@ export async function getTonightCarouselEvents(): Promise<EventWithSlug[]> {
   const expanded = expandRecurringEvents(rows, true)
   const today = getTodayMountainDateString()
   const todaysEvents = expanded.filter(
-    (event) => normalizeEventDateToMountainTime(event.event_date) === today
+    (event) =>
+      normalizeEventDateToMountainTime(event.event_date) === today &&
+      shouldShowEventInAdmin(event)
   )
   const withImages = await withFreshBreweryImages(todaysEvents)
   return attachSlugs(withImages)
@@ -316,8 +318,10 @@ function memoizeListLoader<T>(load: () => Promise<T>, ttlMs: number): () => Prom
 const loadAllEventsWithSlugs = memoizeListLoader(async (): Promise<EventWithSlug[]> => {
   try {
     const events = await fetchEventsBaseRows()
+    // Same window as content admin: drop biweekly/monthly series, and weekly
+    // series whose stored date is more than four weeks before today.
     const expandedEvents = expandRecurringEvents(events, false).filter((event) =>
-      shouldShowEventOnListings(event)
+      shouldShowEventInAdmin(event)
     )
     const withImages = await withFreshBreweryImages(expandedEvents)
     const eventsWithSlugs = attachSlugs(withImages)

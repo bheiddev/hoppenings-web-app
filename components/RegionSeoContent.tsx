@@ -4,6 +4,7 @@
  * (and no-JS clients) the daily curated listings that make region pages unique.
  */
 import Link from 'next/link'
+import { Colors } from '@/lib/colors'
 
 type SeoLink = {
   href: string
@@ -16,9 +17,6 @@ type RegionSeoContentProps = {
   citySlug: string
   todayLabel: string
   breweryCount: number
-  eventCountToday: number
-  releaseCount: number
-  happyHourCountToday: number
   todayEvents: SeoLink[]
   releases: SeoLink[]
   breweries: SeoLink[]
@@ -29,9 +27,6 @@ export function RegionSeoContent({
   citySlug,
   todayLabel,
   breweryCount,
-  eventCountToday,
-  releaseCount,
-  happyHourCountToday,
   todayEvents,
   releases,
   breweries,
@@ -43,20 +38,15 @@ export function RegionSeoContent({
     >
       <div className="mx-auto max-w-7xl">
         <h2 className="sr-only">
-          {cityName} brewery events, releases, and taprooms — updated daily
+          {cityName} brewery events, releases, and taprooms
         </h2>
-        <p className="mb-8 max-w-3xl text-base leading-relaxed text-white/75">
-          Hoppenings crawls {cityName} brewery Instagrams every day and filters out
-          noise, so this page stays current: {eventCountToday} event
-          {eventCountToday === 1 ? '' : 's'} on {todayLabel}, {releaseCount} beer
-          release{releaseCount === 1 ? '' : 's'}, {happyHourCountToday} happy hour
-          {happyHourCountToday === 1 ? '' : 's'}, and {breweryCount} taproom
-          {breweryCount === 1 ? '' : 's'}.
-        </p>
 
         <div className="grid gap-10 md:grid-cols-3">
           <div>
-            <h3 className="mb-3 text-sm font-bold uppercase tracking-[0.16em] text-[#F8C701]">
+            <h3
+              className="mb-4 text-2xl font-bold uppercase tracking-wide sm:text-3xl"
+              style={{ color: Colors.textOnDark, fontFamily: 'var(--font-fjalla-one)' }}
+            >
               <Link href={`/${citySlug}/events`} className="hover:opacity-85">
                 Events · {todayLabel}
               </Link>
@@ -80,7 +70,10 @@ export function RegionSeoContent({
           </div>
 
           <div>
-            <h3 className="mb-3 text-sm font-bold uppercase tracking-[0.16em] text-[#F8C701]">
+            <h3
+              className="mb-4 text-2xl font-bold uppercase tracking-wide sm:text-3xl"
+              style={{ color: Colors.textOnDark, fontFamily: 'var(--font-fjalla-one)' }}
+            >
               <Link href={`/${citySlug}/releases`} className="hover:opacity-85">
                 Beer releases
               </Link>
@@ -104,7 +97,10 @@ export function RegionSeoContent({
           </div>
 
           <div>
-            <h3 className="mb-3 text-sm font-bold uppercase tracking-[0.16em] text-[#F8C701]">
+            <h3
+              className="mb-4 text-2xl font-bold uppercase tracking-wide sm:text-3xl"
+              style={{ color: Colors.textOnDark, fontFamily: 'var(--font-fjalla-one)' }}
+            >
               <Link href={`/${citySlug}/breweries`} className="hover:opacity-85">
                 Breweries
               </Link>

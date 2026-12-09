@@ -20,7 +20,7 @@ import {
 } from '@/lib/seoCities'
 
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://hoppeningsco.com'
-const STATUS_ICON_SIZE = 18
+const STATUS_ICON_SIZE = 26
 const HOURS_ICON_SIZE = 48
 
 function StatusIcon({
@@ -202,15 +202,6 @@ export default async function CityBreweriesPage({
                             aria-hidden
                           />
                         </span>
-                        <span
-                          className="max-w-[8rem] text-right text-[11px] font-semibold uppercase leading-tight tracking-[0.08em]"
-                          style={{
-                            color: isOpen ? Colors.accent : 'rgba(249, 247, 242, 0.78)',
-                            fontFamily: 'var(--font-be-vietnam-pro)',
-                          }}
-                        >
-                          {context.hoursDetail || hoursLabel}
-                        </span>
                         {context.happyHourActive ? (
                           <span
                             className="max-w-[8.5rem] text-right text-xs font-bold uppercase leading-tight tracking-[0.1em]"
@@ -226,11 +217,11 @@ export default async function CityBreweriesPage({
                       <span className="mt-3 flex flex-col gap-2">
                         {hasRelease ? (
                           <span className="flex min-w-0 items-center gap-2">
-                            <StatusIcon src="/beer.svg" active />
+                            <StatusIcon src="/beer.svg" active color={Colors.textOnDark} />
                             <span
-                              className="truncate text-xs font-semibold uppercase tracking-[0.14em]"
+                              className="truncate text-base font-semibold uppercase tracking-[0.08em]"
                               style={{
-                                color: Colors.accent,
+                                color: Colors.textOnDark,
                                 fontFamily: 'var(--font-be-vietnam-pro)',
                               }}
                               title={context.releaseName ?? undefined}
@@ -245,11 +236,12 @@ export default async function CityBreweriesPage({
                             <StatusIcon
                               src={BREWERY_EVENT_ICON_SRC[context.todayEventIcon]}
                               active
+                              color={Colors.textOnDark}
                             />
                             <span
-                              className="truncate text-xs font-semibold uppercase tracking-[0.14em]"
+                              className="truncate text-base font-semibold uppercase tracking-[0.08em]"
                               style={{
-                                color: Colors.accent,
+                                color: Colors.textOnDark,
                                 fontFamily: 'var(--font-be-vietnam-pro)',
                               }}
                               title={context.todayEventTitle ?? undefined}
@@ -261,11 +253,11 @@ export default async function CityBreweriesPage({
 
                         {hasHappyHour ? (
                           <span className="flex min-w-0 items-center gap-2">
-                            <StatusIcon src="/happy-hour.svg" active />
+                            <StatusIcon src="/happy-hour.svg" active color={Colors.textOnDark} />
                             <span
-                              className="truncate text-xs font-semibold uppercase tracking-[0.14em]"
+                              className="truncate text-base font-semibold uppercase tracking-[0.08em]"
                               style={{
-                                color: Colors.accent,
+                                color: Colors.textOnDark,
                                 fontFamily: 'var(--font-be-vietnam-pro)',
                               }}
                               title={context.happyHourTitle ?? undefined}

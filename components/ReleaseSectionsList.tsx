@@ -1,34 +1,12 @@
+import Image from 'next/image'
 import Link from 'next/link'
 import { BeerReleaseCard } from '@/components/BeerReleaseCard'
 import { CardCarousel } from '@/components/CardCarousel'
+import { ExploreTeaserRow } from '@/components/ExploreTeaserRow'
 import { Colors } from '@/lib/colors'
 import { formatReleaseDate } from '@/lib/utils'
 import { splitReleasesForDisplay, type ReleaseListSection } from '@/lib/releaseSections'
 import type { BeerRelease } from '@/types/supabase'
-
-const ICON_SIZE = 28
-
-function BeerIcon({ accent = true }: { accent?: boolean }) {
-  return (
-    <span
-      className="mt-0.5 block shrink-0"
-      style={{
-        width: ICON_SIZE,
-        height: ICON_SIZE,
-        backgroundColor: accent ? Colors.accent : Colors.primary,
-        WebkitMaskImage: 'url(/beer.svg)',
-        WebkitMaskSize: 'contain',
-        WebkitMaskRepeat: 'no-repeat',
-        WebkitMaskPosition: 'center',
-        maskImage: 'url(/beer.svg)',
-        maskSize: 'contain',
-        maskRepeat: 'no-repeat',
-        maskPosition: 'center',
-      }}
-      aria-hidden
-    />
-  )
-}
 
 function SectionHeading({
   title,
@@ -59,49 +37,21 @@ function PoshReleaseRow({
   href: string
   showBrewery: boolean
 }) {
-  const meta = [
-    showBrewery ? release.breweries?.name : null,
-    release.Type,
-    formatReleaseDate(release.release_date),
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  const meta = [release.Type, formatReleaseDate(release.release_date)].filter(Boolean).join(' · ')
 
   return (
     <li>
-      <Link
-        href={href}
-        className="flex items-start gap-3 border-t border-white/10 py-4 transition-opacity hover:opacity-85 sm:gap-4"
-      >
-        <BeerIcon />
-        <span className="min-w-0 flex-1">
-          <span
-            className="block truncate text-lg font-bold uppercase tracking-wide sm:text-xl"
-            style={{ color: Colors.textOnDark, fontFamily: 'var(--font-fjalla-one)' }}
-          >
-            {release.beer_name}
-          </span>
-          {meta ? (
-            <span
-              className="mt-1 block text-sm"
-              style={{ color: Colors.accent, fontFamily: 'var(--font-be-vietnam-pro)' }}
-            >
-              {meta}
-            </span>
-          ) : null}
-          {release.description?.trim() ? (
-            <span
-              className="mt-1.5 block text-sm leading-snug line-clamp-2"
-              style={{
-                color: 'rgba(249, 247, 242, 0.62)',
-                fontFamily: 'var(--font-be-vietnam-pro)',
-              }}
-            >
-              {release.description.trim()}
-            </span>
-          ) : null}
-        </span>
-      </Link>
+      <ExploreTeaserRow
+        item={{
+          id: release.id,
+          title: release.beer_name,
+          subtitle: showBrewery ? release.breweries?.name : undefined,
+          meta: meta || undefined,
+          description: release.description?.trim() || undefined,
+          href,
+          imageUrl: release.breweries?.image_url ?? null,
+        }}
+      />
     </li>
   )
 }
@@ -113,35 +63,49 @@ function LightReleaseRow({
   release: BeerRelease
   href: string
 }) {
+  const imageUrl = release.breweries?.image_url
   return (
     <li>
       <Link
         href={href}
-        className="block border-t py-4 transition-opacity hover:opacity-85"
+        className="flex items-start gap-4 border-t py-4 transition-opacity hover:opacity-85"
         style={{ borderColor: Colors.border }}
       >
-        <span
-          className="block text-lg font-bold uppercase tracking-wide sm:text-xl"
-          style={{ color: Colors.textPrimary, fontFamily: 'var(--font-fjalla-one)' }}
-        >
-          {release.beer_name}
-        </span>
-        {release.description ? (
-          <span
-            className="mt-1.5 block text-sm leading-snug line-clamp-2"
-            style={{
-              color: Colors.textSecondary,
-              fontFamily: 'var(--font-be-vietnam-pro)',
-            }}
-          >
-            {release.description}
+        {imageUrl ? (
+          <span className="relative mt-0.5 h-20 w-32 shrink-0 overflow-hidden sm:h-24 sm:w-40">
+            <Image src={imageUrl} alt="" fill className="object-cover" sizes="160px" />
           </span>
-        ) : null}
-        <span
-          className="mt-1.5 block text-xs uppercase tracking-[0.14em]"
-          style={{ color: Colors.primary, fontFamily: 'var(--font-be-vietnam-pro)' }}
-        >
-          {[release.Type, formatReleaseDate(release.release_date)].filter(Boolean).join(' · ')}
+        ) : (
+          <span
+            className="mt-0.5 h-20 w-32 shrink-0 sm:h-24 sm:w-40"
+            style={{ backgroundColor: Colors.surfaceLight }}
+            aria-hidden
+          />
+        )}
+        <span className="min-w-0 flex-1">
+          <span
+            className="block text-lg font-bold uppercase tracking-wide sm:text-xl"
+            style={{ color: Colors.textPrimary, fontFamily: 'var(--font-fjalla-one)' }}
+          >
+            {release.beer_name}
+          </span>
+          {release.description ? (
+            <span
+              className="mt-1.5 block text-sm leading-snug line-clamp-2"
+              style={{
+                color: Colors.textSecondary,
+                fontFamily: 'var(--font-be-vietnam-pro)',
+              }}
+            >
+              {release.description}
+            </span>
+          ) : null}
+          <span
+            className="mt-1.5 block text-xs uppercase tracking-[0.14em]"
+            style={{ color: Colors.primary, fontFamily: 'var(--font-be-vietnam-pro)' }}
+          >
+            {[release.Type, formatReleaseDate(release.release_date)].filter(Boolean).join(' · ')}
+          </span>
         </span>
       </Link>
     </li>

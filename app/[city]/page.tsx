@@ -444,9 +444,6 @@ export default async function CityLandingPage({
           citySlug={citySlug}
           todayLabel={todayLabel}
           breweryCount={cityBreweries.length}
-          eventCountToday={todayEvents.length}
-          releaseCount={cityReleases.length}
-          happyHourCountToday={todayHappyHours.length}
           todayEvents={todayEvents.slice(0, 40).map((event) => ({
             href: `/events/${event.slug}`,
             title: event.title,
