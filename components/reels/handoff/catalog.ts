@@ -29,61 +29,61 @@ export const HANDOFF_STYLES: HandoffStyleMeta[] = [
   {
     id: 'blade',
     name: 'Blade swipe',
-    blurb: 'Full-height gold panel expands into the wipe (current).',
+    blurb: 'Gold panel expands in.',
     icon: 'PanelLeft',
   },
   {
     id: 'stamp',
     name: 'Brewery stamp',
-    blurb: 'Circular gold seal stamps in with the cue.',
+    blurb: 'Circular gold seal.',
     icon: 'Stamp',
   },
   {
     id: 'ticker',
     name: 'Bottom ticker',
-    blurb: 'Thin gold bar rises from the chrome with marching type.',
+    blurb: 'Gold bar with type.',
     icon: 'RectangleHorizontal',
   },
   {
     id: 'shutter',
     name: 'Shutter close',
-    blurb: 'Top + bottom gold bars slam toward the middle. Skipped on Flip cuts.',
+    blurb: 'Bars slam shut. Skipped on Flip.',
     icon: 'Rows2',
   },
   {
     id: 'orbit',
     name: 'Orbit ring',
-    blurb: 'Gold ring + dots orbit around a centered cue.',
+    blurb: 'Ring around the cue.',
     icon: 'CircleDot',
   },
   {
     id: 'chevrons',
     name: 'Chevron march',
-    blurb: 'Giant ››› stack marches across the frame.',
+    blurb: 'Chevrons march across.',
     icon: 'ChevronsRight',
   },
   {
     id: 'toast',
     name: 'Toast pill',
-    blurb: 'Beer mug + pill badge — craft toast energy.',
+    blurb: 'Mug and pill badge.',
     icon: 'Beer',
   },
   {
     id: 'slash',
     name: 'Diagonal slash',
-    blurb: 'Gold band cuts corner-to-corner into the wipe.',
+    blurb: 'Band corner to corner.',
     icon: 'Slash',
   },
   {
     id: 'type_slam',
     name: 'Type slam',
-    blurb: 'Oversized wordmark only — no panel, just type.',
+    blurb: 'Type only.',
     icon: 'Type',
   },
   {
     id: 'frame',
     name: 'Frame pulse',
-    blurb: 'Gold 9:16 frame pulses; cue sits in a corner badge.',
+    blurb: 'Pulsing gold frame.',
     icon: 'Frame',
   },
 ]
@@ -116,16 +116,16 @@ export type HandoffTransitionMeta = {
 }
 
 export const HANDOFF_TRANSITIONS: HandoffTransitionMeta[] = [
-  { id: 'wipe', name: 'Wipe', blurb: 'Hard edge from the left.', icon: 'ArrowRight' },
-  { id: 'iris', name: 'Iris', blurb: 'Circle opens from the center.', icon: 'Aperture' },
-  { id: 'slide_up', name: 'Slide up', blurb: 'Next slide pushes up from the bottom.', icon: 'ArrowUp' },
-  { id: 'flip', name: 'Flip', blurb: 'Card flips over the top edge.', icon: 'FlipVertical2' },
-  { id: 'clock', name: 'Clock wipe', blurb: 'Radial sweep like a clock hand.', icon: 'Clock' },
-  { id: 'push', name: 'Push', blurb: 'Next slide shoves the current one off to the right.', icon: 'MoveRight' },
-  { id: 'flash_cut', name: 'Flash cut', blurb: 'Punch-in cut with a gold flash.', icon: 'Zap' },
-  { id: 'diagonal', name: 'Diagonal wipe', blurb: 'Wipe from the top-left corner.', icon: 'MoveDiagonal' },
-  { id: 'fade', name: 'Crossfade', blurb: 'Soft dissolve between slides.', icon: 'Blend' },
-  { id: 'cube', name: 'Cube', blurb: '3D cube turn from the right.', icon: 'Box' },
+  { id: 'wipe', name: 'Wipe', blurb: 'From the left.', icon: 'ArrowRight' },
+  { id: 'iris', name: 'Iris', blurb: 'Circle from center.', icon: 'Aperture' },
+  { id: 'slide_up', name: 'Slide up', blurb: 'Up from the bottom.', icon: 'ArrowUp' },
+  { id: 'flip', name: 'Flip', blurb: 'Over the top edge.', icon: 'FlipVertical2' },
+  { id: 'clock', name: 'Clock wipe', blurb: 'Radial sweep.', icon: 'Clock' },
+  { id: 'push', name: 'Push', blurb: 'Shoves the slide off.', icon: 'MoveRight' },
+  { id: 'flash_cut', name: 'Flash cut', blurb: 'Gold flash.', icon: 'Zap' },
+  { id: 'diagonal', name: 'Diagonal wipe', blurb: 'From the top-left.', icon: 'MoveDiagonal' },
+  { id: 'fade', name: 'Crossfade', blurb: 'Soft dissolve.', icon: 'Blend' },
+  { id: 'cube', name: 'Cube', blurb: '3D turn.', icon: 'Box' },
 ]
 
 export const DEFAULT_HANDOFF_TRANSITIONS: HandoffTransitionId[] = ['wipe']

@@ -563,8 +563,11 @@ export function SocialSection({
       const result = data as { caption?: string; warning?: string }
       if (result.warning) toast('warning', result.warning)
       toast('success', 'Instagram caption built')
-      setCaptionDirty(false)
-      setCaptionVisible(true)
+      if (typeof result.caption === 'string') {
+        setCaption(result.caption)
+        setCaptionVisible(true)
+        setCaptionDirty(false)
+      }
       await refreshPosts()
       const supabase = getSupabaseBrowser()
       const { data: postRow } = await supabase

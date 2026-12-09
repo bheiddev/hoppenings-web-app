@@ -93,7 +93,7 @@ function promoSpec(
     kind: 'promo',
     variant,
     city,
-    cta: brand?.cta_text || 'Get the app · Link in bio',
+    cta: 'Download Now',
     handle: brand?.handle || '@hoppenings',
   }
 }

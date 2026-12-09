@@ -244,7 +244,7 @@ serve(async (req) => {
           kind: "promo",
           variant: p.variant,
           city,
-          cta: brand.cta_text || "Get the app · Link in bio",
+          cta: "Download Now",
           handle: brand.handle || "@hoppenings",
         }
         : { kind: "static", url: p.url };

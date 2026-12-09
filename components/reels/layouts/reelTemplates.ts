@@ -696,7 +696,7 @@ function promoPhoneDemo(
   }, a)
 }
 
-function promoTapTracker(b: Brand, s: Extract<SlideSpec, { kind: 'promo' }>): El {
+function promoTapTracker(b: Brand, _s: Extract<SlideSpec, { kind: 'promo' }>): El {
   const c = b.colors
   const L = resolveTapTrackerLayout()
   const topPad = SAFE_TOP
@@ -714,7 +714,7 @@ function promoTapTracker(b: Brand, s: Extract<SlideSpec, { kind: 'promo' }>): El
     ? promoPhoneSize(L.demoPhoneW, phoneMaxH)
     : { w: 4 * tile + 3 * L.logoGap, h: tile * 4 + L.logoGap * 3 }
   const leftW = REEL_LAYOUT_W - PAD_LEFT - PROMO_PHONE_RIGHT - phoneSize.w - L.colGap
-  const cta = s.cta || b.cta_text || 'Get the app · Link in bio'
+  const cta = 'Download Now'
 
   return h('div', {
     width: REEL_LAYOUT_W, height: REEL_LAYOUT_H, flexDirection: 'column',
@@ -792,7 +792,6 @@ const APP_FEATURES = [
   ['01', 'Discover events', "See what's happening today and this weekend."],
   ['02', 'Find breweries', 'Every brewery near you, in one place.'],
   ['03', 'New beer releases', 'Get notified when new beers hit the taps.'],
-  ['04', 'Community', 'Make new friends. Get outside.'],
 ] as const
 
 function promoApp(b: Brand, s: Extract<SlideSpec, { kind: 'promo' }>): El {
@@ -807,7 +806,7 @@ function promoApp(b: Brand, s: Extract<SlideSpec, { kind: 'promo' }>): El {
   const phoneAspect = demoSrc ? PROMO_DEMO_ASPECT : 1100 / 634
   const phoneSize = promoPhoneSize(L.phoneW, phoneMaxH, phoneAspect)
   const leftW = REEL_LAYOUT_W - PAD_LEFT - PROMO_PHONE_RIGHT - phoneSize.w - L.colGap
-  const cta = s.cta || b.cta_text || 'Get the app · Link in bio'
+  const cta = 'Download Now'
 
   const phoneEl = demoSrc
     ? promoPhoneDemo(demoSrc, demoPoster, phoneSize, { kind: 'slide', order: 4, dir: 'right' })

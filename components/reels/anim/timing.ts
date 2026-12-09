@@ -38,7 +38,10 @@ export const COVER_LOADING_FRAMES = Math.round(REEL_FPS * 0.25)
 /** Hold before Also-today rows start so the open doesn’t feel mid-stream. */
 export const COVER_LIST_DELAY_FRAMES = Math.round(REEL_FPS * 0.5)
 export const COVER_LIST_FRAMES = Math.round(REEL_FPS * 1)
+/** Cover wipe begins at 2.75s. Sequence length includes the overlapping transition. */
 export const COVER_WIPE_AT_FRAMES = Math.round(REEL_FPS * 2.75)
+/** Extra wait before the first transition starts. The cut itself stays the same length. */
+export const COVER_FIRST_TRANSITION_DELAY_FRAMES = Math.round(REEL_FPS * 0.5)
 
 /** Horizontal fly-in distance — starts fully off the 1080-wide slide. */
 export const SLIDE_FROM_PX = 1100

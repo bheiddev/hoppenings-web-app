@@ -87,10 +87,10 @@ function demotePromosToStatic(specs: ReelSpec[], brand: PromoBrand): ReelSpec[] 
  */
 export function injectPaidAds(
   specs: ReelSpec[],
-  opts?: { city?: string | null; cta?: string | null; handle?: string | null }
+  opts?: { city?: string | null; handle?: string | null }
 ): ReelSpec[] {
   const city = (opts?.city ?? '').trim() || 'Colorado Springs'
-  const cta = opts?.cta?.trim() || 'Get the app · Link in bio'
+  const cta = 'Download Now'
   const handle = opts?.handle?.trim() || '@hoppenings'
 
   const content = specs.filter((s) => {
@@ -150,7 +150,6 @@ export async function prepareSpecs(
   } else if (opts?.injectPaidAds) {
     preferred = injectPaidAds(preferred, {
       city: opts.city,
-      cta: brand?.cta_text,
       handle: brand?.handle,
     })
   } else if (opts?.demotePromos !== false) {

@@ -65,100 +65,50 @@ const ICONS: Record<string, LucideIcon> = {
 
 type Option<T extends string> = { id: T; name: string; blurb: string; icon: string }
 
-function ToggleGroup<T extends string>({
-  title,
-  hint,
-  options,
-  enabled,
-  onChange,
-}: {
-  title: string
-  hint: string
-  options: Option<T>[]
-  enabled: T[]
-  onChange: (next: T[]) => void
-}) {
-  function toggle(id: T) {
-    if (enabled.includes(id)) {
-      const next = enabled.filter((x) => x !== id)
-      onChange(next.length ? next : enabled) // keep at least one
-      return
-    }
-    onChange([...enabled, id])
+function toggleId<T extends string>(enabled: T[], id: T): T[] {
+  if (enabled.includes(id)) {
+    const next = enabled.filter((x) => x !== id)
+    return next.length ? next : enabled
   }
+  return [...enabled, id]
+}
 
+function OptionCell<T extends string>({
+  option,
+  on,
+  onToggle,
+}: {
+  option: Option<T>
+  on: boolean
+  onToggle: () => void
+}) {
+  const Icon = ICONS[option.icon]
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div
-            className="text-xs font-semibold uppercase tracking-wide"
-            style={{ color: Colors.textDark, fontFamily: 'var(--font-fjalla-one)' }}
-          >
-            {title}
-          </div>
-          <p className="text-[11px] mt-0.5" style={{ color: Colors.textMuted }}>
-            {hint}
-          </p>
-        </div>
-        <button
-          type="button"
-          className="text-[11px] font-medium underline"
-          style={{ color: Colors.primary }}
-          onClick={() => onChange(options.map((o) => o.id))}
-        >
-          Enable all
-        </button>
-      </div>
-
-      <div className="grid gap-1.5">
-        {options.map((opt) => {
-          const Icon = ICONS[opt.icon]
-          const on = enabled.includes(opt.id)
-          return (
-            <label
-              key={opt.id}
-              className="flex items-start gap-2.5 rounded border px-2.5 py-2 cursor-pointer"
-              style={{
-                borderColor: on ? Colors.accent : Colors.dividerLight,
-                backgroundColor: on ? '#FFF9E0' : Colors.surface,
-              }}
-            >
-              <input type="checkbox" className="mt-1" checked={on} onChange={() => toggle(opt.id)} />
-              {Icon ? (
-                <Icon
-                  size={18}
-                  className="mt-0.5 shrink-0"
-                  style={{ color: on ? Colors.primaryDark : Colors.textMuted }}
-                  strokeWidth={2.2}
-                />
-              ) : null}
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-2">
-                  <span className="text-xs font-semibold" style={{ color: Colors.textDark }}>
-                    {opt.name}
-                  </span>
-                  <button
-                    type="button"
-                    className="text-[10px] uppercase tracking-wide"
-                    style={{ color: Colors.primary }}
-                    onClick={(e) => {
-                      e.preventDefault()
-                      onChange([opt.id])
-                    }}
-                  >
-                    Solo
-                  </button>
-                </span>
-                <span className="block text-[11px] leading-snug" style={{ color: Colors.textSecondary }}>
-                  {opt.blurb}
-                </span>
-              </span>
-            </label>
-          )
-        })}
-      </div>
-    </div>
+    <label
+      className="flex items-center gap-2 rounded border px-2 py-1.5 cursor-pointer min-w-0"
+      style={{
+        borderColor: on ? Colors.accent : Colors.dividerLight,
+        backgroundColor: on ? '#FFF9E0' : Colors.surface,
+      }}
+    >
+      <input type="checkbox" checked={on} onChange={onToggle} />
+      {Icon ? (
+        <Icon
+          size={16}
+          className="shrink-0"
+          style={{ color: on ? Colors.primaryDark : Colors.textMuted }}
+          strokeWidth={2.2}
+        />
+      ) : null}
+      <span className="min-w-0">
+        <span className="block text-xs font-semibold truncate" style={{ color: Colors.textDark }}>
+          {option.name}
+        </span>
+        <span className="block text-[10px] leading-tight truncate" style={{ color: Colors.textSecondary }}>
+          {option.blurb}
+        </span>
+      </span>
+    </label>
   )
 }
 
@@ -173,22 +123,79 @@ export function HandoffStyleToggles({
   transitions: HandoffTransitionId[]
   onTransitionsChange: (next: HandoffTransitionId[]) => void
 }) {
+  const rows = Math.max(HANDOFF_TRANSITIONS.length, HANDOFF_STYLES.length)
+
   return (
-    <div className="space-y-5">
-      <ToggleGroup
-        title="Transition type"
-        hint="The cut between slides. Checked types rotate across transitions."
-        options={HANDOFF_TRANSITIONS}
-        enabled={transitions}
-        onChange={onTransitionsChange}
-      />
-      <ToggleGroup
-        title="Handoff style"
-        hint="The yellow cue on top of the cut. Rotates independently of the transition type."
-        options={HANDOFF_STYLES}
-        enabled={styles}
-        onChange={onStylesChange}
-      />
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-1.5">
+        <div className="min-w-0">
+          <div
+            className="text-xs font-semibold uppercase tracking-wide"
+            style={{ color: Colors.textDark, fontFamily: 'var(--font-fjalla-one)' }}
+          >
+            Transition type
+          </div>
+          <p className="text-[10px]" style={{ color: Colors.textMuted }}>
+            Cuts rotate.{' '}
+            <button
+              type="button"
+              className="font-medium underline"
+              style={{ color: Colors.primary }}
+              onClick={() => onTransitionsChange(HANDOFF_TRANSITIONS.map((o) => o.id))}
+            >
+              All
+            </button>
+          </p>
+        </div>
+        <div className="min-w-0">
+          <div
+            className="text-xs font-semibold uppercase tracking-wide"
+            style={{ color: Colors.textDark, fontFamily: 'var(--font-fjalla-one)' }}
+          >
+            Handoff style
+          </div>
+          <p className="text-[10px]" style={{ color: Colors.textMuted }}>
+            Yellow cue, on its own.{' '}
+            <button
+              type="button"
+              className="font-medium underline"
+              style={{ color: Colors.primary }}
+              onClick={() => onStylesChange(HANDOFF_STYLES.map((o) => o.id))}
+            >
+              All
+            </button>
+          </p>
+        </div>
+      </div>
+
+      <div className="grid gap-1.5">
+        {Array.from({ length: rows }, (_, i) => {
+          const transition = HANDOFF_TRANSITIONS[i]
+          const style = HANDOFF_STYLES[i]
+          return (
+            <div key={transition?.id ?? style?.id ?? i} className="grid grid-cols-2 gap-1.5">
+              {transition ? (
+                <OptionCell
+                  option={transition}
+                  on={transitions.includes(transition.id)}
+                  onToggle={() => onTransitionsChange(toggleId(transitions, transition.id))}
+                />
+              ) : (
+                <div />
+              )}
+              {style ? (
+                <OptionCell
+                  option={style}
+                  on={styles.includes(style.id)}
+                  onToggle={() => onStylesChange(toggleId(styles, style.id))}
+                />
+              ) : (
+                <div />
+              )}
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }

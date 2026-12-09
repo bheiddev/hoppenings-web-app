@@ -934,7 +934,7 @@ function promoTapTracker(b: Brand, _s: Extract<SlideSpec, { kind: "promo" }>): E
         h("div", {
           fontFamily: DISPLAY, fontSize: ts(L.ctaFontSize), letterSpacing: "0.1em", textTransform: "uppercase",
           color: c.primary_dark,
-        }, "Download the free Hoppenings app  ·  Link in bio"),
+        }, "Download Now"),
       ), { kind: "pop", order: 8 }),
     ),
   );
@@ -944,7 +944,6 @@ const APP_FEATURES = [
   ["01", "Discover events", "See what's happening today and this weekend."],
   ["02", "Find breweries", "Every brewery near you, in one place."],
   ["03", "New beer releases", "Get notified when new beers hit the taps."],
-  ["04", "Community", "Make new friends. Get outside."],
 ] as const;
 
 function promoApp(b: Brand, s: Extract<SlideSpec, { kind: "promo" }>): El {
@@ -1032,7 +1031,7 @@ function promoApp(b: Brand, s: Extract<SlideSpec, { kind: "promo" }>): El {
         alignItems: "center", justifyContent: "center", height: L.ctaH,
         fontFamily: DISPLAY, fontSize: ts(L.ctaFontSize), letterSpacing: "0.12em", textTransform: "uppercase",
         color: c.primary_dark, backgroundColor: c.accent, width: "100%",
-      }, s.cta || "Get the app · Link in bio"), { kind: "pop", order: 7 }),
+      }, "Download Now"), { kind: "pop", order: 7 }),
       anim(h("div", {
         marginTop: L.subCtaGap, fontSize: ts(L.subCtaSize), fontWeight: 600, letterSpacing: "0.14em",
         textTransform: "uppercase", color: alpha(c.cream, 0.7),

@@ -401,6 +401,7 @@ function strip(i: SlideItem, withImage = false): SlideItem {
     type: i.type, time: i.time, title: i.title, brewery: i.brewery, price: i.price,
     meta: i.meta ?? null, blurb: i.blurb ?? null, description: i.description ?? null,
     sort_time: i.sort_time ?? null,
+    sort_date: i.sort_date ?? null,
     ...(withImage ? { image: i.image ?? null } : {}),
   };
 }

@@ -8,8 +8,12 @@ import { AbsoluteFill, interpolate, useVideoConfig } from 'remotion'
 import { Audio } from '@remotion/media'
 import { linearTiming, TransitionSeries } from '@remotion/transitions'
 import type { Brand } from './shared/templates'
-import { BEAT_FRAMES, TRANSITION_FRAMES as BEAT_TRANSITION_FRAMES } from './anim/timing'
-import { handoffLabelForTransition } from './handoffLabel'
+import {
+  BEAT_FRAMES,
+  COVER_FIRST_TRANSITION_DELAY_FRAMES,
+  TRANSITION_FRAMES as BEAT_TRANSITION_FRAMES,
+} from './anim/timing'
+import { handoffLabelForTransition, reelSpansMultipleDays } from './handoffLabel'
 import {
   DEFAULT_HANDOFF_STYLES,
   DEFAULT_HANDOFF_TRANSITIONS,
@@ -54,7 +58,10 @@ export function beatSnappedDurations({ specs, brand }: DailyReelProps): number[]
     }
     const nextBeat = Math.ceil((start + raw - TRANSITION_FRAMES) / BEAT_FRAMES - 1e-6)
     startBeat = nextBeat
-    return Math.round(nextBeat * BEAT_FRAMES) - start + TRANSITION_FRAMES
+    const snapped = Math.round(nextBeat * BEAT_FRAMES) - start + TRANSITION_FRAMES
+    // Opening slide: wait another 0.5s before the first transition comes in.
+    if (i === 0 && spec.kind === 'cover') return snapped + COVER_FIRST_TRANSITION_DELAY_FRAMES
+    return snapped
   })
 }
 
@@ -90,10 +97,11 @@ export function DailyReel({
 }: DailyReelProps) {
   const children: ReactNode[] = []
   const durations = beatSnappedDurations({ specs, brand })
+  const multiDay = reelSpansMultipleDays(specs)
   specs.forEach((spec, i) => {
     const isLast = i === specs.length - 1
     const next = !isLast ? specs[i + 1] : null
-    const handoffLabel = next ? handoffLabelForTransition(spec, next) : 'Next'
+    const handoffLabel = next ? handoffLabelForTransition(spec, next, multiDay) : 'Next'
     const transition = pickHandoffTransition(handoffTransitions, i)
     const handoffStyle = pickHandoffStyle(handoffStyles, i, transition)
     const cut = handoffCut(transition, brand.colors.accent)

@@ -20,6 +20,7 @@ import {
   breweryName,
   formatDate,
   formatTime,
+  eventIncludedInContentAdmin,
   occursOn,
 } from "../_shared/events.ts";
 import {
@@ -248,7 +249,10 @@ serve(async (req) => {
     );
   };
 
-  const eventRows = (eventRowsRaw as EventRow[]).filter(matchesBrewery);
+  const today = todayInTz();
+  const eventRows = (eventRowsRaw as EventRow[]).filter(
+    (row) => matchesBrewery(row) && eventIncludedInContentAdmin(row, today),
+  );
   const releaseRows = releaseRowsRaw.filter(matchesBrewery);
   const dealRows = dealRowsRaw;
 
@@ -401,12 +405,77 @@ async function loadResolvedItems(postId: string, date: string, periodDates: stri
   };
 }
 
+/**
+ * Featured slides from the latest render, in carousel order.
+ * Text comes from the current draft rows (overrides included). Slides whose
+ * item was removed from the draft are skipped.
+ */
+function itemsFromLatestRender(
+  slideSpecs: unknown,
+  resolved: ResolvedItem[],
+): DayItem[] | null {
+  if (!Array.isArray(slideSpecs) || slideSpecs.length === 0) return null;
+  const byId = new Map<string, { row: Record<string, unknown>; day: DayItem }>();
+  for (const entry of resolved) {
+    const id = String(entry.r.id ?? "");
+    if (id) byId.set(id, { row: entry.r, day: entry.day });
+  }
+  const out: DayItem[] = [];
+  for (const spec of slideSpecs) {
+    if (!spec || typeof spec !== "object") continue;
+    const slide = spec as {
+      kind?: string;
+      itemId?: string;
+      item?: {
+        title?: string;
+        time?: string;
+        brewery?: string;
+        description?: string | null;
+        blurb?: string | null;
+        meta?: string | null;
+        sort_time?: string | null;
+        sort_date?: string | null;
+      };
+    };
+    if (slide.kind !== "featured") continue;
+    const itemId = String(slide.itemId ?? "");
+    const live = itemId ? byId.get(itemId) : undefined;
+    if (live && live.row.included === false) continue;
+    const baked = slide.item;
+    if (live) {
+      out.push(live.day);
+      continue;
+    }
+    if (!baked?.title) continue;
+    out.push({
+      key: `slide:${itemId || out.length}`,
+      type: "event",
+      id: itemId || String(out.length),
+      brewery_id: null,
+      brewery: baked.brewery || "",
+      brewery_handle: null,
+      title: baked.title,
+      sort_time: baked.sort_time ?? null,
+      sort_date: baked.sort_date ?? null,
+      time_label: baked.time || "",
+      meta: baked.meta ?? null,
+      description: baked.description ?? baked.blurb ?? null,
+      cost: 0,
+      recurring: false,
+      featured_by_brewery: false,
+    });
+  }
+  return out.length ? out : null;
+}
+
 async function writeInstagramCaption(opts: {
   post: Record<string, unknown>;
   includedItems: DayItem[];
   allItems: DayItem[];
   featuredKeys: string[];
   blurbs: Record<string, string>;
+  /** Slides from the latest render, in carousel order. */
+  renderedItems?: DayItem[] | null;
 }): Promise<{ caption: string; usedLlm: boolean; warning: string | null }> {
   const db = adminClient();
   const date = String(opts.post.post_date);
@@ -418,11 +487,13 @@ async function writeInstagramCaption(opts: {
     ? await db.from("brand_profiles").select("id, promo_slides, promo_slide_urls").eq("id", opts.post.brand_profile_id).maybeSingle()
     : await db.from("brand_profiles").select("id, promo_slides, promo_slide_urls").eq("is_default", true).limit(1).maybeSingle();
 
-  const slideItems = pickSlideItems(
-    opts.includedItems.map((i) => ({ ...i, id: i.key })),
-    opts.featuredKeys,
-    promoSlides(brand).length,
-  );
+  const slideItems = opts.renderedItems?.length
+    ? opts.renderedItems
+    : pickSlideItems(
+      opts.includedItems.map((i) => ({ ...i, id: i.key })),
+      opts.featuredKeys,
+      promoSlides(brand).length,
+    );
   const lead = slideItems.slice(0, CAPTION_ITEMS);
   const rest = slideItems.slice(CAPTION_ITEMS);
 
@@ -458,6 +529,7 @@ async function buildCaptionOnly(postId: string) {
     allItems: loaded.allItems,
     featuredKeys: loaded.featuredKeys,
     blurbs: loaded.blurbs,
+    renderedItems: itemsFromLatestRender(post.slide_specs, loaded.resolved),
   });
 
   const { error: postErr } = await db

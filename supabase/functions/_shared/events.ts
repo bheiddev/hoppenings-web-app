@@ -71,6 +71,38 @@ function nthWeekdayOfMonth(d: string): number {
   return Math.ceil(toUtc(d).getUTCDate() / 7);
 }
 
+function calendarYmd(value: string): string {
+  return value.slice(0, 10);
+}
+
+function addCalendarDays(ymd: string, days: number): string {
+  const d = toUtc(calendarYmd(ymd));
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Content admin only lists a weekly series when its stored instance is within
+ * this many days before today. Keep in sync with RECURRING_SERIES_ADMIN_MAX_AGE_DAYS
+ * in lib/utils.ts.
+ */
+export const CONTENT_ADMIN_RECURRING_MAX_AGE_DAYS = 30;
+
+/**
+ * Same event population as the Hoppenings content admin.
+ * Weekly series older than {@link CONTENT_ADMIN_RECURRING_MAX_AGE_DAYS} are dropped.
+ * Biweekly and monthly series are dropped. One-time events stay, and the draft
+ * date match decides whether they fall in the requested range.
+ */
+export function eventIncludedInContentAdmin(e: EventRow, today: string): boolean {
+  const weekly = !!e.is_recurring;
+  if (!weekly && (e.is_recurring_biweekly || e.is_recurring_monthly)) return false;
+  if (!weekly) return true;
+  if (!e.event_date) return false;
+  const cutoff = addCalendarDays(today, -CONTENT_ADMIN_RECURRING_MAX_AGE_DAYS);
+  return calendarYmd(e.event_date) >= cutoff;
+}
+
 /**
  * Does this event happen on `date`?
  * - one-time: event_date === date

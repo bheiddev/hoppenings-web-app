@@ -435,17 +435,46 @@ function breweryRef(i: DayItem): string {
   return listJoin(parts);
 }
 
-/** Add a short sentence for any lead item whose brewery (or title) the caption never mentions. */
-function mentionMissing(caption: string, lead: DayItem[]): string {
+const GENERIC_BREWERY_WORD = new Set([
+  "brewing", "brewery", "beer", "beers", "co", "company", "taproom", "brewpub", "tap", "house", "pub", "the",
+]);
+
+/** Full name plus the name with a trailing "Brewing" / "Co" / location dropped. */
+function nameAliases(name: string): string[] {
+  const base = name.replace(/\s*\([^)]*\)\s*/g, " ").replace(/\s+/g, " ").trim();
+  if (!base) return [];
+  const out = [base];
+  const parts = base.split(" ");
+  while (parts.length > 1) {
+    const last = parts[parts.length - 1].toLowerCase().replace(/\./g, "");
+    if (!GENERIC_BREWERY_WORD.has(last)) break;
+    parts.pop();
+    const alias = parts.join(" ");
+    if (alias.length >= 3) out.push(alias);
+  }
+  return [...new Set(out)];
+}
+
+function aliasPattern(alias: string): RegExp {
+  return new RegExp(`(^|[^@\\w])${escapeRe(alias)}(?![\\w])`, "i");
+}
+
+/** True when this brewery (or a collab) already appears by handle or by name. */
+function breweryMentioned(caption: string, item: DayItem): boolean {
   const lower = caption.toLowerCase();
-  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
-  const flat = norm(caption);
-  const missing = lead.filter((i) => {
-    const name = i.brewery.split(" × ")[0];
-    const mentioned = (i.brewery_handle && lower.includes(i.brewery_handle.toLowerCase())) ||
-      flat.includes(norm(name)) || (!!i.title && flat.includes(norm(i.title)));
-    return !mentioned;
+  const names: { name: string; handle: string | null }[] = [
+    { name: item.brewery.split(" × ")[0], handle: item.brewery_handle },
+    ...(item.collabs ?? []).map((c) => ({ name: c.brewery, handle: c.handle })),
+  ];
+  return names.some((entry) => {
+    if (entry.handle && lower.includes(entry.handle.toLowerCase())) return true;
+    return nameAliases(entry.name).some((alias) => aliasPattern(alias).test(caption));
   });
+}
+
+/** Add a short sentence for any slide brewery the caption never mentions. */
+function mentionMissing(caption: string, lead: DayItem[]): string {
+  const missing = lead.filter((i) => !breweryMentioned(caption, i));
   if (!missing.length) return caption;
   const line = `Plus ${listJoin(missing.map((i) => `${i.title} at ${breweryRef(i)}`))}.`;
   const paras = caption.split("\n\n");
@@ -461,17 +490,36 @@ function escapeRe(t: string): string {
 
 /** Replace the first plain-name mention of each untagged brewery that has a handle. */
 function autoTag(caption: string, items: DayItem[]): string {
-  const handleByName = new Map<string, string>();
-  for (const [name, handle] of breweryHandles(items)) if (!handleByName.has(name)) handleByName.set(name, handle);
+  const aliasOwners = new Map<string, Set<string>>();
+  const candidates: { alias: string; handle: string }[] = [];
+  for (const [name, handle] of breweryHandles(items)) {
+    for (const alias of nameAliases(name)) {
+      const key = alias.toLowerCase();
+      const owners = aliasOwners.get(key) ?? new Set<string>();
+      owners.add(handle.toLowerCase());
+      aliasOwners.set(key, owners);
+      candidates.push({ alias, handle });
+    }
+  }
+  // Longest first so "Red Leg" is tagged before a shorter "Red" can claim it.
+  const usable = candidates
+    .filter((c) => (aliasOwners.get(c.alias.toLowerCase())?.size ?? 0) === 1)
+    .sort((a, b) => b.alias.length - a.alias.length);
+
   let out = caption;
   let count = (out.match(/@[A-Za-z0-9._]*[A-Za-z0-9_]/g) ?? []).length;
-  // longest names first so "Goat Patch Brewing (Northgate)" wins over any shorter name inside it
-  for (const [name, handle] of [...handleByName].sort((a, b) => b[0].length - a[0].length)) {
+  const tagged = new Set<string>();
+  for (const { alias, handle } of usable) {
     if (count >= MAX_TAGS) break;
-    if (out.toLowerCase().includes(handle.toLowerCase())) continue; // already tagged
-    const re = new RegExp(`(^|[^@\\w])${escapeRe(name)}(?![\\w])`, "i");
+    const handleKey = handle.toLowerCase();
+    if (tagged.has(handleKey) || out.toLowerCase().includes(handleKey)) {
+      tagged.add(handleKey);
+      continue;
+    }
+    const re = aliasPattern(alias);
     if (re.test(out)) {
       out = out.replace(re, (_m, pre: string) => `${pre}${handle}`);
+      tagged.add(handleKey);
       count++;
     }
   }
@@ -490,18 +538,31 @@ function filterTags(caption: string, items: DayItem[], allowed: DayItem[] = item
       // A guessed handle ("@armillarybrewing") that matches a brewery's name or real handle:
       // swap in the real one (or the plain name if that brewery isn't being tagged).
       const guess = h.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const matches: { name: string; real: string }[] = [];
       for (const [n, real] of breweryHandles(items)) {
-        const r = real.toLowerCase().replace(/[^a-z0-9]/g, "");
+        const r = real.toLowerCase().replace(/^@/, "").replace(/[^a-z0-9]/g, "");
         const nn = n.toLowerCase().replace(/[^a-z0-9]/g, "");
-        if (guess === r || guess === nn || (guess.length >= 6 && (r.startsWith(guess) || nn.startsWith(guess)))) {
-          name = n;
-          const k = real.toLowerCase();
-          if (ok.has(k) && !used.has(k) && used.size < MAX_TAGS) {
-            used.add(k);
-            return real;
-          }
-          return n;
+        const aliasHit = nameAliases(n).some((alias) => {
+          const a = alias.toLowerCase().replace(/[^a-z0-9]/g, "");
+          if (!a || guess.length < 3) return false;
+          if (guess === a) return true;
+          // "@lostfriend" → Lost Friend Brewing, or "@lostfriendbrewingco" → Lost Friend.
+          if (guess.length >= 4 && a.startsWith(guess)) return true;
+          if (a.length >= 6 && guess.startsWith(a)) return true;
+          return false;
+        });
+        if (guess === r || guess === nn || aliasHit) matches.push({ name: n, real });
+      }
+      const unique = [...new Map(matches.map((m) => [m.real.toLowerCase(), m])).values()];
+      if (unique.length === 1) {
+        const { name: n, real } = unique[0];
+        name = n;
+        const k = real.toLowerCase();
+        if (ok.has(k) && !used.has(k) && used.size < MAX_TAGS) {
+          used.add(k);
+          return real;
         }
+        return n;
       }
       // A brewery with no handle on file: use its plain name.
       for (const i of items) {
