@@ -86,6 +86,7 @@ export interface BeerRelease {
     name: string;
     location?: string | null;
     Region?: string | null;
+    image_url?: string | null;
   };
 }
 
