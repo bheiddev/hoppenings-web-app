@@ -132,6 +132,25 @@ function chunkIds(ids: string[], size = 80): string[][] {
   return out
 }
 
+/** PostgREST returns at most 1000 rows. A single oldest-first page was hiding every current Colorado Springs event. */
+const SUPABASE_PAGE_SIZE = 1000
+
+async function fetchAllPages<T>(
+  queryPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
+): Promise<{ data: T[]; error: { message: string } | null }> {
+  const rows: T[] = []
+  let offset = 0
+  while (true) {
+    const { data, error } = await queryPage(offset, offset + SUPABASE_PAGE_SIZE - 1)
+    if (error) return { data: rows, error }
+    const page = data ?? []
+    rows.push(...page)
+    if (page.length < SUPABASE_PAGE_SIZE) break
+    offset += SUPABASE_PAGE_SIZE
+  }
+  return { data: rows, error: null }
+}
+
 function normalizeDealDateValue(value: unknown): string | null {
   if (value == null) return null
   const raw = String(value).trim()
@@ -215,17 +234,21 @@ export async function getBreweriesWithEvents(options?: {
     const inList = chunk.join(',')
     const [eventsRes, releasesRes, trucksRes, dealsRes, proposedEventsRes, proposedReleasesRes] =
       await Promise.all([
-        supabase
-          .from('events_base')
-          .select(
-            `
+        fetchAllPages((from, to) =>
+          supabase
+            .from('events_base')
+            .select(
+              `
             id, created_at, title, brewery_id, event_date, start_time, end_time, cost,
             is_recurring, is_recurring_biweekly, is_recurring_monthly, description, featured,
             breweries ( id, name, location )
           `
-          )
-          .in('brewery_id', chunk)
-          .order('event_date', { ascending: true }),
+            )
+            .in('brewery_id', chunk)
+            .order('event_date', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to)
+        ),
         supabase
           .from('beer_releases_base')
           .select(
