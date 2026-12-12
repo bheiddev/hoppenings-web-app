@@ -20,13 +20,17 @@ export function BreweryAgentControl({ regionLabel }: { regionLabel: string }) {
   const [runState, setRunState] = useState<RunState>('idle')
   const [logs, setLogs] = useState<LogLine[]>([])
   const [addedCount, setAddedCount] = useState(0)
+  const logContainerRef = useRef<HTMLDivElement>(null)
   const logBottomRef = useRef<HTMLDivElement>(null)
   const nextId = useRef(0)
 
   function addLog(event: AgentLogEvent) {
     setLogs(prev => [...prev, { ...event, id: nextId.current++ }])
     // Scroll to bottom on next tick
-    setTimeout(() => logBottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 50)
+    setTimeout(() => {
+      const el = logContainerRef.current
+      if (el) el.scrollTop = el.scrollHeight
+    }, 50)
   }
 
   async function handleRun() {
@@ -182,6 +186,7 @@ export function BreweryAgentControl({ regionLabel }: { regionLabel: string }) {
           {/* Log output */}
           {logs.length > 0 && (
             <div
+              ref={logContainerRef}
               className="rounded border overflow-y-auto text-xs font-mono"
               style={{
                 borderColor: Colors.dividerLight,
