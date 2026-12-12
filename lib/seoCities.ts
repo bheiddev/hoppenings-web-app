@@ -20,20 +20,34 @@ export type ActivitySlug = 'trivia-nights' | 'run-clubs' | 'bingo' | 'live-music
  * Source of truth for which regions exist is brewery.Region (admin buckets).
  */
 export const CITY_CONFIG: Record<string, { name: string }> = {
+  // Colorado
   'colorado-springs': { name: 'Colorado Springs' },
   'fort-collins': { name: 'Fort Collins' },
   'boulder-longmont': { name: 'Boulder & Longmont' },
   denver: { name: 'Denver' },
   'castle-rock': { name: 'Castle Rock' },
+  // Top US brewery cities
+  'portland-or': { name: 'Portland, OR' },
+  'san-diego': { name: 'San Diego' },
+  asheville: { name: 'Asheville' },
+  seattle: { name: 'Seattle' },
+  'grand-rapids': { name: 'Grand Rapids' },
 }
 
 /** Keep familiar cities first on home / carousels; newer regions follow alphabetically. */
 export const REGION_LINK_ORDER: string[] = [
+  // Colorado
   'colorado-springs',
   'fort-collins',
   'boulder-longmont',
   'denver',
   'castle-rock',
+  // Top US brewery cities
+  'portland-or',
+  'san-diego',
+  'asheville',
+  'seattle',
+  'grand-rapids',
 ]
 
 export const ACTIVITY_CONFIG: Record<ActivitySlug, { label: string; keywords: string[] }> = {

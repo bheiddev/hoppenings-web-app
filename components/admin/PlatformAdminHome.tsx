@@ -28,9 +28,16 @@ import { generateBrewerySlug } from '@/lib/slug'
 import type { SeoBreweryRef } from '@/lib/seoBreweryQueryMatches'
 
 const REGION_TAB_ORDER: { slug: string; label: string }[] = [
+  // Colorado
   { slug: 'colorado-springs', label: 'Colorado Springs Content' },
   { slug: 'boulder-longmont', label: 'Boulder & Longmont Content' },
   { slug: 'fort-collins', label: 'Fort Collins Content' },
+  // Top US brewery cities
+  { slug: 'portland-or', label: 'Portland, OR Content' },
+  { slug: 'san-diego', label: 'San Diego Content' },
+  { slug: 'asheville', label: 'Asheville Content' },
+  { slug: 'seattle', label: 'Seattle Content' },
+  { slug: 'grand-rapids', label: 'Grand Rapids Content' },
 ]
 
 function regionPanel(
