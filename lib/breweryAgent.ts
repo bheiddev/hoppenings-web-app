@@ -29,12 +29,8 @@ export interface AgentConfig {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function gTimeTo24h(t: string): string {
-  return `${t.slice(0, 2)}:${t.slice(2, 4)}:00`
-}
-
-function sleep(ms: number) {
-  return new Promise<void>(resolve => setTimeout(resolve, ms))
+function padTime(hour: number, minute: number): string {
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00`
 }
 
 // ── Tool implementations ──────────────────────────────────────────────────────
@@ -51,34 +47,40 @@ async function implSearchBreweries(
   googleKey: string,
   pageToken?: string,
 ): Promise<{ results: PlaceResult[]; next_page_token: string | null }> {
-  const url = new URL('https://maps.googleapis.com/maps/api/place/textsearch/json')
-  url.searchParams.set('query', `craft brewery taproom in ${region} Colorado`)
-  url.searchParams.set('key', googleKey)
-  if (pageToken) url.searchParams.set('pagetoken', pageToken)
+  const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Goog-Api-Key': googleKey,
+      'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.businessStatus,nextPageToken',
+    },
+    body: JSON.stringify({
+      textQuery: `craft brewery taproom in ${region} Colorado`,
+      ...(pageToken ? { pageToken } : {}),
+    }),
+  })
 
-  const res = await fetch(url.toString())
   if (!res.ok) throw new Error(`Places Text Search HTTP ${res.status}`)
   const data = (await res.json()) as {
-    status: string
-    error_message?: string
-    results?: Record<string, unknown>[]
-    next_page_token?: string
-  }
-
-  if (data.status !== 'OK' && data.status !== 'ZERO_RESULTS') {
-    throw new Error(`Places Text Search: ${data.status} — ${data.error_message ?? ''}`)
+    places?: Array<{
+      id: string
+      displayName?: { text: string }
+      formattedAddress?: string
+      businessStatus?: string
+    }>
+    nextPageToken?: string
   }
 
   return {
-    results: (data.results ?? [])
-      .filter(r => r.business_status !== 'CLOSED_PERMANENTLY')
-      .map(r => ({
-        place_id: r.place_id as string,
-        name: r.name as string,
-        address: r.formatted_address as string,
-        business_status: (r.business_status as string) ?? 'UNKNOWN',
+    results: (data.places ?? [])
+      .filter(p => p.businessStatus !== 'CLOSED_PERMANENTLY')
+      .map(p => ({
+        place_id: p.id,
+        name: p.displayName?.text ?? '',
+        address: p.formattedAddress ?? '',
+        business_status: p.businessStatus ?? 'UNKNOWN',
       })),
-    next_page_token: data.next_page_token ?? null,
+    next_page_token: data.nextPageToken ?? null,
   }
 }
 
@@ -94,45 +96,49 @@ type PlaceDetails = {
 }
 
 async function implGetPlaceDetails(placeId: string, googleKey: string): Promise<PlaceDetails> {
-  const url = new URL('https://maps.googleapis.com/maps/api/place/details/json')
-  url.searchParams.set('place_id', placeId)
-  url.searchParams.set(
-    'fields',
-    'name,formatted_address,formatted_phone_number,opening_hours,geometry,website,business_status',
-  )
-  url.searchParams.set('key', googleKey)
+  const res = await fetch(`https://places.googleapis.com/v1/places/${placeId}`, {
+    headers: {
+      'X-Goog-Api-Key': googleKey,
+      'X-Goog-FieldMask':
+        'id,displayName,formattedAddress,nationalPhoneNumber,location,regularOpeningHours,websiteUri,businessStatus',
+    },
+  })
 
-  const res = await fetch(url.toString())
   if (!res.ok) throw new Error(`Place Details HTTP ${res.status}`)
-  const data = (await res.json()) as { status: string; result?: Record<string, unknown> }
-  if (data.status !== 'OK') throw new Error(`Place Details: ${data.status}`)
+  const r = (await res.json()) as {
+    displayName?: { text: string }
+    formattedAddress?: string
+    nationalPhoneNumber?: string
+    location?: { latitude: number; longitude: number }
+    websiteUri?: string
+    businessStatus?: string
+    regularOpeningHours?: {
+      periods?: Array<{
+        open: { day: number; hour: number; minute?: number }
+        close?: { day: number; hour: number; minute?: number }
+      }>
+    }
+  }
 
-  const r = data.result as Record<string, unknown>
   const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
   const hours: Record<string, string | null> = {}
   for (const d of days) { hours[`${d}_open`] = null; hours[`${d}_close`] = null }
 
-  const periods = ((r.opening_hours as Record<string, unknown> | undefined)?.periods ?? []) as Array<{
-    open: { day: number; time: string }
-    close?: { day: number; time: string }
-  }>
-  for (const period of periods) {
+  for (const period of r.regularOpeningHours?.periods ?? []) {
     const dayName = days[period.open.day]
     if (!dayName) continue
-    hours[`${dayName}_open`] = gTimeTo24h(period.open.time)
-    if (period.close) hours[`${dayName}_close`] = gTimeTo24h(period.close.time)
+    hours[`${dayName}_open`] = padTime(period.open.hour, period.open.minute ?? 0)
+    if (period.close) hours[`${dayName}_close`] = padTime(period.close.hour, period.close.minute ?? 0)
   }
 
-  const geo = r.geometry as { location: { lat: number; lng: number } } | undefined
-
   return {
-    name: r.name as string,
-    address: r.formatted_address as string,
-    phone: (r.formatted_phone_number as string | undefined) ?? '',
-    website: (r.website as string | undefined) ?? null,
-    lat: geo?.location.lat ?? null,
-    lng: geo?.location.lng ?? null,
-    business_status: (r.business_status as string) ?? 'UNKNOWN',
+    name: r.displayName?.text ?? '',
+    address: r.formattedAddress ?? '',
+    phone: r.nationalPhoneNumber ?? '',
+    website: r.websiteUri ?? null,
+    lat: r.location?.latitude ?? null,
+    lng: r.location?.longitude ?? null,
+    business_status: r.businessStatus ?? 'UNKNOWN',
     hours,
   }
 }
@@ -468,7 +474,6 @@ Stop after adding ${limit} new breweries or when results are exhausted. Report p
         switch (name) {
           case 'search_breweries': {
             const inp = input as { region: string; page_token?: string }
-            if (inp.page_token) await sleep(2500)
             result = await implSearchBreweries(inp.region, config.googlePlacesApiKey, inp.page_token)
             const sr = result as Awaited<ReturnType<typeof implSearchBreweries>>
             log(`  ${sr.results.length} results${sr.next_page_token ? ', more available' : ''}`, 'muted')
