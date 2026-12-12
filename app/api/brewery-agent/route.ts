@@ -1,0 +1,98 @@
+import { NextRequest } from 'next/server'
+import { createClient } from '@supabase/supabase-js'
+import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
+import { runBreweryAgent, AgentLogEvent } from '@/lib/breweryAgent'
+
+/** Verify the bearer token belongs to a platform admin. */
+async function verifyAdmin(token: string): Promise<boolean> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  if (!url || !anonKey) return false
+
+  const userClient = createClient(url, anonKey, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  })
+
+  const { data: { user } } = await userClient.auth.getUser()
+  if (!user) return false
+
+  const admin = getSupabaseAdmin()
+  if (!admin) return false
+
+  const { data: profile } = await admin
+    .from('profiles')
+    .select('admin')
+    .eq('id', user.id)
+    .single()
+
+  return Boolean(profile?.admin)
+}
+
+export async function POST(req: NextRequest) {
+  // ── Auth ──────────────────────────────────────────────────────────────────
+  const token = req.headers.get('authorization')?.split(' ')[1]
+  if (!token) return Response.json({ error: 'Unauthorized' }, { status: 401 })
+
+  const isAdmin = await verifyAdmin(token)
+  if (!isAdmin) return Response.json({ error: 'Forbidden' }, { status: 403 })
+
+  // ── Parse body ────────────────────────────────────────────────────────────
+  const { region, limit = 10 } = (await req.json()) as { region?: string; limit?: number }
+  if (!region?.trim()) return Response.json({ error: 'region is required' }, { status: 400 })
+
+  // ── Env check ─────────────────────────────────────────────────────────────
+  const missingVars = [
+    ['ANTHROPIC_API_KEY', process.env.ANTHROPIC_API_KEY],
+    ['GOOGLE_PLACES_API_KEY', process.env.GOOGLE_PLACES_API_KEY],
+    ['OPENAI_API_KEY', process.env.OPENAI_API_KEY],
+    ['NEXT_PUBLIC_SUPABASE_URL', process.env.NEXT_PUBLIC_SUPABASE_URL],
+    ['SUPABASE_SERVICE_ROLE_KEY', process.env.SUPABASE_SERVICE_ROLE_KEY],
+  ]
+    .filter(([, v]) => !v)
+    .map(([k]) => k)
+
+  if (missingVars.length > 0) {
+    return Response.json(
+      { error: `Missing server env vars: ${missingVars.join(', ')}` },
+      { status: 500 },
+    )
+  }
+
+  // ── SSE stream ────────────────────────────────────────────────────────────
+  const encoder = new TextEncoder()
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      function send(event: AgentLogEvent) {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`))
+      }
+
+      try {
+        await runBreweryAgent({
+          anthropicApiKey: process.env.ANTHROPIC_API_KEY!,
+          googlePlacesApiKey: process.env.GOOGLE_PLACES_API_KEY!,
+          openaiApiKey: process.env.OPENAI_API_KEY!,
+          supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL!,
+          supabaseServiceKey: process.env.SUPABASE_SERVICE_ROLE_KEY!,
+          region,
+          limit: Math.min(Math.max(1, limit), 50),
+          dryRun: false,
+          onEvent: send,
+        })
+      } catch (err) {
+        send({ type: 'error', message: String(err) })
+      } finally {
+        controller.close()
+      }
+    },
+  })
+
+  return new Response(stream, {
+    headers: {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+    },
+  })
+}

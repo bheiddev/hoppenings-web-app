@@ -1,0 +1,255 @@
+'use client'
+
+import { useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { Colors } from '@/lib/colors'
+import { AdminButton, AdminSpinner } from '@/components/breweriesEventsAdminButtons'
+import { supabase } from '@/lib/supabase'
+import type { AgentLogEvent } from '@/lib/breweryAgent'
+
+type LogLine = AgentLogEvent & { id: number }
+
+type RunState = 'idle' | 'running' | 'done' | 'error'
+
+const LIMIT_OPTIONS = [3, 5, 10, 20]
+
+export function BreweryAgentControl({ regionLabel }: { regionLabel: string }) {
+  const router = useRouter()
+  const [open, setOpen] = useState(false)
+  const [limit, setLimit] = useState(5)
+  const [runState, setRunState] = useState<RunState>('idle')
+  const [logs, setLogs] = useState<LogLine[]>([])
+  const [addedCount, setAddedCount] = useState(0)
+  const logBottomRef = useRef<HTMLDivElement>(null)
+  const nextId = useRef(0)
+
+  function addLog(event: AgentLogEvent) {
+    setLogs(prev => [...prev, { ...event, id: nextId.current++ }])
+    // Scroll to bottom on next tick
+    setTimeout(() => logBottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 50)
+  }
+
+  async function handleRun() {
+    setRunState('running')
+    setLogs([])
+    setAddedCount(0)
+
+    const { data: { session } } = await supabase.auth.getSession()
+    if (!session?.access_token) {
+      addLog({ type: 'error', message: 'Not authenticated. Please sign in and try again.' })
+      setRunState('error')
+      return
+    }
+
+    try {
+      const res = await fetch('/api/brewery-agent', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ region: regionLabel, limit }),
+      })
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
+        addLog({ type: 'error', message: err.error ?? `HTTP ${res.status}` })
+        setRunState('error')
+        return
+      }
+
+      const reader = res.body!.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() ?? ''
+
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue
+          try {
+            const event = JSON.parse(line.slice(6)) as AgentLogEvent
+            addLog(event)
+            if (event.type === 'done') {
+              setAddedCount(event.added)
+              setRunState('done')
+              if (event.added > 0) {
+                // Refresh the page so new breweries appear
+                router.refresh()
+              }
+            } else if (event.type === 'error') {
+              setRunState('error')
+            }
+          } catch { /* malformed line */ }
+        }
+      }
+
+      if (runState === 'running') setRunState('done')
+    } catch (err) {
+      addLog({ type: 'error', message: String(err) })
+      setRunState('error')
+    }
+  }
+
+  function handleClose() {
+    setOpen(false)
+    setLogs([])
+    setRunState('idle')
+    setAddedCount(0)
+  }
+
+  return (
+    <div
+      className="border rounded-lg p-4 space-y-3"
+      style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surface }}
+    >
+      {/* Header row */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 max-w-xl space-y-1">
+          <h3
+            className="text-lg font-semibold"
+            style={{ color: Colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
+          >
+            AI Brewery Finder
+          </h3>
+          <p className="text-sm leading-relaxed" style={{ color: Colors.textSecondary }}>
+            Searches Google Maps for open craft breweries in{' '}
+            <strong style={{ color: Colors.textDark }}>{regionLabel}</strong>, generates stylized
+            images, and adds them with hours and location details.
+          </p>
+        </div>
+        <button
+          onClick={() => setOpen(o => !o)}
+          className="text-sm underline shrink-0"
+          style={{ color: Colors.primary }}
+        >
+          {open ? 'Hide' : 'Configure & run'}
+        </button>
+      </div>
+
+      {open && (
+        <>
+          {/* Controls */}
+          <div
+            className="flex flex-wrap items-center gap-4 pt-1 pb-3 border-t"
+            style={{ borderColor: Colors.dividerLight }}
+          >
+            <div className="flex items-center gap-2">
+              <label
+                className="text-sm font-medium shrink-0"
+                style={{ color: Colors.textPrimary }}
+              >
+                Add up to
+              </label>
+              <select
+                value={limit}
+                onChange={e => setLimit(Number(e.target.value))}
+                disabled={runState === 'running'}
+                className="text-sm rounded border px-2 py-1"
+                style={{ borderColor: Colors.border, color: Colors.textPrimary }}
+              >
+                {LIMIT_OPTIONS.map(n => (
+                  <option key={n} value={n}>
+                    {n} {n === 1 ? 'brewery' : 'breweries'}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <AdminButton
+                variant="add"
+                loading={runState === 'running'}
+                disabled={runState === 'running'}
+                onClick={handleRun}
+              >
+                {runState === 'running' ? 'Running…' : runState === 'done' ? 'Run again' : 'Run agent'}
+              </AdminButton>
+
+              {runState !== 'idle' && (
+                <AdminButton variant="cancel" onClick={handleClose}>
+                  {runState === 'running' ? 'Cancel' : 'Clear'}
+                </AdminButton>
+              )}
+            </div>
+          </div>
+
+          {/* Log output */}
+          {logs.length > 0 && (
+            <div
+              className="rounded border overflow-y-auto text-xs font-mono"
+              style={{
+                borderColor: Colors.dividerLight,
+                backgroundColor: '#1A1A1A',
+                maxHeight: 320,
+                padding: '10px 12px',
+              }}
+            >
+              {logs.map(line => (
+                <LogLine key={line.id} event={line} />
+              ))}
+
+              {runState === 'running' && (
+                <div className="flex items-center gap-2 mt-1" style={{ color: '#888' }}>
+                  <AdminSpinner className="h-3 w-3" />
+                  <span>working…</span>
+                </div>
+              )}
+
+              {runState === 'done' && (
+                <div className="mt-2 font-semibold" style={{ color: '#4ade80' }}>
+                  ✓ Done — {addedCount} {addedCount === 1 ? 'brewery' : 'breweries'} added to{' '}
+                  {regionLabel}
+                </div>
+              )}
+
+              <div ref={logBottomRef} />
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+function LogLine({ event }: { event: AgentLogEvent }) {
+  if (event.type === 'brewery_added') {
+    return (
+      <div style={{ color: '#4ade80' }} className="my-1">
+        ✅ [{event.count}/{event.limit}] {event.name} — {event.location}
+      </div>
+    )
+  }
+
+  if (event.type === 'done') {
+    return null // rendered separately below the log
+  }
+
+  if (event.type === 'error') {
+    return (
+      <div style={{ color: '#f87171' }} className="my-1">
+        ❌ {event.message}
+      </div>
+    )
+  }
+
+  // type === 'text'
+  const level = event.level ?? 'normal'
+  const color =
+    level === 'muted' ? '#888' :
+    level === 'success' ? '#4ade80' :
+    level === 'error' ? '#f87171' :
+    level === 'accent' ? '#c084fc' :
+    '#d4d4d4'
+
+  return (
+    <div style={{ color }} className="leading-5">
+      {event.text}
+    </div>
+  )
+}

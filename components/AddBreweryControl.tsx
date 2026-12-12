@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Colors } from '@/lib/colors'
 import { AdminButton } from '@/components/breweriesEventsAdminButtons'
 import { BreweryFormModal } from '@/components/BreweryFormModal'
+import { BreweryAgentControl } from '@/components/admin/BreweryAgentControl'
 
 /**
  * Region-scoped create panel — same entry pattern as brewery "Edit details & hours".
@@ -47,6 +48,8 @@ export function AddBreweryControl({ regionLabel }: { regionLabel: string }) {
           }}
         />
       ) : null}
+
+      <BreweryAgentControl regionLabel={regionLabel} />
     </>
   )
 }
