@@ -222,7 +222,10 @@ async function implGenerateAndUploadImage(
   supabase: SupabaseClient,
   dryRun: boolean,
 ): Promise<string | null> {
-  if (dryRun || !openai.apiKey) return null
+  if (dryRun) return null
+  if (!openai.apiKey) {
+    throw new Error('OPENAI_API_KEY is not set — add it to Vercel env vars to enable image generation')
+  }
 
   const prompt =
     `Stylized painterly illustration of a craft brewery taproom in the ${neighborhood} ` +
@@ -269,9 +272,11 @@ async function implInsertBreweryHours(
   dryRun: boolean,
 ): Promise<void> {
   if (dryRun) return
+  // Use insert (not upsert) — brewery_hours has no unique constraint on brewery_id,
+  // and this is always a new brewery row so there is nothing to conflict with.
   const { error } = await supabase
     .from('brewery_hours')
-    .upsert({ brewery_id: breweryId, ...hours }, { onConflict: 'brewery_id' })
+    .insert({ brewery_id: breweryId, ...hours })
   if (error) throw new Error(`insert_brewery_hours: ${error.message}`)
 }
 
@@ -356,8 +361,9 @@ function buildTools(region: string): Anthropic.Tool[] {
           instagram: {
             type: 'string',
             description:
-              'Handle without @ (e.g. "greatdividebrewing"). Infer from website URL if it ' +
-              'contains instagram.com/handle, otherwise derive from brewery name. Use null if unknown.',
+              'Handle without @ (e.g. "greatdividebrewing"). ' +
+              'ONLY set this if the website URL explicitly contains instagram.com/handle. ' +
+              'Do NOT guess or derive from the brewery name. Use null if not found in the URL.',
           },
         },
         required: ['name', 'address', 'phone', 'region', 'location'],
@@ -433,7 +439,7 @@ export async function runBreweryAgent(config: AgentConfig): Promise<number> {
    e. \`generate_and_upload_image\` — use the brewery_id returned from insert_brewery
    f. \`insert_brewery_hours\` — from the hours in get_place_details
 
-**Instagram:** extract from website URL if it's instagram.com/handle, otherwise derive from brewery name (lowercase, no spaces). Use null if truly unknown.
+**Instagram:** ONLY set if the website URL explicitly contains instagram.com/handle. Do NOT guess or derive from the brewery name — leave null if not found in the URL.
 
 **Location label:** use the neighborhood (e.g. "RiNo", "LoDo", "Five Points"). If get_neighborhood returns null, infer from the address.
 
