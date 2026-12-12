@@ -222,7 +222,7 @@ async function implGenerateAndUploadImage(
   supabase: SupabaseClient,
   dryRun: boolean,
 ): Promise<string | null> {
-  if (dryRun) return null
+  if (dryRun || !openai.apiKey) return null
 
   const prompt =
     `Stylized painterly illustration of a craft brewery taproom in the ${neighborhood} ` +

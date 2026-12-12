@@ -42,12 +42,17 @@ export async function POST(req: NextRequest) {
   if (!region?.trim()) return Response.json({ error: 'region is required' }, { status: 400 })
 
   // ── Env check ─────────────────────────────────────────────────────────────
+  // Match the same multi-name fallback pattern used in supabaseAdmin.ts
+  const serviceKey =
+    process.env.SUPABASE_SERVICE_ROLE_KEY ??
+    process.env.service_role ??
+    process.env.SERVICE_ROLE
+
   const missingVars = [
     ['ANTHROPIC_API_KEY', process.env.ANTHROPIC_API_KEY],
     ['GOOGLE_PLACES_API_KEY', process.env.GOOGLE_PLACES_API_KEY],
-    ['OPENAI_API_KEY', process.env.OPENAI_API_KEY],
     ['NEXT_PUBLIC_SUPABASE_URL', process.env.NEXT_PUBLIC_SUPABASE_URL],
-    ['SUPABASE_SERVICE_ROLE_KEY', process.env.SUPABASE_SERVICE_ROLE_KEY],
+    ['SUPABASE_SERVICE_ROLE_KEY / service_role', serviceKey],
   ]
     .filter(([, v]) => !v)
     .map(([k]) => k)
@@ -58,6 +63,9 @@ export async function POST(req: NextRequest) {
       { status: 500 },
     )
   }
+
+  // OPENAI_API_KEY is optional — images are skipped if not set
+  const openaiApiKey = process.env.OPENAI_API_KEY ?? ''
 
   // ── SSE stream ────────────────────────────────────────────────────────────
   const encoder = new TextEncoder()
@@ -72,9 +80,9 @@ export async function POST(req: NextRequest) {
         await runBreweryAgent({
           anthropicApiKey: process.env.ANTHROPIC_API_KEY!,
           googlePlacesApiKey: process.env.GOOGLE_PLACES_API_KEY!,
-          openaiApiKey: process.env.OPENAI_API_KEY!,
+          openaiApiKey,
           supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          supabaseServiceKey: process.env.SUPABASE_SERVICE_ROLE_KEY!,
+          supabaseServiceKey: serviceKey!,
           region,
           limit: Math.min(Math.max(1, limit), 50),
           dryRun: false,
