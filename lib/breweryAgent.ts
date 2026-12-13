@@ -358,16 +358,14 @@ async function implGenerateAndUploadImage(
   anthropic: Anthropic,
   supabase: SupabaseClient,
   dryRun: boolean,
+  onLog: (text: string) => void,
 ): Promise<string | null> {
   if (dryRun) return null
   if (!openai.apiKey) {
     throw new Error('OPENAI_API_KEY is not set — add it to Vercel env vars to enable image generation')
   }
 
-  // Use Claude Vision to describe the actual brewery's visual features from its
-  // Google Places photo, then inject that description as text into the OpenAI prompt.
-  // This is more reliable than passing the photo directly — image.edit() with a
-  // strong style prompt ignores the reference photo's specific architecture.
+  // Step 1: Claude Vision describes the actual brewery from its Google Places photo
   let visualDescription: string | null = null
   if (placeId) {
     const photoBase64 = await fetchFirstPlacePhotoBase64(placeId, googleKey)
@@ -376,7 +374,14 @@ async function implGenerateAndUploadImage(
     }
   }
 
+  if (visualDescription) {
+    onLog(`  vision description: ${visualDescription}`)
+  } else {
+    onLog(`  vision description: none (no photo found — using text-only prompt)`)
+  }
+
   const prompt = buildImagePrompt(breweryName, neighborhood, region, visualDescription)
+  onLog(`  image prompt: ${prompt}`)
 
   let gen: { data?: Array<{ b64_json?: string | null; url?: string | null }> }
 
@@ -802,6 +807,7 @@ Stop after adding ${limit} new breweries or when all reasonable search areas are
                 inp.brewery_id, inp.brewery_name, inp.neighborhood, inp.region,
                 inp.place_id ?? null, config.googlePlacesApiKey,
                 openaiClient, anthropicClient, supabaseClient, dryRun,
+                (text) => log(text, 'muted'),
               )
               result = { image_url: imageUrl, skipped: false }
               log(`  image ${imageUrl ? 'generated & uploaded ✓' : 'upload failed — brewery saved without image'}`, imageUrl ? 'accent' : 'error')
