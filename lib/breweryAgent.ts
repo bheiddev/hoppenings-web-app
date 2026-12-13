@@ -229,32 +229,26 @@ async function implInsertBrewery(
 }
 
 // ── Image prompt variation ────────────────────────────────────────────────────
-
-// Grounded, painterly styles — loose enough to feel hand-made, not so
-// stylized that they become generic stock-art.
-const IMAGE_STYLES = [
-  'loose painterly illustration, soft brushwork',
-  'warm gouache painting, textured paper feel',
-  'impressionist oil sketch, natural palette',
-  'muted watercolor with ink linework',
-  'editorial travel illustration, understated',
-]
+//
+// Target aesthetic: flat graphic illustration with bold color-blocked shapes —
+// like a vintage screen print or retro travel poster. Strong architecture,
+// silhouetted people, warm limited palette. NOT painterly or brushwork.
 
 const IMAGE_PERSPECTIVES = [
-  'exterior facade of the taproom from across the street',
-  'warm interior looking toward the bar from the entrance',
-  'outdoor patio seating area, late afternoon',
-  'corner of the taproom near the windows, empty stools',
-  'brewing area glimpsed through an open doorway',
-  'street-level view of the entrance on a quiet evening',
+  'street-level exterior view of the taproom facade, building fills the frame',
+  'rooftop or elevated patio with umbrellas and silhouetted guests',
+  'outdoor patio at dusk, string lights overhead, people gathered at tables',
+  'corner exterior of a brick taproom at night, warm light through large windows',
+  'interior looking toward the bar, exposed industrial ceiling, warm Edison bulbs',
+  'wide exterior shot from across the street, trees framing the building',
 ]
 
 const IMAGE_LIGHTING = [
-  'soft natural afternoon light',
-  'warm ambient evening glow, no harsh highlights',
-  'overcast daylight, even and calm',
-  'early evening, interior warmth against cooling outdoor light',
-  'golden late-afternoon side light',
+  'bright midday flat light, vivid deep-blue sky, strong shadows',
+  'warm golden hour, long side shadows, terracotta and amber tones',
+  'dramatic purple-orange dusk, string lights glowing, deep saturated sky',
+  'deep evening blue, warm amber interior glow through windows, street lamps on',
+  'early evening, sky shifting from blue to orange at the horizon',
 ]
 
 function pickRandom<T>(arr: T[]): T {
@@ -262,18 +256,20 @@ function pickRandom<T>(arr: T[]): T {
 }
 
 function buildImagePrompt(breweryName: string, neighborhood: string, region: string): string {
-  const style = pickRandom(IMAGE_STYLES)
   const perspective = pickRandom(IMAGE_PERSPECTIVES)
   const lighting = pickRandom(IMAGE_LIGHTING)
   return (
-    `${style}. ` +
-    `Scene: ${perspective} of a craft brewery in ${neighborhood}, ${region}. ` +
+    `Flat graphic illustration of a craft brewery in ${neighborhood}, ${region}. ` +
+    `Style: bold color-blocked shapes with clean geometric lines, like a vintage screen print or retro WPA travel poster. ` +
+    `Limited warm palette — terracotta, rust orange, deep amber, cream, and sky blue. ` +
+    `Scene: ${perspective}. ` +
     `Lighting: ${lighting}. ` +
-    `Atmosphere feels local and lived-in — specific to this place, not a generic taproom. ` +
-    `No beer glasses or pint glasses in the foreground. No hop garlands or decorative hops. ` +
-    `No barrels posed as props. No neon signs. No readable text, no logos. ` +
-    `Muted, natural color palette. Painterly and grounded. ` +
-    `Named for the character of "${breweryName}" but the image shows the space, not the brand.`
+    `Silhouetted or simply-rendered people add life to the scene. ` +
+    `Strong architectural composition — the building and space fill the frame. ` +
+    `No soft brushwork, no watercolor texture, no painterly strokes. ` +
+    `No beer glasses or pint glasses in frame. No hop garlands. No barrel props. ` +
+    `No readable text, no legible signage, no logos. ` +
+    `Named for the character of "${breweryName}" but shows the place, not the brand.`
   )
 }
 
@@ -324,43 +320,6 @@ async function fetchPlacePhotos(
   return files
 }
 
-/**
- * Fetch existing Colorado Springs brewery images from Supabase storage to use
- * as style anchors. These "show" the AI the visual language we want — grounded,
- * painterly, specific — before it sees the target brewery's photos.
- */
-async function fetchStyleAnchors(
-  supabase: SupabaseClient,
-  count = 2,
-): Promise<Awaited<ReturnType<typeof toFile>>[]> {
-  type ToFileResult = Awaited<ReturnType<typeof toFile>>
-
-  const { data: rows } = await supabase
-    .from('breweries')
-    .select('image_url')
-    .ilike('Region', '%Colorado Springs%')
-    .not('image_url', 'is', null)
-    .limit(count * 3) // fetch more than needed so we can shuffle
-
-  if (!rows || rows.length === 0) return []
-
-  // Shuffle so we don't always use the same breweries
-  const shuffled = [...rows].sort(() => Math.random() - 0.5).slice(0, count)
-
-  const files: ToFileResult[] = []
-  for (const row of shuffled) {
-    try {
-      const res = await fetch(row.image_url as string)
-      if (!res.ok) continue
-      const buf = Buffer.from(await res.arrayBuffer())
-      files.push(await toFile(buf, 'style-anchor.png', { type: 'image/png' }))
-    } catch {
-      // Skip any image that fails to load
-    }
-  }
-  return files
-}
-
 async function implGenerateAndUploadImage(
   breweryId: string,
   breweryName: string,
@@ -379,43 +338,37 @@ async function implGenerateAndUploadImage(
 
   const prompt = buildImagePrompt(breweryName, neighborhood, region)
 
-  // 1. Style anchors — 2 existing Colorado Springs images that define the
-  //    visual language we want (grounded, painterly, not generic stock-art).
-  // 2. Target brewery photos — real Google Places photos of this specific
-  //    brewery so the AI understands what the actual space looks like.
-  // Anchors go first so the model reads them as the style target.
-  const [styleAnchors, breweryPhotos] = await Promise.all([
-    fetchStyleAnchors(supabase),
-    placeId ? fetchPlacePhotos(placeId, googleKey) : Promise.resolve([]),
-  ])
-  const referenceImages = [...styleAnchors, ...breweryPhotos]
+  // The style is fully encoded in the prompt (flat graphic / screen-print aesthetic).
+  // We still fetch the brewery's own Google Places photos and pass them to images.edit()
+  // so the model has the actual building shape and colors as reference — but we're no
+  // longer mixing in style anchors from other breweries.
+  const breweryPhotos = placeId ? await fetchPlacePhotos(placeId, googleKey) : []
 
-  // Use images.edit when we have references (maintains visual consistency across
-  // the app while still varying style/perspective per brewery). Fall back to
-  // images.generate when no references exist yet (first brewery added).
   let gen: { data?: Array<{ b64_json?: string | null; url?: string | null }> }
   const imageParams = {
-    model: 'gpt-image-2.6-flare' as 'dall-e-3',
+    model: 'dall-e-3' as const,
     prompt,
     size: '1024x1024' as const,
+    quality: 'standard' as const,
     n: 1,
   }
 
   try {
-    if (referenceImages.length > 0) {
+    if (breweryPhotos.length > 0) {
+      // Pass the brewery's own photos so the model can reference the real building.
       gen = await openai.images.edit({
-        ...imageParams,
-        image: referenceImages as never,
+        model: 'dall-e-2' as const,
+        prompt,
+        image: breweryPhotos[0] as never,
+        n: 1,
+        size: '1024x1024' as const,
       })
     } else {
       gen = await openai.images.generate(imageParams)
     }
   } catch {
-    // Fall back to generate without references
-    gen = await openai.images.generate({
-      ...imageParams,
-      model: 'gpt-image-2.5-flare' as 'dall-e-3',
-    })
+    // Fall back to standard generation without reference images
+    gen = await openai.images.generate(imageParams)
   }
 
   // gpt-image models return base64 (b64_json), not a URL.
@@ -597,8 +550,8 @@ function buildTools(region: string): Anthropic.Tool[] {
               'Neighborhood label shown in the app, e.g. "RiNo", "LoDo", "Five Points", ' +
               '"Capitol Hill", "Highlands", "Sunnyside", "Baker". Falls back to region if null.',
           },
-          latitude: { type: 'number' },
-          longitude: { type: 'number' },
+          latitude: { type: 'number', description: 'Decimal latitude from get_place_details (the lat field)' },
+          longitude: { type: 'number', description: 'Decimal longitude from get_place_details (the lng field)' },
           instagram: {
             type: 'string',
             description:
@@ -608,7 +561,7 @@ function buildTools(region: string): Anthropic.Tool[] {
               'Use null if fetch_page found no instagram.com links.',
           },
         },
-        required: ['name', 'address', 'phone', 'region', 'location'],
+        required: ['name', 'address', 'phone', 'region', 'location', 'latitude', 'longitude'],
       },
     },
     {
