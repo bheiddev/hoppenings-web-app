@@ -278,6 +278,47 @@ async function implGenerateAndUploadImage(
   return signed.signedUrl
 }
 
+type FetchPageResult = {
+  url: string
+  instagram_handles: string[]   // handles extracted from instagram.com/… links
+  page_text: string             // first 3 000 chars of visible text (links + meta)
+}
+
+/**
+ * Fetch a public URL and return any Instagram handles found in the HTML
+ * plus a short text preview. Used to crawl brewery websites for social links.
+ */
+async function implFetchPage(url: string): Promise<FetchPageResult> {
+  const res = await fetch(url, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; HoppeningsBot/1.0)' },
+    redirect: 'follow',
+  })
+  if (!res.ok) throw new Error(`fetch_page HTTP ${res.status} for ${url}`)
+
+  const html = await res.text()
+
+  // Extract all instagram.com/HANDLE occurrences (ignore /p/ posts, /reel/, etc.)
+  const igMatches = [...html.matchAll(/instagram\.com\/([A-Za-z0-9_.]{1,30})\b/g)]
+  const handles = [
+    ...new Set(
+      igMatches
+        .map(m => m[1])
+        .filter(h => !['p', 'reel', 'stories', 'explore', 'accounts', 'shoppingbag'].includes(h)),
+    ),
+  ]
+
+  // Strip tags and compress whitespace for a readable text preview
+  const text = html
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 3000)
+
+  return { url, instagram_handles: handles, page_text: text }
+}
+
 async function implInsertBreweryHours(
   breweryId: string,
   hours: Record<string, string | null>,
@@ -356,6 +397,22 @@ function buildTools(region: string): Anthropic.Tool[] {
       },
     },
     {
+      name: 'fetch_page',
+      description:
+        'Fetch a public URL (brewery website, contact page, etc.) and return any ' +
+        'Instagram handles found in the page HTML plus a text preview. ' +
+        'Use this to crawl the brewery website for their Instagram handle ' +
+        'when get_place_details returns a website URL. ' +
+        'Also try fetching /contact or /about subpages if the homepage has no Instagram link.',
+      input_schema: {
+        type: 'object' as const,
+        properties: {
+          url: { type: 'string', description: 'Full URL to fetch, e.g. https://comradebrewing.com' },
+        },
+        required: ['url'],
+      },
+    },
+    {
       name: 'insert_brewery',
       description:
         'Insert a new brewery into the database. Generates a UUID automatically and returns it. ' +
@@ -380,8 +437,9 @@ function buildTools(region: string): Anthropic.Tool[] {
             type: 'string',
             description:
               'Handle without @ (e.g. "greatdividebrewing"). ' +
-              'ONLY set this if the website URL explicitly contains instagram.com/handle. ' +
-              'Do NOT guess or derive from the brewery name. Use null if not found in the URL.',
+              'Set from fetch_page results. ONLY use handles found by actually crawling the ' +
+              'brewery website — do NOT guess or derive from the brewery name. ' +
+              'Use null if fetch_page found no instagram.com links.',
           },
         },
         required: ['name', 'address', 'phone', 'region', 'location'],
@@ -390,8 +448,11 @@ function buildTools(region: string): Anthropic.Tool[] {
     {
       name: 'generate_and_upload_image',
       description:
-        'Generate a stylized painterly illustration using DALL-E 3, upload it to Supabase storage, ' +
-        'and update the brewery row with the signed URL. Call after insert_brewery.',
+        'REQUIRED after every insert_brewery call. ' +
+        'Generates a stylized painterly illustration using DALL-E 3, uploads it to Supabase storage, ' +
+        'and updates the brewery row with the signed URL. ' +
+        'You MUST call this for every brewery added — do not skip it or move to insert_brewery_hours ' +
+        'until this call completes (success or error).',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -454,18 +515,17 @@ export async function runBreweryAgent(config: AgentConfig): Promise<number> {
 - Brewery taprooms owned by a brewery located elsewhere (no on-site production)
 - Anything with "beer garden", "tap room" (of a non-brewing bar), or "bar & grill" in the name that doesn't brew
 
-**Workflow per brewery:**
+**Workflow per brewery — follow every step in order:**
 1. \`search_breweries\` to get a list (paginate with \`page_token\` as needed)
 2. For each OPERATIONAL result:
    a. Evaluate the name — if it sounds like a bar, beer garden, or non-brewing venue, skip it
    b. \`check_brewery_exists\` — review \`similar_breweries\` carefully; skip if any entry is clearly the same brewery or same location
-   c. \`get_place_details\` — phone, hours, lat/lng, website
+   c. \`get_place_details\` — phone, hours, lat/lng, website URL
    d. \`get_neighborhood\` — neighborhood from lat/lng
-   e. \`insert_brewery\` — region="${region}", location=neighborhood (fall back to "${region}" if null)
-   f. \`generate_and_upload_image\` — use brewery_id from insert_brewery
-   g. \`insert_brewery_hours\` — from hours in get_place_details
-
-**Instagram:** ONLY set if the website URL explicitly contains instagram.com/handle. Do NOT guess — leave null if not found.
+   e. **Instagram:** if \`get_place_details\` returned a website URL, call \`fetch_page\` on that URL to crawl for Instagram handles. If the homepage has no handles, also try fetching the /contact or /about subpage. Use the first handle found. If no handles found anywhere, set instagram to null.
+   f. \`insert_brewery\` — region="${region}", location=neighborhood (fall back to "${region}" if null), instagram from step e
+   g. **REQUIRED — do not skip:** \`generate_and_upload_image\` — call immediately after insert_brewery with the brewery_id. This step is mandatory. Even if it fails, log the error and continue to the next step.
+   h. \`insert_brewery_hours\` — from hours in get_place_details
 
 **Location label:** use the neighborhood (e.g. "RiNo", "LoDo", "Five Points"). If get_neighborhood returns null, infer from the address.
 
@@ -532,6 +592,17 @@ Stop after adding ${limit} new breweries or when results are exhausted.`,
               log(`  ⚠ similar brewery found — ${ce.similar_breweries.join('; ')}`, 'error')
             } else {
               log('  new brewery — not in database', 'muted')
+            }
+            break
+          }
+          case 'fetch_page': {
+            const inp = input as { url: string }
+            result = await implFetchPage(inp.url)
+            const fp = result as FetchPageResult
+            if (fp.instagram_handles.length > 0) {
+              log(`  instagram found: ${fp.instagram_handles.map(h => `@${h}`).join(', ')}`, 'accent')
+            } else {
+              log('  no instagram links found on page', 'muted')
             }
             break
           }
