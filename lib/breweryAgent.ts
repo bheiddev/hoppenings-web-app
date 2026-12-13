@@ -244,36 +244,38 @@ async function implGenerateAndUploadImage(
 
   const prompt =
     `Stylized painterly illustration of a craft brewery taproom in the ${neighborhood} ` +
-    `neighborhood of ${region}, Colorado. Warm atmospheric lighting, loose expressive ` +
+    `neighborhood of ${region}. Warm atmospheric lighting, loose expressive ` +
     `brushstroke style, cozy taproom interior or exterior scene with hop vines and wooden ` +
     `barrels. No readable text, no signs with words, no logos. Rich saturated colors, ` +
     `artistic and inviting. Inspired by the character of "${breweryName}".`
 
-  // Try DALL-E 3 first; fall back to DALL-E 2 if the account lacks access.
+  // Try gpt-image-2.6-flare (fast), fall back to gpt-image-2.5-flare.
+  // Both return base64 (b64_json) rather than a URL.
   let gen: Awaited<ReturnType<typeof openai.images.generate>>
   try {
     gen = await openai.images.generate({
-      model: 'dall-e-3',
+      model: 'gpt-image-2.6-flare' as 'dall-e-3',
       prompt,
       size: '1024x1024',
-      quality: 'standard',
       n: 1,
     })
   } catch {
     gen = await openai.images.generate({
-      model: 'dall-e-2',
+      model: 'gpt-image-2.5-flare' as 'dall-e-3',
       prompt,
       size: '1024x1024',
       n: 1,
     })
   }
 
+  // New gpt-image models return base64, not a URL.
+  const b64 = gen.data?.[0]?.b64_json
   const tempUrl = gen.data?.[0]?.url
-  if (!tempUrl) return null
+  if (!b64 && !tempUrl) return null
 
-  const imgRes = await fetch(tempUrl)
-  if (!imgRes.ok) return null
-  const imgBuffer = Buffer.from(await imgRes.arrayBuffer())
+  const imgBuffer = b64
+    ? Buffer.from(b64, 'base64')
+    : Buffer.from(await (await fetch(tempUrl!)).arrayBuffer())
 
   const path = `${breweryId}/brewery-${Date.now()}.png`
   const { error: upErr } = await supabase.storage
