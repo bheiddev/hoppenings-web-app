@@ -32,12 +32,38 @@ const REGION_TAB_ORDER: { slug: string; label: string }[] = [
   { slug: 'colorado-springs', label: 'Colorado Springs Content' },
   { slug: 'boulder-longmont', label: 'Boulder & Longmont Content' },
   { slug: 'fort-collins', label: 'Fort Collins Content' },
-  // Top US brewery cities
+  // Pacific Northwest
   { slug: 'portland-or', label: 'Portland, OR Content' },
-  { slug: 'san-diego', label: 'San Diego Content' },
-  { slug: 'asheville', label: 'Asheville Content' },
   { slug: 'seattle', label: 'Seattle Content' },
+  { slug: 'bend-or', label: 'Bend, OR Content' },
+  // California
+  { slug: 'san-diego', label: 'San Diego Content' },
+  // Mountain West
+  { slug: 'salt-lake-city', label: 'Salt Lake City Content' },
+  { slug: 'boise', label: 'Boise Content' },
+  { slug: 'albuquerque', label: 'Albuquerque Content' },
+  // Southeast
+  { slug: 'asheville', label: 'Asheville Content' },
+  { slug: 'richmond', label: 'Richmond Content' },
+  { slug: 'charlotte', label: 'Charlotte Content' },
+  { slug: 'raleigh', label: 'Raleigh Content' },
+  { slug: 'nashville', label: 'Nashville Content' },
+  { slug: 'tampa', label: 'Tampa Content' },
+  // Mid-Atlantic & Northeast
+  { slug: 'philadelphia', label: 'Philadelphia Content' },
+  { slug: 'boston', label: 'Boston Content' },
+  { slug: 'burlington-vt', label: 'Burlington, VT Content' },
+  // Midwest
+  { slug: 'chicago', label: 'Chicago Content' },
+  { slug: 'minneapolis', label: 'Minneapolis Content' },
+  { slug: 'milwaukee', label: 'Milwaukee Content' },
   { slug: 'grand-rapids', label: 'Grand Rapids Content' },
+  { slug: 'kalamazoo', label: 'Kalamazoo Content' },
+  { slug: 'cincinnati', label: 'Cincinnati Content' },
+  // South & Central
+  { slug: 'austin', label: 'Austin Content' },
+  { slug: 'pittsburgh', label: 'Pittsburgh Content' },
+  { slug: 'kansas-city', label: 'Kansas City Content' },
 ]
 
 function regionPanel(

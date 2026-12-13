@@ -26,12 +26,38 @@ export const CITY_CONFIG: Record<string, { name: string }> = {
   'boulder-longmont': { name: 'Boulder & Longmont' },
   denver: { name: 'Denver' },
   'castle-rock': { name: 'Castle Rock' },
-  // Top US brewery cities
+  // Pacific Northwest
   'portland-or': { name: 'Portland, OR' },
-  'san-diego': { name: 'San Diego' },
-  asheville: { name: 'Asheville' },
   seattle: { name: 'Seattle' },
+  'bend-or': { name: 'Bend, OR' },
+  // California
+  'san-diego': { name: 'San Diego' },
+  // Mountain West
+  'salt-lake-city': { name: 'Salt Lake City' },
+  boise: { name: 'Boise' },
+  albuquerque: { name: 'Albuquerque' },
+  // Southeast
+  asheville: { name: 'Asheville' },
+  richmond: { name: 'Richmond' },
+  charlotte: { name: 'Charlotte' },
+  raleigh: { name: 'Raleigh' },
+  nashville: { name: 'Nashville' },
+  tampa: { name: 'Tampa' },
+  // Mid-Atlantic & Northeast
+  philadelphia: { name: 'Philadelphia' },
+  boston: { name: 'Boston' },
+  'burlington-vt': { name: 'Burlington, VT' },
+  // Midwest
+  chicago: { name: 'Chicago' },
+  minneapolis: { name: 'Minneapolis' },
+  milwaukee: { name: 'Milwaukee' },
   'grand-rapids': { name: 'Grand Rapids' },
+  kalamazoo: { name: 'Kalamazoo' },
+  cincinnati: { name: 'Cincinnati' },
+  // South & Central
+  austin: { name: 'Austin' },
+  pittsburgh: { name: 'Pittsburgh' },
+  'kansas-city': { name: 'Kansas City' },
 }
 
 /** Keep familiar cities first on home / carousels; newer regions follow alphabetically. */
@@ -42,12 +68,38 @@ export const REGION_LINK_ORDER: string[] = [
   'boulder-longmont',
   'denver',
   'castle-rock',
-  // Top US brewery cities
+  // Pacific Northwest
   'portland-or',
-  'san-diego',
-  'asheville',
   'seattle',
+  'bend-or',
+  // California
+  'san-diego',
+  // Mountain West
+  'salt-lake-city',
+  'boise',
+  'albuquerque',
+  // Southeast
+  'asheville',
+  'richmond',
+  'charlotte',
+  'raleigh',
+  'nashville',
+  'tampa',
+  // Mid-Atlantic & Northeast
+  'philadelphia',
+  'boston',
+  'burlington-vt',
+  // Midwest
+  'chicago',
+  'minneapolis',
+  'milwaukee',
   'grand-rapids',
+  'kalamazoo',
+  'cincinnati',
+  // South & Central
+  'austin',
+  'pittsburgh',
+  'kansas-city',
 ]
 
 export const ACTIVITY_CONFIG: Record<ActivitySlug, { label: string; keywords: string[] }> = {
