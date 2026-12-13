@@ -278,37 +278,49 @@ function buildImagePrompt(breweryName: string, neighborhood: string, region: str
 }
 
 /**
- * Fetch up to `count` existing brewery image URLs from the database to use
- * as style references. Returns File objects ready for openai.images.edit().
+ * Fetch up to `count` real photos of the brewery from Google Places and
+ * return them as File objects ready for openai.images.edit().
+ * These are used as source material so the AI generates something that
+ * looks like the actual brewery rather than a generic taproom.
  */
-async function fetchReferenceImages(
-  supabase: SupabaseClient,
-  count = 4,
-): Promise<ReturnType<typeof toFile> extends Promise<infer T> ? T[] : never> {
+async function fetchPlacePhotos(
+  placeId: string,
+  googleKey: string,
+  count = 3,
+): Promise<Awaited<ReturnType<typeof toFile>>[]> {
   type ToFileResult = Awaited<ReturnType<typeof toFile>>
-  const { data } = await supabase
-    .from('breweries')
-    .select('image_url')
-    .not('image_url', 'is', null)
-    .limit(50)
 
-  if (!data || data.length === 0) return [] as ToFileResult[]
+  // Step 1: Get photo resource names from the place details
+  const detailRes = await fetch(`https://places.googleapis.com/v1/places/${placeId}`, {
+    headers: {
+      'X-Goog-Api-Key': googleKey,
+      'X-Goog-FieldMask': 'photos',
+    },
+  })
+  if (!detailRes.ok) return []
 
-  // Pick a random sample
-  const shuffled = [...data].sort(() => Math.random() - 0.5).slice(0, count)
+  const detail = (await detailRes.json()) as {
+    photos?: Array<{ name: string }>
+  }
+  const photoNames = (detail.photos ?? []).slice(0, count).map(p => p.name)
+  if (photoNames.length === 0) return []
+
+  // Step 2: Download each photo
   const files: ToFileResult[] = []
-
-  for (const row of shuffled) {
+  for (const photoName of photoNames) {
     try {
-      const res = await fetch(row.image_url as string)
-      if (!res.ok) continue
-      const buf = Buffer.from(await res.arrayBuffer())
-      files.push(await toFile(buf, 'reference.png', { type: 'image/png' }))
+      // The media endpoint redirects to the actual image — fetch follows it automatically
+      const photoRes = await fetch(
+        `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=1024&key=${googleKey}`,
+        { redirect: 'follow' },
+      )
+      if (!photoRes.ok) continue
+      const buf = Buffer.from(await photoRes.arrayBuffer())
+      files.push(await toFile(buf, 'reference.jpg', { type: 'image/jpeg' }))
     } catch {
-      // Skip unreachable images
+      // Skip any photo that fails to load
     }
   }
-
   return files
 }
 
@@ -317,6 +329,8 @@ async function implGenerateAndUploadImage(
   breweryName: string,
   neighborhood: string,
   region: string,
+  placeId: string | null,
+  googleKey: string,
   openai: OpenAI,
   supabase: SupabaseClient,
   dryRun: boolean,
@@ -328,8 +342,12 @@ async function implGenerateAndUploadImage(
 
   const prompt = buildImagePrompt(breweryName, neighborhood, region)
 
-  // Fetch existing brewery images to use as style references (up to 4).
-  const referenceImages = await fetchReferenceImages(supabase)
+  // Fetch real photos of this brewery from Google Places to use as source
+  // material — the AI uses these to understand what the actual place looks
+  // like and generates a stylized version rather than a generic taproom.
+  const referenceImages = placeId
+    ? await fetchPlacePhotos(placeId, googleKey)
+    : []
 
   // Use images.edit when we have references (maintains visual consistency across
   // the app while still varying style/perspective per brewery). Fall back to
@@ -556,7 +574,8 @@ function buildTools(region: string): Anthropic.Tool[] {
       name: 'generate_and_upload_image',
       description:
         'REQUIRED after every insert_brewery call. ' +
-        'Generates a stylized painterly illustration using DALL-E 3, uploads it to Supabase storage, ' +
+        'Fetches real photos of the brewery from Google Places, uses them as source material ' +
+        'to generate a unique stylized illustration, uploads it to Supabase storage, ' +
         'and updates the brewery row with the signed URL. ' +
         'You MUST call this for every brewery added — do not skip it or move to insert_brewery_hours ' +
         'until this call completes (success or error).',
@@ -567,8 +586,9 @@ function buildTools(region: string): Anthropic.Tool[] {
           brewery_name: { type: 'string' },
           neighborhood: { type: 'string', description: 'Neighborhood for the image prompt' },
           region: { type: 'string' },
+          place_id: { type: 'string', description: 'Google Places place_id — used to fetch real brewery photos as source material' },
         },
-        required: ['brewery_id', 'brewery_name', 'neighborhood', 'region'],
+        required: ['brewery_id', 'brewery_name', 'neighborhood', 'region', 'place_id'],
       },
     },
     {
@@ -623,7 +643,7 @@ export async function runBreweryAgent(config: AgentConfig): Promise<number> {
 3. \`get_neighborhood\` — from the lat/lng returned by \`get_place_details\`
 4. **Instagram:** if \`get_place_details\` returned a website URL, call \`fetch_page\` on that URL. If the homepage has no handles, also try /contact or /about. Use the first handle found; set null if none found anywhere.
 5. \`insert_brewery\` — region="${region}", location=neighborhood (fall back to "${region}" if null), instagram from step 4
-6. **REQUIRED — do not skip:** \`generate_and_upload_image\` immediately after insert_brewery. Even if it errors, continue to the next step.
+6. **REQUIRED — do not skip:** \`generate_and_upload_image\` immediately after insert_brewery. Pass brewery_id, brewery_name, neighborhood, region, and the place_id from the search results (this fetches real photos of the brewery to use as source material). Even if it errors, continue to the next step.
 7. \`insert_brewery_hours\` — from hours in \`get_place_details\`
 
 **Location label:** use the neighborhood (e.g. "RiNo", "LoDo", "Five Points"). If get_neighborhood returns null, infer from the address.`
@@ -749,15 +769,16 @@ Stop after adding ${limit} new breweries or when all reasonable search areas are
             break
           }
           case 'generate_and_upload_image': {
-            const inp = input as { brewery_id: string; brewery_name: string; neighborhood: string; region: string }
-            log('  generating image…', 'muted')
+            const inp = input as { brewery_id: string; brewery_name: string; neighborhood: string; region: string; place_id?: string }
+            log('  fetching brewery photos from Google Places…', 'muted')
             try {
               const imageUrl = await implGenerateAndUploadImage(
                 inp.brewery_id, inp.brewery_name, inp.neighborhood, inp.region,
+                inp.place_id ?? null, config.googlePlacesApiKey,
                 openaiClient, supabaseClient, dryRun,
               )
               result = { image_url: imageUrl, skipped: false }
-              log(`  image ${imageUrl ? 'uploaded ✓' : 'upload failed — brewery saved without image'}`, imageUrl ? 'accent' : 'error')
+              log(`  image ${imageUrl ? 'generated & uploaded ✓' : 'upload failed — brewery saved without image'}`, imageUrl ? 'accent' : 'error')
             } catch (imgErr) {
               // Image generation is non-blocking — brewery row is already saved.
               // Log clearly and continue; image can be uploaded manually via edit modal.
