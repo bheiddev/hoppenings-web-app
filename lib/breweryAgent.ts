@@ -234,21 +234,49 @@ async function implInsertBrewery(
 // like a vintage screen print or retro travel poster. Strong architecture,
 // silhouetted people, warm limited palette. NOT painterly or brushwork.
 
+// Each style pairs a visual treatment with a color palette so the rolled
+// combination feels intentional rather than random.
+const IMAGE_STYLES = [
+  {
+    treatment: 'flat graphic illustration, bold color-blocked shapes, vintage screen print',
+    palette: 'terracotta, rust orange, deep amber, cream, vivid sky blue',
+  },
+  {
+    treatment: 'retro WPA travel poster style, simplified geometric shapes, strong silhouettes',
+    palette: 'olive green, burnt sienna, cream, deep navy',
+  },
+  {
+    treatment: 'bold editorial graphic illustration, high contrast, clean flat fills',
+    palette: 'deep cobalt blue, warm amber, off-white, charcoal',
+  },
+  {
+    treatment: 'vintage risograph print aesthetic, layered flat color, slight grain texture',
+    palette: 'coral red, teal, cream, warm brown',
+  },
+  {
+    treatment: 'graphic novel panel style, strong outlines, flat bold color fills',
+    palette: 'deep burgundy, warm gold, slate blue, off-white',
+  },
+]
+
 const IMAGE_PERSPECTIVES = [
   'street-level exterior view of the taproom facade, building fills the frame',
-  'rooftop or elevated patio with umbrellas and silhouetted guests',
-  'outdoor patio at dusk, string lights overhead, people gathered at tables',
-  'corner exterior of a brick taproom at night, warm light through large windows',
-  'interior looking toward the bar, exposed industrial ceiling, warm Edison bulbs',
+  'corner exterior view of the building, two facades visible',
   'wide exterior shot from across the street, trees framing the building',
+  'rooftop or elevated patio with umbrellas and silhouetted guests',
+  'outdoor patio with string lights overhead, people gathered at tables',
+  'interior looking toward the bar, exposed industrial ceiling, warm Edison bulbs',
+  'corner exterior at night, warm amber light spilling through large windows',
 ]
 
 const IMAGE_LIGHTING = [
-  'bright midday flat light, vivid deep-blue sky, strong shadows',
-  'warm golden hour, long side shadows, terracotta and amber tones',
-  'dramatic purple-orange dusk, string lights glowing, deep saturated sky',
-  'deep evening blue, warm amber interior glow through windows, street lamps on',
-  'early evening, sky shifting from blue to orange at the horizon',
+  'bright midday flat light, vivid deep-blue sky, strong hard shadows',
+  'warm golden hour, long side shadows, everything bathed in amber',
+  'dramatic purple-orange dusk, string lights beginning to glow',
+  'deep evening blue hour, warm interior glow through windows, street lamps on',
+  'overcast afternoon, flat even light, muted sky',
+  'crisp clear morning, long shadows, cool blue-white light',
+  'nighttime, deep indigo sky, neon and warm tungsten light sources',
 ]
 
 function pickRandom<T>(arr: T[]): T {
@@ -256,20 +284,19 @@ function pickRandom<T>(arr: T[]): T {
 }
 
 function buildImagePrompt(breweryName: string, neighborhood: string, region: string): string {
+  const style = pickRandom(IMAGE_STYLES)
   const perspective = pickRandom(IMAGE_PERSPECTIVES)
   const lighting = pickRandom(IMAGE_LIGHTING)
   return (
-    `Flat graphic illustration of a craft brewery in ${neighborhood}, ${region}. ` +
-    `Style: bold color-blocked shapes with clean geometric lines, like a vintage screen print or retro WPA travel poster. ` +
-    `Limited warm palette — terracotta, rust orange, deep amber, cream, and sky blue. ` +
+    `${style.treatment} of "${breweryName}", a craft brewery in ${neighborhood}, ${region}. ` +
+    `Color palette: ${style.palette}. ` +
     `Scene: ${perspective}. ` +
     `Lighting: ${lighting}. ` +
+    `The brewery name "${breweryName}" appears on a sign on the exterior of the building — a marquee, painted wall sign, or mounted lettering that fits the architectural style. ` +
     `Silhouetted or simply-rendered people add life to the scene. ` +
     `Strong architectural composition — the building and space fill the frame. ` +
     `No soft brushwork, no watercolor texture, no painterly strokes. ` +
-    `No beer glasses or pint glasses in frame. No hop garlands. No barrel props. ` +
-    `No readable text, no legible signage, no logos. ` +
-    `Named for the character of "${breweryName}" but shows the place, not the brand.`
+    `No beer glasses or pint glasses in frame. No hop garlands. No barrel props.`
   )
 }
 
