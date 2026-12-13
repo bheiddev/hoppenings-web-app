@@ -230,33 +230,31 @@ async function implInsertBrewery(
 
 // ── Image prompt variation ────────────────────────────────────────────────────
 
+// Grounded, painterly styles — loose enough to feel hand-made, not so
+// stylized that they become generic stock-art.
 const IMAGE_STYLES = [
-  'loose impressionist oil painting',
-  'vintage travel poster illustration',
-  'warm watercolor painting',
-  'art deco graphic illustration',
-  'folk art painting with bold shapes',
-  'retro woodblock print style',
-  'expressive gouache illustration',
-  'cinematic concept art painting',
+  'loose painterly illustration, soft brushwork',
+  'warm gouache painting, textured paper feel',
+  'impressionist oil sketch, natural palette',
+  'muted watercolor with ink linework',
+  'editorial travel illustration, understated',
 ]
 
 const IMAGE_PERSPECTIVES = [
-  'exterior street-level view of the taproom facade',
-  'cozy interior taproom with a long wooden bar',
-  'sunlit beer garden with string lights and picnic tables',
-  'brewing floor with gleaming copper kettles and fermentation tanks',
-  'rooftop patio overlooking the city with pints in the foreground',
-  'intimate corner of the taproom, barstools and taps',
+  'exterior facade of the taproom from across the street',
+  'warm interior looking toward the bar from the entrance',
+  'outdoor patio seating area, late afternoon',
+  'corner of the taproom near the windows, empty stools',
+  'brewing area glimpsed through an open doorway',
+  'street-level view of the entrance on a quiet evening',
 ]
 
 const IMAGE_LIGHTING = [
-  'golden hour late afternoon light',
-  'warm evening glow with soft shadows',
-  'bright sunny midday atmosphere',
-  'moody overcast Pacific Northwest light',
-  'candlelit warm amber tones',
-  'blue-hour dusk with glowing interior lights',
+  'soft natural afternoon light',
+  'warm ambient evening glow, no harsh highlights',
+  'overcast daylight, even and calm',
+  'early evening, interior warmth against cooling outdoor light',
+  'golden late-afternoon side light',
 ]
 
 function pickRandom<T>(arr: T[]): T {
@@ -268,12 +266,14 @@ function buildImagePrompt(breweryName: string, neighborhood: string, region: str
   const perspective = pickRandom(IMAGE_PERSPECTIVES)
   const lighting = pickRandom(IMAGE_LIGHTING)
   return (
-    `${style} of a craft brewery in the ${neighborhood} neighborhood of ${region}. ` +
-    `Scene: ${perspective}. Lighting: ${lighting}. ` +
-    `Hop vines, wooden barrels, and craft beer culture visible. ` +
-    `No readable text, no signs with words, no logos. ` +
-    `Rich saturated colors, artistic and inviting. ` +
-    `Inspired by the character of "${breweryName}".`
+    `${style}. ` +
+    `Scene: ${perspective} of a craft brewery in ${neighborhood}, ${region}. ` +
+    `Lighting: ${lighting}. ` +
+    `Atmosphere feels local and lived-in — specific to this place, not a generic taproom. ` +
+    `No beer glasses or pint glasses in the foreground. No hop garlands or decorative hops. ` +
+    `No barrels posed as props. No neon signs. No readable text, no logos. ` +
+    `Muted, natural color palette. Painterly and grounded. ` +
+    `Named for the character of "${breweryName}" but the image shows the space, not the brand.`
   )
 }
 
@@ -324,6 +324,43 @@ async function fetchPlacePhotos(
   return files
 }
 
+/**
+ * Fetch existing Colorado Springs brewery images from Supabase storage to use
+ * as style anchors. These "show" the AI the visual language we want — grounded,
+ * painterly, specific — before it sees the target brewery's photos.
+ */
+async function fetchStyleAnchors(
+  supabase: SupabaseClient,
+  count = 2,
+): Promise<Awaited<ReturnType<typeof toFile>>[]> {
+  type ToFileResult = Awaited<ReturnType<typeof toFile>>
+
+  const { data: rows } = await supabase
+    .from('breweries')
+    .select('image_url')
+    .ilike('Region', '%Colorado Springs%')
+    .not('image_url', 'is', null)
+    .limit(count * 3) // fetch more than needed so we can shuffle
+
+  if (!rows || rows.length === 0) return []
+
+  // Shuffle so we don't always use the same breweries
+  const shuffled = [...rows].sort(() => Math.random() - 0.5).slice(0, count)
+
+  const files: ToFileResult[] = []
+  for (const row of shuffled) {
+    try {
+      const res = await fetch(row.image_url as string)
+      if (!res.ok) continue
+      const buf = Buffer.from(await res.arrayBuffer())
+      files.push(await toFile(buf, 'style-anchor.png', { type: 'image/png' }))
+    } catch {
+      // Skip any image that fails to load
+    }
+  }
+  return files
+}
+
 async function implGenerateAndUploadImage(
   breweryId: string,
   breweryName: string,
@@ -342,12 +379,16 @@ async function implGenerateAndUploadImage(
 
   const prompt = buildImagePrompt(breweryName, neighborhood, region)
 
-  // Fetch real photos of this brewery from Google Places to use as source
-  // material — the AI uses these to understand what the actual place looks
-  // like and generates a stylized version rather than a generic taproom.
-  const referenceImages = placeId
-    ? await fetchPlacePhotos(placeId, googleKey)
-    : []
+  // 1. Style anchors — 2 existing Colorado Springs images that define the
+  //    visual language we want (grounded, painterly, not generic stock-art).
+  // 2. Target brewery photos — real Google Places photos of this specific
+  //    brewery so the AI understands what the actual space looks like.
+  // Anchors go first so the model reads them as the style target.
+  const [styleAnchors, breweryPhotos] = await Promise.all([
+    fetchStyleAnchors(supabase),
+    placeId ? fetchPlacePhotos(placeId, googleKey) : Promise.resolve([]),
+  ])
+  const referenceImages = [...styleAnchors, ...breweryPhotos]
 
   // Use images.edit when we have references (maintains visual consistency across
   // the app while still varying style/perspective per brewery). Fall back to
@@ -370,7 +411,7 @@ async function implGenerateAndUploadImage(
       gen = await openai.images.generate(imageParams)
     }
   } catch {
-    // Fall back to previous model generation without references
+    // Fall back to generate without references
     gen = await openai.images.generate({
       ...imageParams,
       model: 'gpt-image-2.5-flare' as 'dall-e-3',
@@ -777,7 +818,7 @@ Stop after adding ${limit} new breweries or when all reasonable search areas are
           }
           case 'generate_and_upload_image': {
             const inp = input as { brewery_id: string; brewery_name: string; neighborhood: string; region: string; place_id?: string }
-            log('  fetching brewery photos from Google Places…', 'muted')
+            log('  fetching style anchors + brewery photos…', 'muted')
             try {
               const imageUrl = await implGenerateAndUploadImage(
                 inp.brewery_id, inp.brewery_name, inp.neighborhood, inp.region,
