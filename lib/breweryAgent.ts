@@ -4,7 +4,9 @@
  */
 
 import Anthropic from '@anthropic-ai/sdk'
-import OpenAI from 'openai'
+import OpenAI, { toFile } from 'openai'
+import fs from 'fs'
+import path from 'path'
 import { createClient, SupabaseClient } from '@supabase/supabase-js'
 
 // ── Event types streamed back to the caller ───────────────────────────────────
@@ -255,21 +257,13 @@ function pickRandom<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)]
 }
 
-function buildImagePrompt(
-  breweryName: string,
-  neighborhood: string,
-  region: string,
-  visualDescription: string | null,
-): string {
+function buildImagePrompt(breweryName: string, neighborhood: string, region: string): string {
   const perspective = pickRandom(IMAGE_PERSPECTIVES)
   const lighting = pickRandom(IMAGE_LIGHTING)
   return (
     `Flat graphic illustration of a craft brewery in ${neighborhood}, ${region}. ` +
     `Style: bold color-blocked shapes with clean geometric lines, like a vintage screen print or retro WPA travel poster. ` +
     `Limited warm palette — terracotta, rust orange, deep amber, cream, and sky blue. ` +
-    (visualDescription
-      ? `The brewery building looks like this: ${visualDescription} Render these specific architectural features in the illustration. `
-      : '') +
     `Scene: ${perspective}. ` +
     `Lighting: ${lighting}. ` +
     `Silhouetted or simply-rendered people add life to the scene. ` +
@@ -283,68 +277,63 @@ function buildImagePrompt(
 
 
 /**
- * Fetch the first Google Places photo for a brewery and return it as base64
- * so Claude Vision can describe it.
+ * Download up to `count` Google Places photos for a brewery.
+ * Saves each photo to ~/Desktop/brewery-debug/ for inspection, then returns
+ * them as File objects to pass to openai.images.edit().
  */
-async function fetchFirstPlacePhotoBase64(
+async function fetchPlacePhotos(
   placeId: string,
+  breweryName: string,
   googleKey: string,
-): Promise<string | null> {
+  count = 3,
+  onLog?: (text: string) => void,
+): Promise<Awaited<ReturnType<typeof toFile>>[]> {
   const detailRes = await fetch(`https://places.googleapis.com/v1/places/${placeId}`, {
     headers: { 'X-Goog-Api-Key': googleKey, 'X-Goog-FieldMask': 'photos' },
   })
-  if (!detailRes.ok) return null
+  if (!detailRes.ok) {
+    onLog?.(`  places photo lookup failed: HTTP ${detailRes.status}`)
+    return []
+  }
 
   const detail = (await detailRes.json()) as { photos?: Array<{ name: string }> }
-  const photoName = detail.photos?.[0]?.name
-  if (!photoName) return null
-
-  try {
-    const photoRes = await fetch(
-      `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=1024&key=${googleKey}`,
-      { redirect: 'follow' },
-    )
-    if (!photoRes.ok) return null
-    const buf = Buffer.from(await photoRes.arrayBuffer())
-    return buf.toString('base64')
-  } catch {
-    return null
+  const photoNames = (detail.photos ?? []).slice(0, count).map(p => p.name)
+  if (photoNames.length === 0) {
+    onLog?.(`  no photos found on this Place ID`)
+    return []
   }
-}
 
-/**
- * Use Claude Vision to describe a brewery's visual character from a photo.
- * Returns 1-2 sentences covering building material, exterior layout, and
- * distinctive features — injected into the OpenAI prompt so the generated
- * image reflects the actual place rather than a generic taproom.
- */
-async function describeBreweryFromPhoto(
-  photoBase64: string,
-  anthropic: Anthropic,
-): Promise<string | null> {
-  try {
-    const response = await anthropic.messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 120,
-      messages: [{
-        role: 'user',
-        content: [
-          {
-            type: 'image',
-            source: { type: 'base64', media_type: 'image/jpeg', data: photoBase64 },
-          },
-          {
-            type: 'text',
-            text: 'Describe the visual character of this brewery building in 1-2 short sentences for use in an image generation prompt. Be specific: mention building material (brick, wood, concrete, etc.), exterior layout (single-story, two-story, corner building, converted warehouse, etc.), notable architectural features (marquee sign, large windows, patio, rooftop deck, etc.), and color palette. Do not mention any text, signs, or the brewery name. Example: "Two-story red brick building with a wide horizontal canopy and sidewalk seating. Dark window frames, urban street-level frontage with minimal exterior decoration."',
-          },
-        ],
-      }],
-    })
-    const text = response.content[0]?.type === 'text' ? response.content[0].text.trim() : null
-    return text || null
-  } catch {
-    return null
+  // Create debug folder on desktop (best-effort — silently skipped in production)
+  const debugDir = path.join(process.env.HOME ?? '/tmp', 'Desktop', 'brewery-debug')
+  try { fs.mkdirSync(debugDir, { recursive: true }) } catch { /* ignore */ }
+
+  const safeName = breweryName.replace(/[^a-z0-9]+/gi, '-').toLowerCase()
+  const files: Awaited<ReturnType<typeof toFile>>[] = []
+
+  for (let i = 0; i < photoNames.length; i++) {
+    try {
+      const photoRes = await fetch(
+        `https://places.googleapis.com/v1/${photoNames[i]}/media?maxWidthPx=1024&key=${googleKey}`,
+        { redirect: 'follow' },
+      )
+      if (!photoRes.ok) {
+        onLog?.(`  photo ${i + 1}: HTTP ${photoRes.status} — skipped`)
+        continue
+      }
+      const buf = Buffer.from(await photoRes.arrayBuffer())
+
+      // Save locally so you can inspect exactly what gets sent to the image model
+      const localPath = path.join(debugDir, `${safeName}-${i + 1}.jpg`)
+      try { fs.writeFileSync(localPath, buf) } catch { /* ignore in production */ }
+      onLog?.(`  photo ${i + 1}: saved to ${localPath}`)
+
+      files.push(await toFile(buf, `photo-${i + 1}.jpg`, { type: 'image/jpeg' }))
+    } catch (err) {
+      onLog?.(`  photo ${i + 1}: error — ${String(err)}`)
+    }
   }
+
+  return files
 }
 
 async function implGenerateAndUploadImage(
@@ -355,7 +344,6 @@ async function implGenerateAndUploadImage(
   placeId: string | null,
   googleKey: string,
   openai: OpenAI,
-  anthropic: Anthropic,
   supabase: SupabaseClient,
   dryRun: boolean,
   onLog: (text: string) => void,
@@ -365,34 +353,39 @@ async function implGenerateAndUploadImage(
     throw new Error('OPENAI_API_KEY is not set — add it to Vercel env vars to enable image generation')
   }
 
-  // Step 1: Claude Vision describes the actual brewery from its Google Places photo
-  let visualDescription: string | null = null
-  if (placeId) {
-    const photoBase64 = await fetchFirstPlacePhotoBase64(placeId, googleKey)
-    if (photoBase64) {
-      visualDescription = await describeBreweryFromPhoto(photoBase64, anthropic)
-    }
-  }
+  const prompt = buildImagePrompt(breweryName, neighborhood, region)
+  onLog(`  prompt: ${prompt}`)
 
-  if (visualDescription) {
-    onLog(`  vision description: ${visualDescription}`)
-  } else {
-    onLog(`  vision description: none (no photo found — using text-only prompt)`)
-  }
+  // Fetch real brewery photos from Google Places to pass as source material.
+  // Photos are also saved to ~/Desktop/brewery-debug/ so you can inspect
+  // exactly what the image model receives.
+  const photos = placeId
+    ? await fetchPlacePhotos(placeId, breweryName, googleKey, 3, onLog)
+    : []
 
-  const prompt = buildImagePrompt(breweryName, neighborhood, region, visualDescription)
-  onLog(`  image prompt: ${prompt}`)
+  onLog(`  sending ${photos.length} photo(s) + prompt to image model`)
 
   let gen: { data?: Array<{ b64_json?: string | null; url?: string | null }> }
 
   try {
-    gen = await openai.images.generate({
-      model: 'gpt-image-1' as 'dall-e-3',
-      prompt,
-      size: '1024x1024' as const,
-      n: 1,
-    })
-  } catch {
+    if (photos.length > 0) {
+      gen = await openai.images.edit({
+        model: 'gpt-image-1' as 'dall-e-3',
+        prompt,
+        image: photos as never,
+        n: 1,
+        size: '1024x1024' as const,
+      })
+    } else {
+      gen = await openai.images.generate({
+        model: 'gpt-image-1' as 'dall-e-3',
+        prompt,
+        size: '1024x1024' as const,
+        n: 1,
+      })
+    }
+  } catch (err) {
+    onLog(`  gpt-image-1 failed (${String(err)}), falling back to generate`)
     gen = await openai.images.generate({
       model: 'gpt-image-2.6-flare' as 'dall-e-3',
       prompt,
@@ -801,12 +794,12 @@ Stop after adding ${limit} new breweries or when all reasonable search areas are
           }
           case 'generate_and_upload_image': {
             const inp = input as { brewery_id: string; brewery_name: string; neighborhood: string; region: string; place_id?: string }
-            log(`  describing brewery from photo${inp.place_id ? '' : ' (no place_id)'}…`, 'muted')
+            log(`  fetching photos${inp.place_id ? ` for place ${inp.place_id}` : ' (no place_id)'}…`, 'muted')
             try {
               const imageUrl = await implGenerateAndUploadImage(
                 inp.brewery_id, inp.brewery_name, inp.neighborhood, inp.region,
                 inp.place_id ?? null, config.googlePlacesApiKey,
-                openaiClient, anthropicClient, supabaseClient, dryRun,
+                openaiClient, supabaseClient, dryRun,
                 (text) => log(text, 'muted'),
               )
               result = { image_url: imageUrl, skipped: false }
