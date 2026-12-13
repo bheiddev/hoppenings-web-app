@@ -63,6 +63,7 @@ const REGION_TAB_ORDER: { slug: string; label: string }[] = [
   // South & Central
   { slug: 'austin', label: 'Austin Content' },
   { slug: 'pittsburgh', label: 'Pittsburgh Content' },
+  { slug: 'lehigh-valley', label: 'Lehigh Valley Content' },
   { slug: 'kansas-city', label: 'Kansas City Content' },
 ]
 

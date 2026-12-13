@@ -57,6 +57,7 @@ export const CITY_CONFIG: Record<string, { name: string }> = {
   // South & Central
   austin: { name: 'Austin' },
   pittsburgh: { name: 'Pittsburgh' },
+  'lehigh-valley': { name: 'Lehigh Valley' },
   'kansas-city': { name: 'Kansas City' },
 }
 
@@ -99,6 +100,7 @@ export const REGION_LINK_ORDER: string[] = [
   // South & Central
   'austin',
   'pittsburgh',
+  'lehigh-valley',
   'kansas-city',
 ]
 
