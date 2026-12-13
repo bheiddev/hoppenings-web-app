@@ -247,13 +247,24 @@ async function implGenerateAndUploadImage(
     `barrels. No readable text, no signs with words, no logos. Rich saturated colors, ` +
     `artistic and inviting. Inspired by the character of "${breweryName}".`
 
-  const gen = await openai.images.generate({
-    model: 'dall-e-3',
-    prompt,
-    size: '1024x1024',
-    quality: 'standard',
-    n: 1,
-  })
+  // Try DALL-E 3 first; fall back to DALL-E 2 if the account lacks access.
+  let gen: Awaited<ReturnType<typeof openai.images.generate>>
+  try {
+    gen = await openai.images.generate({
+      model: 'dall-e-3',
+      prompt,
+      size: '1024x1024',
+      quality: 'standard',
+      n: 1,
+    })
+  } catch {
+    gen = await openai.images.generate({
+      model: 'dall-e-2',
+      prompt,
+      size: '1024x1024',
+      n: 1,
+    })
+  }
 
   const tempUrl = gen.data?.[0]?.url
   if (!tempUrl) return null
