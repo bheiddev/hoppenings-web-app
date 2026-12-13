@@ -21,6 +21,7 @@ export function BreweryAgentControl({ regionLabel }: { regionLabel: string }) {
   const [runState, setRunState] = useState<RunState>('idle')
   const [logs, setLogs] = useState<LogLine[]>([])
   const [addedCount, setAddedCount] = useState(0)
+  const [addedNames, setAddedNames] = useState<string[]>([])
   const logContainerRef = useRef<HTMLDivElement>(null)
   const logBottomRef = useRef<HTMLDivElement>(null)
   const nextId = useRef(0)
@@ -38,6 +39,7 @@ export function BreweryAgentControl({ regionLabel }: { regionLabel: string }) {
     setRunState('running')
     setLogs([])
     setAddedCount(0)
+    setAddedNames([])
 
     const { data: { session } } = await supabase.auth.getSession()
     if (!session?.access_token) {
@@ -88,6 +90,7 @@ export function BreweryAgentControl({ regionLabel }: { regionLabel: string }) {
             addLog(event)
             if (event.type === 'done') {
               setAddedCount(event.added)
+              setAddedNames(event.names ?? [])
               setRunState('done')
               if (event.added > 0) {
                 // Refresh the page so new breweries appear
@@ -112,6 +115,7 @@ export function BreweryAgentControl({ regionLabel }: { regionLabel: string }) {
     setLogs([])
     setRunState('idle')
     setAddedCount(0)
+    setAddedNames([])
   }
 
   return (
@@ -240,9 +244,15 @@ export function BreweryAgentControl({ regionLabel }: { regionLabel: string }) {
               )}
 
               {runState === 'done' && (
-                <div className="mt-2 font-semibold" style={{ color: '#4ade80' }}>
-                  ✓ Done — {addedCount} {addedCount === 1 ? 'brewery' : 'breweries'} added to{' '}
-                  {regionLabel}
+                <div className="mt-2 space-y-1">
+                  <div className="font-semibold" style={{ color: '#4ade80' }}>
+                    ✓ Done — {addedCount} {addedCount === 1 ? 'brewery' : 'breweries'} added to {regionLabel}
+                  </div>
+                  {addedNames.map((name, i) => (
+                    <div key={i} className="text-xs pl-3" style={{ color: '#4ade80' }}>
+                      {i + 1}. {name}
+                    </div>
+                  ))}
                 </div>
               )}
 

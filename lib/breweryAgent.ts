@@ -12,7 +12,7 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js'
 export type AgentLogEvent =
   | { type: 'text'; text: string; level?: 'normal' | 'muted' | 'success' | 'error' | 'accent' }
   | { type: 'brewery_added'; name: string; location: string; count: number; limit: number }
-  | { type: 'done'; added: number; region: string }
+  | { type: 'done'; added: number; region: string; names: string[] }
   | { type: 'error'; message: string }
 
 export interface AgentConfig {
@@ -571,6 +571,7 @@ Stop after adding ${limit} new breweries or when all reasonable search areas are
   }
 
   let addedCount = 0
+  const addedNames: string[] = []
 
   while (true) {
     const response = await anthropicClient.messages.create({
@@ -647,6 +648,7 @@ Stop after adding ${limit} new breweries or when all reasonable search areas are
             const inp = input as Parameters<typeof implInsertBrewery>[0]
             const breweryId = await implInsertBrewery(inp, supabaseClient, dryRun)
             addedCount++
+            addedNames.push(inp.name)
             result = { brewery_id: breweryId }
             onEvent({ type: 'brewery_added', name: inp.name, location: inp.location, count: addedCount, limit })
             log(
@@ -708,6 +710,6 @@ Stop after adding ${limit} new breweries or when all reasonable search areas are
     if (addedCount >= limit) break
   }
 
-  onEvent({ type: 'done', added: addedCount, region })
+  onEvent({ type: 'done', added: addedCount, region, names: addedNames })
   return addedCount
 }
