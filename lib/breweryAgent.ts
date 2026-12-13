@@ -7,6 +7,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import OpenAI, { toFile } from 'openai'
 import fs from 'fs'
 import path from 'path'
+import os from 'os'
 import { createClient, SupabaseClient } from '@supabase/supabase-js'
 
 // ── Event types streamed back to the caller ───────────────────────────────────
@@ -304,7 +305,7 @@ async function fetchPlacePhotos(
   }
 
   // Create debug folder on desktop (best-effort — silently skipped in production)
-  const debugDir = path.join(process.env.HOME ?? '/tmp', 'Desktop', 'brewery-debug')
+  const debugDir = path.join(os.homedir(), 'Desktop', 'brewery-debug')
   try { fs.mkdirSync(debugDir, { recursive: true }) } catch { /* ignore */ }
 
   const safeName = breweryName.replace(/[^a-z0-9]+/gi, '-').toLowerCase()
@@ -367,25 +368,30 @@ async function implGenerateAndUploadImage(
 
   let gen: { data?: Array<{ b64_json?: string | null; url?: string | null }> }
 
+  // Try edit (with photos) on gpt-image-2.6-flare first since gpt-image-1
+  // doesn't exist on this account. Fall back to generate (no photos) only if
+  // the edit call itself errors.
   try {
     if (photos.length > 0) {
       gen = await openai.images.edit({
-        model: 'gpt-image-1' as 'dall-e-3',
+        model: 'gpt-image-2.6-flare' as 'dall-e-3',
         prompt,
         image: photos as never,
         n: 1,
         size: '1024x1024' as const,
       })
+      onLog(`  used images.edit with ${photos.length} photo(s)`)
     } else {
       gen = await openai.images.generate({
-        model: 'gpt-image-1' as 'dall-e-3',
+        model: 'gpt-image-2.6-flare' as 'dall-e-3',
         prompt,
         size: '1024x1024' as const,
         n: 1,
       })
+      onLog(`  used images.generate (no photos available)`)
     }
   } catch (err) {
-    onLog(`  gpt-image-1 failed (${String(err)}), falling back to generate`)
+    onLog(`  images.edit failed (${String(err)}), falling back to generate without photos`)
     gen = await openai.images.generate({
       model: 'gpt-image-2.6-flare' as 'dall-e-3',
       prompt,
