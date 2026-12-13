@@ -12,7 +12,7 @@ import {
   type BreweryDayKey,
 } from '@/components/BreweryHoursFields'
 import { ImageDropField } from '@/components/ImageDropField'
-import { updateBrewery, upsertBreweryHours, type BreweryHoursPayload } from '@/app/admin/actions'
+import { updateBrewery, upsertBreweryHours, deleteBrewery, type BreweryHoursPayload } from '@/app/admin/actions'
 import {
   formatDays,
   formatInstagramHref,
@@ -124,6 +124,7 @@ function BrewerySettingsModal({
   onClose: () => void
   onSaved: () => void
 }) {
+  const router = useRouter()
   const [name, setName] = useState(brewery.name)
   const [address, setAddress] = useState(brewery.address)
   const [phone, setPhone] = useState(brewery.phone)
@@ -149,6 +150,8 @@ function BrewerySettingsModal({
   })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   function setDayField(day: BreweryDayKey, field: 'open' | 'close', value: string) {
     setDayHours((prev) => ({ ...prev, [day]: { ...prev[day], [field]: value } }))
@@ -218,6 +221,26 @@ function BrewerySettingsModal({
       setError(err instanceof Error ? err.message : 'Failed to save brewery')
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function handleDelete() {
+    setDeleting(true)
+    setError(null)
+    try {
+      const result = await deleteBrewery(brewery.id)
+      if (!result?.ok) {
+        setError(result?.error ?? 'Failed to delete brewery')
+        setConfirmDelete(false)
+        return
+      }
+      onClose()
+      router.refresh()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete brewery')
+      setConfirmDelete(false)
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -430,14 +453,57 @@ function BrewerySettingsModal({
           ) : null}
 
           <div className="flex justify-end gap-2 pt-2">
-            <AdminButton variant="cancel" type="button" onClick={onClose} disabled={saving}>
+            <AdminButton variant="cancel" type="button" onClick={onClose} disabled={saving || deleting}>
               Cancel
             </AdminButton>
-            <AdminButton variant="save" type="submit" loading={saving}>
+            <AdminButton variant="save" type="submit" loading={saving} disabled={deleting}>
               Save
             </AdminButton>
           </div>
         </form>
+
+        {!customerFacing && (
+          <div
+            className="mt-6 pt-5 border-t"
+            style={{ borderColor: Colors.dividerLight }}
+          >
+            {confirmDelete ? (
+              <div className="space-y-3">
+                <p className="text-sm font-medium" style={{ color: Colors.error }}>
+                  Delete <strong>{brewery.name}</strong>? This will permanently remove the brewery,
+                  all its events, beer releases, hours, food trucks, and tap list. This cannot be undone.
+                </p>
+                <div className="flex gap-2">
+                  <AdminButton
+                    variant="cancel"
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    disabled={deleting}
+                  >
+                    Keep brewery
+                  </AdminButton>
+                  <AdminButton
+                    variant="delete"
+                    type="button"
+                    loading={deleting}
+                    onClick={handleDelete}
+                  >
+                    Yes, delete permanently
+                  </AdminButton>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="text-sm underline"
+                style={{ color: Colors.error }}
+              >
+                Delete brewery…
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

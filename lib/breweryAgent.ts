@@ -55,7 +55,7 @@ async function implSearchBreweries(
       'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.businessStatus,nextPageToken',
     },
     body: JSON.stringify({
-      textQuery: `craft brewery taproom in ${region} Colorado`,
+      textQuery: `microbrewery craft beer brewery in ${region}`,
       ...(pageToken ? { pageToken } : {}),
     }),
   })
@@ -169,9 +169,22 @@ async function implGetNeighborhood(lat: number, lng: number, googleKey: string):
   return null
 }
 
-async function implCheckBreweryExists(name: string, supabase: SupabaseClient): Promise<boolean> {
-  const { data } = await supabase.from('breweries').select('id').ilike('name', name).limit(1)
-  return (data?.length ?? 0) > 0
+async function implCheckBreweryExists(
+  name: string,
+  supabase: SupabaseClient,
+): Promise<{ already_exists: boolean; similar_breweries: string[] }> {
+  // Search by the first word to catch partial matches, e.g. "Cerebral Brewing"
+  // finds "Cerebral Brewing - Congress Park" that's already in the database.
+  const firstWord = name.split(/[\s\-,]+/)[0]
+  const { data } = await supabase
+    .from('breweries')
+    .select('name, location')
+    .ilike('name', `%${firstWord}%`)
+    .limit(10)
+  const matches = (data ?? []).map(
+    r => `${r.name as string}${r.location ? ` — ${r.location as string}` : ''}`,
+  )
+  return { already_exists: matches.length > 0, similar_breweries: matches }
 }
 
 async function implInsertBrewery(
@@ -328,11 +341,16 @@ function buildTools(region: string): Anthropic.Tool[] {
     },
     {
       name: 'check_brewery_exists',
-      description: 'Returns true if a brewery with this exact name is already in the Hoppenings database.',
+      description:
+        'Searches the Hoppenings database for breweries with a similar name. ' +
+        'Returns already_exists (bool) and similar_breweries (list of name — location strings). ' +
+        'Searches by the first word of the name so "Cerebral Brewing" will find ' +
+        '"Cerebral Brewing - Congress Park". If similar_breweries contains any entry ' +
+        'that is clearly the same brewery or location, skip it.',
       input_schema: {
         type: 'object' as const,
         properties: {
-          name: { type: 'string', description: 'Exact brewery name to check' },
+          name: { type: 'string', description: 'Brewery name to search for' },
         },
         required: ['name'],
       },
@@ -425,25 +443,33 @@ export async function runBreweryAgent(config: AgentConfig): Promise<number> {
   const messages: Anthropic.MessageParam[] = [
     {
       role: 'user',
-      content: `You are adding new breweries to the Hoppenings app for the **${region}** region of Colorado.
+      content: `You are adding new breweries to the Hoppenings app for the **${region}** region.
 
-**Goal:** Find up to ${limit} craft brewery taprooms that are OPERATIONAL, not already in the database, and add each one completely.
+**Brewery definition — STRICT:** Only add establishments that BREW their own beer on-premises and serve it. This means they have an actual production brewery on-site.
+
+**SKIP these (they do not qualify):**
+- Beer gardens, rooftop bars, or beer halls that serve other breweries' beer
+- Multi-tap bars or bottle shops
+- Restaurants or bars that happen to serve craft beer
+- Brewery taprooms owned by a brewery located elsewhere (no on-site production)
+- Anything with "beer garden", "tap room" (of a non-brewing bar), or "bar & grill" in the name that doesn't brew
 
 **Workflow per brewery:**
-1. \`search_breweries\` to get a list (use \`page_token\` to paginate when needed)
-2. For each result with \`business_status\` "OPERATIONAL":
-   a. \`check_brewery_exists\` — skip if already in the database
-   b. \`get_place_details\` — phone, hours, lat/lng, website
-   c. \`get_neighborhood\` — neighborhood name from lat/lng
-   d. \`insert_brewery\` — region="${region}", location=neighborhood (fall back to "${region}" if null)
-   e. \`generate_and_upload_image\` — use the brewery_id returned from insert_brewery
-   f. \`insert_brewery_hours\` — from the hours in get_place_details
+1. \`search_breweries\` to get a list (paginate with \`page_token\` as needed)
+2. For each OPERATIONAL result:
+   a. Evaluate the name — if it sounds like a bar, beer garden, or non-brewing venue, skip it
+   b. \`check_brewery_exists\` — review \`similar_breweries\` carefully; skip if any entry is clearly the same brewery or same location
+   c. \`get_place_details\` — phone, hours, lat/lng, website
+   d. \`get_neighborhood\` — neighborhood from lat/lng
+   e. \`insert_brewery\` — region="${region}", location=neighborhood (fall back to "${region}" if null)
+   f. \`generate_and_upload_image\` — use brewery_id from insert_brewery
+   g. \`insert_brewery_hours\` — from hours in get_place_details
 
-**Instagram:** ONLY set if the website URL explicitly contains instagram.com/handle. Do NOT guess or derive from the brewery name — leave null if not found in the URL.
+**Instagram:** ONLY set if the website URL explicitly contains instagram.com/handle. Do NOT guess — leave null if not found.
 
 **Location label:** use the neighborhood (e.g. "RiNo", "LoDo", "Five Points"). If get_neighborhood returns null, infer from the address.
 
-Stop after adding ${limit} new breweries or when results are exhausted. Report progress concisely.`,
+Stop after adding ${limit} new breweries or when results are exhausted.`,
     },
   ]
 
@@ -487,7 +513,10 @@ Stop after adding ${limit} new breweries or when results are exhausted. Report p
           }
           case 'get_place_details': {
             result = await implGetPlaceDetails((input as { place_id: string }).place_id, config.googlePlacesApiKey)
-            log(`  ${(result as PlaceDetails).name}`, 'muted')
+            const pd = result as PlaceDetails
+            const websiteNote = pd.website ? `  website: ${pd.website}` : '  no website found'
+            log(`  ${pd.name}`, 'muted')
+            log(websiteNote, 'muted')
             break
           }
           case 'get_neighborhood': {
@@ -498,7 +527,12 @@ Stop after adding ${limit} new breweries or when results are exhausted. Report p
           }
           case 'check_brewery_exists': {
             result = await implCheckBreweryExists((input as { name: string }).name, supabaseClient)
-            log(`  ${result ? 'already exists — skipping' : 'new brewery'}`, 'muted')
+            const ce = result as Awaited<ReturnType<typeof implCheckBreweryExists>>
+            if (ce.already_exists) {
+              log(`  ⚠ similar brewery found — ${ce.similar_breweries.join('; ')}`, 'error')
+            } else {
+              log('  new brewery — not in database', 'muted')
+            }
             break
           }
           case 'insert_brewery': {
@@ -507,6 +541,10 @@ Stop after adding ${limit} new breweries or when results are exhausted. Report p
             addedCount++
             result = { brewery_id: breweryId }
             onEvent({ type: 'brewery_added', name: inp.name, location: inp.location, count: addedCount, limit })
+            log(
+              inp.instagram ? `  instagram: @${inp.instagram}` : '  instagram: not found (left blank)',
+              inp.instagram ? 'accent' : 'muted',
+            )
             break
           }
           case 'generate_and_upload_image': {
@@ -524,7 +562,14 @@ Stop after adding ${limit} new breweries or when results are exhausted. Report p
             const { brewery_id, ...hours } = input as { brewery_id: string } & Record<string, string | null>
             await implInsertBreweryHours(brewery_id, hours, supabaseClient, dryRun)
             result = { ok: true }
-            log('  hours saved', 'muted')
+            const days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+            const daysWithHours = days.filter(d => hours[`${d}_open`])
+            const closedDays = days.filter(d => !hours[`${d}_open`])
+            log(
+              `  hours saved: ${daysWithHours.length} day(s) open` +
+              (closedDays.length ? ` (closed: ${closedDays.join(', ')})` : ''),
+              'muted',
+            )
             break
           }
           default:
