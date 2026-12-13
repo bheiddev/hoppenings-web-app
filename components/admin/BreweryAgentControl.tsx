@@ -11,12 +11,12 @@ type LogLine = AgentLogEvent & { id: number }
 
 type RunState = 'idle' | 'running' | 'done' | 'error'
 
-const LIMIT_OPTIONS = [3, 5, 10, 20]
+const LIMIT_OPTIONS = [1, 3, 5, 10, 20]
 
 export function BreweryAgentControl({ regionLabel }: { regionLabel: string }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
-  const [limit, setLimit] = useState(5)
+  const [limit, setLimit] = useState(1)
   const [placeIdsText, setPlaceIdsText] = useState('')
   const [runState, setRunState] = useState<RunState>('idle')
   const [logs, setLogs] = useState<LogLine[]>([])

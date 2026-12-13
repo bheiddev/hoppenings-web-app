@@ -5,9 +5,6 @@
 
 import Anthropic from '@anthropic-ai/sdk'
 import OpenAI, { toFile } from 'openai'
-import fs from 'fs'
-import path from 'path'
-import os from 'os'
 import { createClient, SupabaseClient } from '@supabase/supabase-js'
 
 // ── Event types streamed back to the caller ───────────────────────────────────
@@ -279,13 +276,15 @@ function buildImagePrompt(breweryName: string, neighborhood: string, region: str
 
 /**
  * Download up to `count` Google Places photos for a brewery.
- * Saves each photo to ~/Desktop/brewery-debug/ for inspection, then returns
- * them as File objects to pass to openai.images.edit().
+ * Uploads each photo to Supabase storage under brewery-images/debug/ and logs
+ * a signed URL so you can open it in a browser and see exactly what the image
+ * model receives as source material.
  */
 async function fetchPlacePhotos(
   placeId: string,
   breweryName: string,
   googleKey: string,
+  supabase: SupabaseClient,
   count = 3,
   onLog?: (text: string) => void,
 ): Promise<Awaited<ReturnType<typeof toFile>>[]> {
@@ -304,10 +303,6 @@ async function fetchPlacePhotos(
     return []
   }
 
-  // Create debug folder on desktop (best-effort — silently skipped in production)
-  const debugDir = path.join(os.homedir(), 'Desktop', 'brewery-debug')
-  try { fs.mkdirSync(debugDir, { recursive: true }) } catch { /* ignore */ }
-
   const safeName = breweryName.replace(/[^a-z0-9]+/gi, '-').toLowerCase()
   const files: Awaited<ReturnType<typeof toFile>>[] = []
 
@@ -323,10 +318,19 @@ async function fetchPlacePhotos(
       }
       const buf = Buffer.from(await photoRes.arrayBuffer())
 
-      // Save locally so you can inspect exactly what gets sent to the image model
-      const localPath = path.join(debugDir, `${safeName}-${i + 1}.jpg`)
-      try { fs.writeFileSync(localPath, buf) } catch { /* ignore in production */ }
-      onLog?.(`  photo ${i + 1}: saved to ${localPath}`)
+      // Upload to Supabase so you can open the URL and see exactly what gets sent
+      const debugPath = `debug/${safeName}-${i + 1}.jpg`
+      const { error: upErr } = await supabase.storage
+        .from('brewery-images')
+        .upload(debugPath, buf, { contentType: 'image/jpeg', upsert: true })
+      if (!upErr) {
+        const { data: signed } = await supabase.storage
+          .from('brewery-images')
+          .createSignedUrl(debugPath, 60 * 60 * 24) // 24h link
+        onLog?.(`  photo ${i + 1}: ${signed?.signedUrl ?? '(signed URL failed)'}`)
+      } else {
+        onLog?.(`  photo ${i + 1}: fetched (debug upload failed: ${upErr.message})`)
+      }
 
       files.push(await toFile(buf, `photo-${i + 1}.jpg`, { type: 'image/jpeg' }))
     } catch (err) {
@@ -361,7 +365,7 @@ async function implGenerateAndUploadImage(
   // Photos are also saved to ~/Desktop/brewery-debug/ so you can inspect
   // exactly what the image model receives.
   const photos = placeId
-    ? await fetchPlacePhotos(placeId, breweryName, googleKey, 3, onLog)
+    ? await fetchPlacePhotos(placeId, breweryName, googleKey, supabase, 3, onLog)
     : []
 
   onLog(`  sending ${photos.length} photo(s) + prompt to image model`)
