@@ -4,7 +4,7 @@
  */
 
 import Anthropic from '@anthropic-ai/sdk'
-import OpenAI from 'openai'
+import OpenAI, { toFile } from 'openai'
 import { createClient, SupabaseClient } from '@supabase/supabase-js'
 
 // ── Event types streamed back to the caller ───────────────────────────────────
@@ -228,6 +228,90 @@ async function implInsertBrewery(
   return id
 }
 
+// ── Image prompt variation ────────────────────────────────────────────────────
+
+const IMAGE_STYLES = [
+  'loose impressionist oil painting',
+  'vintage travel poster illustration',
+  'warm watercolor painting',
+  'art deco graphic illustration',
+  'folk art painting with bold shapes',
+  'retro woodblock print style',
+  'expressive gouache illustration',
+  'cinematic concept art painting',
+]
+
+const IMAGE_PERSPECTIVES = [
+  'exterior street-level view of the taproom facade',
+  'cozy interior taproom with a long wooden bar',
+  'sunlit beer garden with string lights and picnic tables',
+  'brewing floor with gleaming copper kettles and fermentation tanks',
+  'rooftop patio overlooking the city with pints in the foreground',
+  'intimate corner of the taproom, barstools and taps',
+]
+
+const IMAGE_LIGHTING = [
+  'golden hour late afternoon light',
+  'warm evening glow with soft shadows',
+  'bright sunny midday atmosphere',
+  'moody overcast Pacific Northwest light',
+  'candlelit warm amber tones',
+  'blue-hour dusk with glowing interior lights',
+]
+
+function pickRandom<T>(arr: T[]): T {
+  return arr[Math.floor(Math.random() * arr.length)]
+}
+
+function buildImagePrompt(breweryName: string, neighborhood: string, region: string): string {
+  const style = pickRandom(IMAGE_STYLES)
+  const perspective = pickRandom(IMAGE_PERSPECTIVES)
+  const lighting = pickRandom(IMAGE_LIGHTING)
+  return (
+    `${style} of a craft brewery in the ${neighborhood} neighborhood of ${region}. ` +
+    `Scene: ${perspective}. Lighting: ${lighting}. ` +
+    `Hop vines, wooden barrels, and craft beer culture visible. ` +
+    `No readable text, no signs with words, no logos. ` +
+    `Rich saturated colors, artistic and inviting. ` +
+    `Inspired by the character of "${breweryName}".`
+  )
+}
+
+/**
+ * Fetch up to `count` existing brewery image URLs from the database to use
+ * as style references. Returns File objects ready for openai.images.edit().
+ */
+async function fetchReferenceImages(
+  supabase: SupabaseClient,
+  count = 4,
+): Promise<ReturnType<typeof toFile> extends Promise<infer T> ? T[] : never> {
+  type ToFileResult = Awaited<ReturnType<typeof toFile>>
+  const { data } = await supabase
+    .from('breweries')
+    .select('image_url')
+    .not('image_url', 'is', null)
+    .limit(50)
+
+  if (!data || data.length === 0) return [] as ToFileResult[]
+
+  // Pick a random sample
+  const shuffled = [...data].sort(() => Math.random() - 0.5).slice(0, count)
+  const files: ToFileResult[] = []
+
+  for (const row of shuffled) {
+    try {
+      const res = await fetch(row.image_url as string)
+      if (!res.ok) continue
+      const buf = Buffer.from(await res.arrayBuffer())
+      files.push(await toFile(buf, 'reference.png', { type: 'image/png' }))
+    } catch {
+      // Skip unreachable images
+    }
+  }
+
+  return files
+}
+
 async function implGenerateAndUploadImage(
   breweryId: string,
   breweryName: string,
@@ -242,33 +326,40 @@ async function implGenerateAndUploadImage(
     throw new Error('OPENAI_API_KEY is not set — add it to Vercel env vars to enable image generation')
   }
 
-  const prompt =
-    `Stylized painterly illustration of a craft brewery taproom in the ${neighborhood} ` +
-    `neighborhood of ${region}. Warm atmospheric lighting, loose expressive ` +
-    `brushstroke style, cozy taproom interior or exterior scene with hop vines and wooden ` +
-    `barrels. No readable text, no signs with words, no logos. Rich saturated colors, ` +
-    `artistic and inviting. Inspired by the character of "${breweryName}".`
+  const prompt = buildImagePrompt(breweryName, neighborhood, region)
 
-  // Try gpt-image-2.6-flare (fast), fall back to gpt-image-2.5-flare.
-  // Both return base64 (b64_json) rather than a URL.
-  let gen: Awaited<ReturnType<typeof openai.images.generate>>
+  // Fetch existing brewery images to use as style references (up to 4).
+  const referenceImages = await fetchReferenceImages(supabase)
+
+  // Use images.edit when we have references (maintains visual consistency across
+  // the app while still varying style/perspective per brewery). Fall back to
+  // images.generate when no references exist yet (first brewery added).
+  let gen: { data?: Array<{ b64_json?: string | null; url?: string | null }> }
+  const imageParams = {
+    model: 'gpt-image-2.6-flare' as 'dall-e-3',
+    prompt,
+    size: '1024x1024' as const,
+    n: 1,
+  }
+
   try {
-    gen = await openai.images.generate({
-      model: 'gpt-image-2.6-flare' as 'dall-e-3',
-      prompt,
-      size: '1024x1024',
-      n: 1,
-    })
+    if (referenceImages.length > 0) {
+      gen = await openai.images.edit({
+        ...imageParams,
+        image: referenceImages as never,
+      })
+    } else {
+      gen = await openai.images.generate(imageParams)
+    }
   } catch {
+    // Fall back to previous model generation without references
     gen = await openai.images.generate({
+      ...imageParams,
       model: 'gpt-image-2.5-flare' as 'dall-e-3',
-      prompt,
-      size: '1024x1024',
-      n: 1,
     })
   }
 
-  // New gpt-image models return base64, not a URL.
+  // gpt-image models return base64 (b64_json), not a URL.
   const b64 = gen.data?.[0]?.b64_json
   const tempUrl = gen.data?.[0]?.url
   if (!b64 && !tempUrl) return null
