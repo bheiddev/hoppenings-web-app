@@ -23,6 +23,8 @@ export interface AgentConfig {
   supabaseServiceKey: string
   region: string
   limit: number
+  /** When provided, skip search and process only these Google Place IDs. */
+  placeIds?: string[]
   dryRun?: boolean
   onEvent: (event: AgentLogEvent) => void
 }
@@ -501,7 +503,7 @@ function buildTools(region: string): Anthropic.Tool[] {
 // ── Main agent runner ─────────────────────────────────────────────────────────
 
 export async function runBreweryAgent(config: AgentConfig): Promise<number> {
-  const { region, limit, dryRun = false, onEvent } = config
+  const { region, limit, placeIds, dryRun = false, onEvent } = config
 
   const log = (text: string, level: AgentLogEvent & { type: 'text' } extends { level?: infer L } ? L : never = 'normal') =>
     onEvent({ type: 'text', text, level })
@@ -512,37 +514,53 @@ export async function runBreweryAgent(config: AgentConfig): Promise<number> {
 
   const TOOLS = buildTools(region)
 
-  const messages: Anthropic.MessageParam[] = [
-    {
-      role: 'user',
-      content: `You are adding new breweries to the Hoppenings app for the **${region}** region.
-
-**Brewery definition — STRICT:** Only add establishments that BREW their own beer on-premises and serve it. This means they have an actual production brewery on-site.
+  const sharedRules = `**Brewery definition — STRICT:** Only add establishments that BREW their own beer on-premises and serve it.
 
 **SKIP these (they do not qualify):**
 - Beer gardens, rooftop bars, or beer halls that serve other breweries' beer
 - Multi-tap bars or bottle shops
 - Restaurants or bars that happen to serve craft beer
-- Brewery taprooms owned by a brewery located elsewhere (no on-site production)
+- Rotating taprooms that feature guest breweries (no on-site production)
 - Anything with "beer garden", "tap room" (of a non-brewing bar), or "bar & grill" in the name that doesn't brew
 
-**Workflow per brewery — follow every step in order:**
-1. \`search_breweries\` to get a list (paginate with \`page_token\` as needed)
-2. For each OPERATIONAL result:
-   a. Evaluate the name — if it sounds like a bar, beer garden, or non-brewing venue, skip it
-   b. \`check_brewery_exists\` — review \`similar_breweries\` carefully; skip if any entry is clearly the same brewery or same location
-   c. \`get_place_details\` — phone, hours, lat/lng, website URL
-   d. \`get_neighborhood\` — neighborhood from lat/lng
-   e. **Instagram:** if \`get_place_details\` returned a website URL, call \`fetch_page\` on that URL to crawl for Instagram handles. If the homepage has no handles, also try fetching the /contact or /about subpage. Use the first handle found. If no handles found anywhere, set instagram to null.
-   f. \`insert_brewery\` — region="${region}", location=neighborhood (fall back to "${region}" if null), instagram from step e
-   g. **REQUIRED — do not skip:** \`generate_and_upload_image\` — call immediately after insert_brewery with the brewery_id. This step is mandatory. Even if it fails, log the error and continue to the next step.
-   h. \`insert_brewery_hours\` — from hours in get_place_details
+**Per-brewery workflow — follow every step in order:**
+1. \`check_brewery_exists\` — if similar_breweries contains a clearly matching entry, skip it
+2. Evaluate the name from \`get_place_details\` — if it's a bar/garden/non-brewery, skip it
+3. \`get_neighborhood\` — from the lat/lng returned by \`get_place_details\`
+4. **Instagram:** if \`get_place_details\` returned a website URL, call \`fetch_page\` on that URL. If the homepage has no handles, also try /contact or /about. Use the first handle found; set null if none found anywhere.
+5. \`insert_brewery\` — region="${region}", location=neighborhood (fall back to "${region}" if null), instagram from step 4
+6. **REQUIRED — do not skip:** \`generate_and_upload_image\` immediately after insert_brewery. Even if it errors, continue to the next step.
+7. \`insert_brewery_hours\` — from hours in \`get_place_details\`
 
-**Location label:** use the neighborhood (e.g. "RiNo", "LoDo", "Five Points"). If get_neighborhood returns null, infer from the address.
+**Location label:** use the neighborhood (e.g. "RiNo", "LoDo", "Five Points"). If get_neighborhood returns null, infer from the address.`
 
-Stop after adding ${limit} new breweries or when results are exhausted.`,
-    },
+  const userMessage = placeIds && placeIds.length > 0
+    ? `You are adding new breweries to the Hoppenings app for the **${region}** region.
+
+You have been given a pre-compiled list of ${placeIds.length} Google Place IDs to process. Do NOT call \`search_breweries\`. Instead, work through each Place ID in this list:
+
+${placeIds.map((id, i) => `${i + 1}. ${id}`).join('\n')}
+
+For each Place ID, start with \`get_place_details\` (using that place_id) then follow the per-brewery workflow below.
+
+${sharedRules}
+
+Stop after adding ${limit} new breweries or when all Place IDs have been processed.`
+    : `You are adding new breweries to the Hoppenings app for the **${region}** region.
+
+Start by calling \`search_breweries\` to get a list (paginate with \`page_token\` as needed), then for each OPERATIONAL result follow the per-brewery workflow below.
+
+${sharedRules}
+
+Stop after adding ${limit} new breweries or when results are exhausted.`
+
+  const messages: Anthropic.MessageParam[] = [
+    { role: 'user', content: userMessage },
   ]
+
+  if (placeIds && placeIds.length > 0) {
+    log(`Processing ${placeIds.length} Place IDs (skipping search)`, 'accent')
+  }
 
   let addedCount = 0
 

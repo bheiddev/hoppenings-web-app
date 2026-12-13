@@ -17,6 +17,7 @@ export function BreweryAgentControl({ regionLabel }: { regionLabel: string }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [limit, setLimit] = useState(5)
+  const [placeIdsText, setPlaceIdsText] = useState('')
   const [runState, setRunState] = useState<RunState>('idle')
   const [logs, setLogs] = useState<LogLine[]>([])
   const [addedCount, setAddedCount] = useState(0)
@@ -52,7 +53,13 @@ export function BreweryAgentControl({ regionLabel }: { regionLabel: string }) {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ region: regionLabel, limit }),
+        body: JSON.stringify({
+          region: regionLabel,
+          limit,
+          placeIds: placeIdsText.trim()
+            ? placeIdsText.split(/[\n,]+/).map(s => s.trim()).filter(Boolean)
+            : undefined,
+        }),
       })
 
       if (!res.ok) {
@@ -140,46 +147,72 @@ export function BreweryAgentControl({ regionLabel }: { regionLabel: string }) {
         <>
           {/* Controls */}
           <div
-            className="flex flex-wrap items-center gap-4 pt-1 pb-3 border-t"
+            className="flex flex-col gap-4 pt-1 pb-3 border-t"
             style={{ borderColor: Colors.dividerLight }}
           >
-            <div className="flex items-center gap-2">
-              <label
-                className="text-sm font-medium shrink-0"
-                style={{ color: Colors.textPrimary }}
-              >
-                Add up to
+            {/* Place IDs textarea */}
+            <div className="space-y-1">
+              <label className="text-sm font-medium" style={{ color: Colors.textPrimary }}>
+                Google Place IDs{' '}
+                <span className="font-normal" style={{ color: Colors.textSecondary }}>
+                  — optional. Paste one per line to skip search and process specific breweries.
+                </span>
               </label>
-              <select
-                value={limit}
-                onChange={e => setLimit(Number(e.target.value))}
+              <textarea
+                value={placeIdsText}
+                onChange={e => setPlaceIdsText(e.target.value)}
                 disabled={runState === 'running'}
-                className="text-sm rounded border px-2 py-1"
-                style={{ borderColor: Colors.border, color: Colors.textPrimary }}
-              >
-                {LIMIT_OPTIONS.map(n => (
-                  <option key={n} value={n}>
-                    {n} {n === 1 ? 'brewery' : 'breweries'}
-                  </option>
-                ))}
-              </select>
+                placeholder={'ChIJYWO6GxB5bIcR0C3amGQv8ZI\nChIJ-7H-hOB4bIcRK66PVgt580c\n…'}
+                rows={4}
+                className="w-full text-xs font-mono rounded border px-2 py-1.5 resize-y"
+                style={{ borderColor: Colors.border, color: Colors.textPrimary, backgroundColor: Colors.surface }}
+              />
+              {placeIdsText.trim() && (
+                <p className="text-xs" style={{ color: Colors.textSecondary }}>
+                  {placeIdsText.split(/[\n,]+/).map(s => s.trim()).filter(Boolean).length} Place ID(s) — search will be skipped
+                </p>
+              )}
             </div>
 
-            <div className="flex items-center gap-2">
-              <AdminButton
-                variant="add"
-                loading={runState === 'running'}
-                disabled={runState === 'running'}
-                onClick={handleRun}
-              >
-                {runState === 'running' ? 'Running…' : runState === 'done' ? 'Run again' : 'Run agent'}
-              </AdminButton>
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2">
+                <label
+                  className="text-sm font-medium shrink-0"
+                  style={{ color: Colors.textPrimary }}
+                >
+                  Add up to
+                </label>
+                <select
+                  value={limit}
+                  onChange={e => setLimit(Number(e.target.value))}
+                  disabled={runState === 'running'}
+                  className="text-sm rounded border px-2 py-1"
+                  style={{ borderColor: Colors.border, color: Colors.textPrimary }}
+                >
+                  {LIMIT_OPTIONS.map(n => (
+                    <option key={n} value={n}>
+                      {n} {n === 1 ? 'brewery' : 'breweries'}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-              {runState !== 'idle' && (
-                <AdminButton variant="cancel" onClick={handleClose}>
-                  {runState === 'running' ? 'Cancel' : 'Clear'}
+              <div className="flex items-center gap-2">
+                <AdminButton
+                  variant="add"
+                  loading={runState === 'running'}
+                  disabled={runState === 'running'}
+                  onClick={handleRun}
+                >
+                  {runState === 'running' ? 'Running…' : runState === 'done' ? 'Run again' : 'Run agent'}
                 </AdminButton>
-              )}
+
+                {runState !== 'idle' && (
+                  <AdminButton variant="cancel" onClick={handleClose}>
+                    {runState === 'running' ? 'Cancel' : 'Clear'}
+                  </AdminButton>
+                )}
+              </div>
             </div>
           </div>
 

@@ -38,7 +38,11 @@ export async function POST(req: NextRequest) {
   if (!isAdmin) return Response.json({ error: 'Forbidden' }, { status: 403 })
 
   // ── Parse body ────────────────────────────────────────────────────────────
-  const { region, limit = 10 } = (await req.json()) as { region?: string; limit?: number }
+  const { region, limit = 10, placeIds } = (await req.json()) as {
+    region?: string
+    limit?: number
+    placeIds?: string[]
+  }
   if (!region?.trim()) return Response.json({ error: 'region is required' }, { status: 400 })
 
   // ── Env check ─────────────────────────────────────────────────────────────
@@ -85,6 +89,7 @@ export async function POST(req: NextRequest) {
           supabaseServiceKey: serviceKey!,
           region,
           limit: Math.min(Math.max(1, limit), 50),
+          placeIds: Array.isArray(placeIds) ? placeIds.filter(Boolean) : undefined,
           dryRun: false,
           onEvent: send,
         })
