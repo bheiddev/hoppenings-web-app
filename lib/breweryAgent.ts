@@ -683,8 +683,10 @@ Stop after adding ${limit} new breweries or when all reasonable search areas are
 
   let addedCount = 0
   const addedNames: string[] = []
+  let turnCount = 0
+  const MAX_TURNS = 120  // safety ceiling — prevents runaway loops
 
-  while (true) {
+  while (turnCount++ < MAX_TURNS) {
     const response = await anthropicClient.messages.create({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 4096,
@@ -756,11 +758,16 @@ Stop after adding ${limit} new breweries or when all reasonable search areas are
             break
           }
           case 'insert_brewery': {
+            if (addedCount >= limit) {
+              result = { error: `Limit of ${limit} already reached. Do NOT insert more breweries. Call generate_and_upload_image and insert_brewery_hours for any breweries you just inserted, then stop.` }
+              log(`  insert blocked — limit already reached`, 'error')
+              break
+            }
             const inp = input as Parameters<typeof implInsertBrewery>[0]
             const breweryId = await implInsertBrewery(inp, supabaseClient, dryRun)
             addedCount++
             addedNames.push(inp.name)
-            result = { brewery_id: breweryId }
+            result = { brewery_id: breweryId, limit_remaining: limit - addedCount }
             onEvent({ type: 'brewery_added', name: inp.name, location: inp.location, count: addedCount, limit })
             log(
               inp.instagram ? `  instagram: @${inp.instagram}` : '  instagram: not found (left blank)',
@@ -818,8 +825,6 @@ Stop after adding ${limit} new breweries or when all reasonable search areas are
     if (toolResults.length > 0) {
       messages.push({ role: 'user', content: toolResults })
     }
-
-    if (addedCount >= limit) break
   }
 
   onEvent({ type: 'done', added: addedCount, region, names: addedNames })
