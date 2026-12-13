@@ -1130,9 +1130,8 @@ export async function upsertBreweryHours(breweryId: string, hours: BreweryHoursP
  *   2. events_base            — no cascade defined (brewery_id NOT NULL)
  *   3. beer_releases_base     — no cascade defined (brewery_id NOT NULL)
  *   4. food_trucks            — no cascade defined
- *   5. tap_list               — no cascade defined
- *   6. profile_staff_breweries — many-to-many join; cascade unclear
- *   7. profiles.staff_brewery_id — nullify staff link
+ *   5. profile_staff_breweries — many-to-many join; cascade unclear
+ *   6. profiles.staff_brewery_id — nullify staff link
  *   8. breweries              — Postgres CASCADE handles the rest:
  *                                push_notification_requests, brewery_admin_branding,
  *                                happy_hour_deals, social_posts.owner_brewery_id (SET NULL),
@@ -1171,14 +1170,7 @@ export async function deleteBrewery(breweryId: string) {
     .eq('brewery_id', breweryId)
   if (foodTrucksErr) return { ok: false as const, error: `food_trucks: ${foodTrucksErr.message}` }
 
-  // 5. tap_list
-  const { error: tapListErr } = await admin!
-    .from('tap_list')
-    .delete()
-    .eq('brewery_id', breweryId)
-  if (tapListErr) return { ok: false as const, error: `tap_list: ${tapListErr.message}` }
-
-  // 6. profile_staff_breweries (many-to-many)
+  // 5. profile_staff_breweries (many-to-many)
   const { error: staffBreweriesErr } = await admin!
     .from('profile_staff_breweries')
     .delete()
