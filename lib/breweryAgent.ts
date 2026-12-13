@@ -650,12 +650,21 @@ Stop after adding ${limit} new breweries or when results are exhausted.`
           case 'generate_and_upload_image': {
             const inp = input as { brewery_id: string; brewery_name: string; neighborhood: string; region: string }
             log('  generating image…', 'muted')
-            const imageUrl = await implGenerateAndUploadImage(
-              inp.brewery_id, inp.brewery_name, inp.neighborhood, inp.region,
-              openaiClient, supabaseClient, dryRun,
-            )
-            result = { image_url: imageUrl }
-            log(`  image ${imageUrl ? 'uploaded' : 'failed'}`, imageUrl ? 'accent' : 'error')
+            try {
+              const imageUrl = await implGenerateAndUploadImage(
+                inp.brewery_id, inp.brewery_name, inp.neighborhood, inp.region,
+                openaiClient, supabaseClient, dryRun,
+              )
+              result = { image_url: imageUrl, skipped: false }
+              log(`  image ${imageUrl ? 'uploaded ✓' : 'upload failed — brewery saved without image'}`, imageUrl ? 'accent' : 'error')
+            } catch (imgErr) {
+              // Image generation is non-blocking — brewery row is already saved.
+              // Log clearly and continue; image can be uploaded manually via edit modal.
+              const msg = String(imgErr)
+              result = { image_url: null, skipped: true, error: msg }
+              log(`  image skipped: ${msg}`, 'error')
+              log('  brewery saved without image — upload manually via edit modal', 'muted')
+            }
             break
           }
           case 'insert_brewery_hours': {
