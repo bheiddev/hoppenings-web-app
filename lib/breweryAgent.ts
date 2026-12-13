@@ -356,13 +356,14 @@ function buildTools(region: string): Anthropic.Tool[] {
     {
       name: 'search_breweries',
       description:
-        'Search Google Places for craft brewery taprooms in a Colorado region. ' +
+        'Search Google Places for craft breweries by location. ' +
         'Returns up to 20 results per page, filters out CLOSED_PERMANENTLY listings. ' +
-        'Use next_page_token for additional pages (required 2.5s delay is handled automatically).',
+        'Use next_page_token for additional pages. ' +
+        'Pass any location string — city, suburb, or neighborhood — e.g. "Denver", "Aurora Colorado", "Highlands Ranch Colorado", "Golden Colorado".',
       input_schema: {
         type: 'object' as const,
         properties: {
-          region: { type: 'string', description: 'Region to search, e.g. "Denver"' },
+          region: { type: 'string', description: 'Location to search, e.g. "Denver" or "Aurora Colorado"' },
           page_token: { type: 'string', description: 'next_page_token from a previous search call' },
         },
         required: ['region'],
@@ -548,13 +549,18 @@ For each Place ID, start with \`get_place_details\` (using that place_id) then f
 ${sharedRules}
 
 Stop after adding ${limit} new breweries or when all Place IDs have been processed.`
-    : `You are adding new breweries to the Hoppenings app for the **${region}** region.
+    : `You are adding new breweries to the Hoppenings app for the **${region}** region (this includes the full metro area, not just the city limits).
 
-Start by calling \`search_breweries\` to get a list (paginate with \`page_token\` as needed), then for each OPERATIONAL result follow the per-brewery workflow below.
+**Search strategy — follow in order:**
+1. Search \`${region}\` and paginate through all pages
+2. If all results are already in the database or exhausted and you still haven't reached the limit, use your knowledge of the ${region} metro area to identify suburbs and neighborhoods, then search each one separately. Examples for a city like Denver: "Highlands Ranch Colorado", "Aurora Colorado", "Golden Colorado", "Lakewood Colorado", "Arvada Colorado", "Westminster Colorado", "Englewood Colorado", "Littleton Colorado", "Broomfield Colorado". Adapt the list based on the actual metro area.
+3. Keep searching new sub-areas until you reach the limit or have exhausted reasonable options.
+
+For each OPERATIONAL result found, follow the per-brewery workflow below.
 
 ${sharedRules}
 
-Stop after adding ${limit} new breweries or when results are exhausted.`
+Stop after adding ${limit} new breweries or when all reasonable search areas are exhausted.`
 
   const messages: Anthropic.MessageParam[] = [
     { role: 'user', content: userMessage },
