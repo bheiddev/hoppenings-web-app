@@ -477,11 +477,16 @@ async function implInsertBreweryHours(
   dryRun: boolean,
 ): Promise<void> {
   if (dryRun) return
-  // Use insert (not upsert) — brewery_hours has no unique constraint on brewery_id,
-  // and this is always a new brewery row so there is nothing to conflict with.
+  // Strip any keys whose value is the literal string "null" — Claude Haiku
+  // sometimes passes "null" as a string instead of omitting the key, which
+  // causes a Postgres time parse error.
+  const cleaned: Record<string, string | null> = {}
+  for (const [k, v] of Object.entries(hours)) {
+    cleaned[k] = (v === 'null' || v === '') ? null : v
+  }
   const { error } = await supabase
     .from('brewery_hours')
-    .insert({ brewery_id: breweryId, ...hours })
+    .insert({ brewery_id: breweryId, ...cleaned })
   if (error) throw new Error(`insert_brewery_hours: ${error.message}`)
 }
 
