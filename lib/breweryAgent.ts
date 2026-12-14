@@ -266,7 +266,7 @@ async function selectBestPhotoIndex(
 
   try {
     const response = await anthropic.messages.create({
-      model: 'claude-haiku-4-5-20251001',
+      model: 'claude-haiku-5-5',
       max_tokens: 16,
       messages: [{
         role: 'user',
@@ -732,7 +732,7 @@ Stop after adding ${limit} new breweries or when all reasonable search areas are
 
   while (turnCount++ < MAX_TURNS) {
     const response = await anthropicClient.messages.create({
-      model: 'claude-haiku-4-5-20251001',
+      model: 'claude-haiku-5-5',
       max_tokens: 4096,
       tools: TOOLS,
       messages,
