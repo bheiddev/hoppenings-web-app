@@ -180,12 +180,14 @@ async function implCheckBreweryExists(
   const firstWord = name.split(/[\s\-,]+/)[0]
   const { data } = await supabase
     .from('breweries')
-    .select('name, location')
+    .select('name, location, Region')
     .ilike('name', `%${firstWord}%`)
     .limit(10)
-  const matches = (data ?? []).map(
-    r => `${r.name as string}${r.location ? ` — ${r.location as string}` : ''}`,
-  )
+  const matches = (data ?? []).map(r => {
+    const loc = r.location ? ` — ${r.location as string}` : ''
+    const region = r.Region ? ` [${r.Region as string}]` : ''
+    return `${r.name as string}${loc}${region}`
+  })
   return { already_exists: matches.length > 0, similar_breweries: matches }
 }
 
@@ -556,10 +558,11 @@ function buildTools(region: string): Anthropic.Tool[] {
       name: 'check_brewery_exists',
       description:
         'Searches the Hoppenings database for breweries with a similar name. ' +
-        'Returns already_exists (bool) and similar_breweries (list of name — location strings). ' +
+        'Returns already_exists (bool) and similar_breweries (list of "name — location [Region]" strings). ' +
         'Searches by the first word of the name so "Cerebral Brewing" will find ' +
-        '"Cerebral Brewing - Congress Park". If similar_breweries contains any entry ' +
-        'that is clearly the same brewery or location, skip it.',
+        '"Cerebral Brewing - Congress Park". IMPORTANT: check the [Region] tag on each result — ' +
+        'a brewery with the same name in a different region or state is NOT a duplicate. ' +
+        'Only skip if the name AND region clearly match the brewery you are about to add.',
       input_schema: {
         type: 'object' as const,
         properties: {
