@@ -376,9 +376,9 @@ async function implGenerateAndUploadImage(
   const t0 = Date.now()
   try {
     if (selectedFile) {
-      onLog(`  calling images.edit (gpt-image-2.5-flare, medium, 1536x1024)…`)
+      onLog(`  calling images.edit (gpt-image-2.6-flare, medium, 1536x1024)…`)
       gen = await openai.images.edit({
-        model: 'gpt-image-2.5-flare' as 'dall-e-3',
+        model: 'gpt-image-2.6-flare' as 'dall-e-3',
         prompt,
         image: selectedFile as never,
         n: 1,
@@ -388,9 +388,9 @@ async function implGenerateAndUploadImage(
       onLog(`  images.edit completed in ${Date.now() - t0}ms`)
     } else {
       const fallbackPrompt = `Flat graphic illustration of a craft brewery taproom interior or exterior in ${neighborhood}, ${region}. Simplified colors, clean graphic edges, flat fills.`
-      onLog(`  calling images.generate (gpt-image-2.5-flare, medium, 1536x1024, no photos)…`)
+      onLog(`  calling images.generate (gpt-image-2.6-flare, medium, 1536x1024, no photos)…`)
       gen = await openai.images.generate({
-        model: 'gpt-image-2.5-flare' as 'dall-e-3',
+        model: 'gpt-image-2.6-flare' as 'dall-e-3',
         prompt: fallbackPrompt,
         size: '1536x1024' as never,
         quality: 'medium' as never,
@@ -667,7 +667,7 @@ export async function runBreweryAgent(config: AgentConfig): Promise<number> {
     onEvent({ type: 'text', text, level })
 
   const anthropicClient = new Anthropic({ apiKey: config.anthropicApiKey })
-  const openaiClient = new OpenAI({ apiKey: config.openaiApiKey })
+  const openaiClient = new OpenAI({ apiKey: config.openaiApiKey, timeout: 240_000 })
   const supabaseClient = createClient(config.supabaseUrl, config.supabaseServiceKey)
 
   const TOOLS = buildTools(region)
