@@ -67,20 +67,26 @@ const REGION_TAB_ORDER: { slug: string; label: string }[] = [
   { slug: 'kansas-city', label: 'Kansas City Content' },
 ]
 
-function regionPanel(
+function regionTab(
   bucket: RegionBucket | undefined,
   byRegion: Map<string, BreweryWithData[]>,
+  slug: string,
   tabLabel: string,
-) {
+): AdminHomeTab {
   const regionBreweries = bucket ? (byRegion.get(bucket.normKey) ?? []) : []
   const regionLabel = bucket?.displayLabel ?? tabLabel.replace(/ Content$/, '')
-  return (
-    <RegionAdminPanel
-      regionBreweries={regionBreweries}
-      regionLabel={regionLabel}
-      sectionHeading={bucket?.sectionHeading ?? `${regionLabel} Breweries`}
-    />
-  )
+  return {
+    id: `region:${slug}`,
+    label: tabLabel,
+    count: regionBreweries.length,
+    panel: (
+      <RegionAdminPanel
+        regionBreweries={regionBreweries}
+        regionLabel={regionLabel}
+        sectionHeading={bucket?.sectionHeading ?? `${regionLabel} Breweries`}
+      />
+    ),
+  }
 }
 
 /** Full platform content-admin home (server-rendered data). */
@@ -173,20 +179,16 @@ export async function PlatformAdminHome() {
       label: 'Brewery Staff',
       panel: <BreweryStaffSection rows={staffProfiles.rows} error={staffProfiles.error} />,
     },
-    ...REGION_TAB_ORDER.map(({ slug, label }) => ({
-      id: `region:${slug}`,
-      label,
-      panel: regionPanel(bucketBySlug.get(slug), byRegion, label),
-    })),
+    ...REGION_TAB_ORDER.map(({ slug, label }) =>
+      regionTab(bucketBySlug.get(slug), byRegion, slug, label)
+    ),
   ]
 
   for (const bucket of regionBuckets) {
     if (REGION_TAB_ORDER.some((r) => r.slug === bucket.slug)) continue
-    tabs.push({
-      id: `region:${bucket.slug}`,
-      label: `${bucket.displayLabel} Content`,
-      panel: regionPanel(bucket, byRegion, `${bucket.displayLabel} Content`),
-    })
+    tabs.push(
+      regionTab(bucket, byRegion, bucket.slug, `${bucket.displayLabel} Content`),
+    )
   }
 
   return <AdminHomeTopTabs tabs={tabs} defaultTabId="mobile" />

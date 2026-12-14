@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useStaffTheme } from '@/components/admin/StaffTheme'
 
 const TAB_STORAGE_KEY = 'hoppenings-admin-home-tab'
@@ -9,6 +9,8 @@ export type AdminHomeTab = {
   id: string
   label: string
   panel: ReactNode
+  /** Brewery count — shown in the region dropdown. */
+  count?: number
 }
 
 function readStoredTab(validIds: Set<string>, fallback: string): string {
@@ -54,7 +56,26 @@ export function AdminHomeTopTabs({
 
   const active = tabs.find((t) => t.id === tab) ?? tabs[0]
   const { colors } = useStaffTheme()
+  const [regionOpen, setRegionOpen] = useState(false)
+  const dropdownRef = useRef<HTMLDivElement>(null)
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    if (!regionOpen) return
+    function handleClick(e: MouseEvent) {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setRegionOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClick)
+    return () => document.removeEventListener('mousedown', handleClick)
+  }, [regionOpen])
+
   if (!active) return null
+
+  const regularTabs = tabs.filter((t) => !t.id.startsWith('region:'))
+  const regionTabs = tabs.filter((t) => t.id.startsWith('region:'))
+  const activeRegion = regionTabs.find((t) => t.id === active.id)
 
   return (
     <div className="mb-10">
@@ -63,7 +84,7 @@ export function AdminHomeTopTabs({
         role="tablist"
         aria-label="Content Admin overview"
       >
-        {tabs.map((t) => {
+        {regularTabs.map((t) => {
           const selected = t.id === active.id
           return (
             <button
@@ -84,6 +105,72 @@ export function AdminHomeTopTabs({
             </button>
           )
         })}
+
+        {regionTabs.length > 0 && (
+          <div ref={dropdownRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setRegionOpen((o) => !o)}
+              className="px-4 py-2 text-sm font-semibold border transition-opacity hover:opacity-90 flex items-center gap-2"
+              style={{
+                borderColor: activeRegion ? colors.primaryDark : colors.divider,
+                backgroundColor: activeRegion ? colors.primaryDark : colors.surface,
+                color: activeRegion ? colors.onPrimary : colors.textDark,
+                fontFamily: 'var(--font-fjalla-one)',
+              }}
+            >
+              {activeRegion
+                ? activeRegion.label.replace(/ Content$/, '')
+                : 'Regions'}
+              <span style={{ fontSize: 10, opacity: 0.75 }}>▾</span>
+            </button>
+
+            {regionOpen && (
+              <div
+                className="absolute left-0 top-full mt-1 z-50 rounded border overflow-y-auto"
+                style={{
+                  backgroundColor: colors.surface,
+                  borderColor: colors.divider,
+                  minWidth: 240,
+                  maxHeight: 480,
+                  boxShadow: '0 4px 16px rgba(0,0,0,0.15)',
+                }}
+              >
+                {regionTabs.map((t) => {
+                  const selected = t.id === active.id
+                  const regionName = t.label.replace(/ Content$/, '')
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => { selectTab(t.id); setRegionOpen(false) }}
+                      className="w-full text-left px-4 py-2 text-sm flex items-center justify-between gap-4 hover:opacity-80"
+                      style={{
+                        backgroundColor: selected ? colors.primaryDark : 'transparent',
+                        color: selected ? colors.onPrimary : colors.textDark,
+                        fontFamily: 'var(--font-fjalla-one)',
+                        fontWeight: selected ? 700 : 500,
+                      }}
+                    >
+                      <span>{regionName}</span>
+                      {t.count !== undefined && (
+                        <span
+                          className="text-xs rounded-full px-2 py-0.5 shrink-0"
+                          style={{
+                            backgroundColor: selected ? 'rgba(255,255,255,0.2)' : colors.divider,
+                            color: selected ? colors.onPrimary : colors.textSecondary,
+                          }}
+                        >
+                          {t.count}
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div role="tabpanel">{active.panel}</div>
