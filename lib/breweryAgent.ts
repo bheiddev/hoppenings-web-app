@@ -228,86 +228,59 @@ async function implInsertBrewery(
   return id
 }
 
-// ── Image prompt variation ────────────────────────────────────────────────────
-//
-// Target aesthetic: flat graphic illustration with bold color-blocked shapes —
-// like a vintage screen print or retro travel poster. Strong architecture,
-// silhouetted people, warm limited palette. NOT painterly or brushwork.
 
-// Each style pairs a visual treatment with a color palette so the rolled
-// combination feels intentional rather than random.
-const IMAGE_STYLES = [
-  {
-    treatment: 'flat graphic illustration, bold color-blocked shapes, vintage screen print',
-    palette: 'terracotta, rust orange, deep amber, cream, vivid sky blue',
-  },
-  {
-    treatment: 'retro WPA travel poster style, simplified geometric shapes, strong silhouettes',
-    palette: 'olive green, burnt sienna, cream, deep navy',
-  },
-  {
-    treatment: 'bold editorial graphic illustration, high contrast, clean flat fills',
-    palette: 'deep cobalt blue, warm amber, off-white, charcoal',
-  },
-  {
-    treatment: 'vintage risograph print aesthetic, layered flat color, slight grain texture',
-    palette: 'coral red, teal, cream, warm brown',
-  },
-  {
-    treatment: 'graphic novel panel style, strong outlines, flat bold color fills',
-    palette: 'deep burgundy, warm gold, slate blue, off-white',
-  },
-]
-
-const IMAGE_PERSPECTIVES = [
-  // Exterior
-  'street-level exterior view of the taproom facade, building fills the frame',
-  'corner exterior view of the building, two facades visible',
-  'wide exterior shot from across the street, trees framing the building',
-  // Outdoor social
-  'rooftop or elevated patio with umbrellas and silhouetted guests',
-  'outdoor patio with string lights overhead, people gathered at tables',
-  // Interior
-  'interior looking toward the bar, warm Edison bulbs overhead',
-  'interior wide shot showing the full taproom, bar along one wall, tables in the foreground',
-  'bar area close-up, taps lined up, bartender silhouette, shelves behind',
-  'cozy corner of the taproom, low lighting, people at high-top tables',
-]
-
-const IMAGE_LIGHTING = [
-  'bright midday flat light, vivid deep-blue sky, strong hard shadows',
-  'warm golden hour, long side shadows, everything bathed in amber',
-  'dramatic purple-orange dusk, string lights beginning to glow',
-  'deep evening blue hour, warm interior glow through windows, street lamps on',
-  'overcast afternoon, flat even light, muted sky',
-  'crisp clear morning, long shadows, cool blue-white light',
-  'nighttime, deep indigo sky, neon and warm tungsten light sources',
-]
-
-function pickRandom<T>(arr: T[]): T {
-  return arr[Math.floor(Math.random() * arr.length)]
+function buildImagePrompt(): string {
+  return (
+    `Lightly stylize this photo as a flat graphic illustration. ` +
+    `Preserve the building's exact architecture, proportions, layout, colors, and any visible signage so the result is immediately recognizable as this same location. ` +
+    `Add only a subtle illustrative treatment: slightly flattened and simplified colors, clean graphic edges, minimal flat fills. ` +
+    `Do not change the perspective, alter the composition, add fictional elements, or replace any part of the scene with generic imagery.`
+  )
 }
 
-function buildImagePrompt(breweryName: string, neighborhood: string, region: string): string {
-  const style = pickRandom(IMAGE_STYLES)
-  const perspective = pickRandom(IMAGE_PERSPECTIVES)
-  const lighting = pickRandom(IMAGE_LIGHTING)
-  return (
-    `You are provided with multiple reference photos of this brewery. ` +
-    `First, choose the photo that best represents the brewery as a physical space — either the building exterior or the taproom interior. ` +
-    `Ignore any photo that shows a food truck, delivery vehicle, logo close-up, menu board, or anything that is not the brewery building or interior space itself. ` +
-    `Use that chosen photo as the visual basis for your illustration — capture its architectural character, layout, and distinctive features. ` +
-    `\n\n` +
-    `Now create a ${style.treatment} of "${breweryName}", a craft brewery in ${neighborhood}, ${region}. ` +
-    `Color palette: ${style.palette}. ` +
-    `Scene: ${perspective}. ` +
-    `Lighting: ${lighting}. ` +
-    `The brewery name "${breweryName}" appears somewhere in the scene — on an exterior sign, marquee, or painted wall if it's an outside shot; on a chalkboard, neon sign, or mounted lettering behind the bar if it's an interior shot. ` +
-    `Silhouetted or simply-rendered people add life to the scene. ` +
-    `Strong architectural composition — the building and space fill the frame. ` +
-    `No soft brushwork, no watercolor texture, no painterly strokes. ` +
-    `No beer glasses or pint glasses in frame. No hop garlands. No barrel props.`
-  )
+/**
+ * Ask Claude Vision to look at all candidate photos and return the index
+ * (0-based) of the one that best represents the brewery as a physical space —
+ * either the building exterior or the taproom interior. Rejects food trucks,
+ * logos, menus, street signs, or anything that isn't the brewery itself.
+ */
+async function selectBestPhotoIndex(
+  buffers: Buffer[],
+  breweryName: string,
+  anthropic: Anthropic,
+): Promise<number> {
+  if (buffers.length === 1) return 0
+
+  const imageContent: Anthropic.ImageBlockParam[] = buffers.map(buf => ({
+    type: 'image' as const,
+    source: {
+      type: 'base64' as const,
+      media_type: 'image/jpeg' as const,
+      data: buf.toString('base64'),
+    },
+  }))
+
+  try {
+    const response = await anthropic.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 16,
+      messages: [{
+        role: 'user',
+        content: [
+          ...imageContent,
+          {
+            type: 'text',
+            text: `These are Google Places photos for "${breweryName}". Which single photo (numbered 1 to ${buffers.length}) best shows the brewery as a physical space — either the building exterior or the taproom interior? Reject any photo that shows a food truck, delivery vehicle, logo close-up, menu, or anything that is not the brewery building or inside the taproom. Reply with only the number, nothing else.`,
+          },
+        ],
+      }],
+    })
+    const text = response.content[0]?.type === 'text' ? response.content[0].text.trim() : '1'
+    const idx = parseInt(text, 10) - 1
+    return idx >= 0 && idx < buffers.length ? idx : 0
+  } catch {
+    return 0
+  }
 }
 
 
@@ -351,6 +324,7 @@ async function implGenerateAndUploadImage(
   placeId: string | null,
   googleKey: string,
   openai: OpenAI,
+  anthropic: Anthropic,
   supabase: SupabaseClient,
   dryRun: boolean,
   onLog: (text: string) => void,
@@ -360,64 +334,60 @@ async function implGenerateAndUploadImage(
     throw new Error('OPENAI_API_KEY is not set — add it to Vercel env vars to enable image generation')
   }
 
-  const prompt = buildImagePrompt(breweryName, neighborhood, region)
+  const prompt = buildImagePrompt()
   onLog(`  prompt: ${prompt}`)
 
-  // Fetch up to 6 photos and pass them all to the image model.
-  // The prompt instructs the model to identify which photo best shows the
-  // brewery as a physical space and use that as the basis for the illustration.
-  const files: Awaited<ReturnType<typeof toFile>>[] = []
+  // 1. Fetch up to 6 photos from Google Places
+  // 2. Use Claude Vision to pick the one that best shows the brewery as a space
+  // 3. Pass only that photo to images.edit() so the prompt can't override it with generic imagery
+  let selectedFile: Awaited<ReturnType<typeof toFile>> | null = null
 
   if (placeId) {
     const buffers = await fetchPlacePhotoBuffers(placeId, googleKey, 6)
     onLog(`  fetched ${buffers.length} photo(s) from Google Places`)
 
-    const safeName = breweryName.replace(/[^a-z0-9]+/gi, '-').toLowerCase()
-    for (let i = 0; i < buffers.length; i++) {
-      // Upload each to debug/ so you can inspect what the model receives
-      const debugPath = `debug/${safeName}-${i + 1}.jpg`
+    if (buffers.length > 0) {
+      const bestIdx = await selectBestPhotoIndex(buffers, breweryName, anthropic)
+      onLog(`  Claude selected photo ${bestIdx + 1} of ${buffers.length} as best brewery representation`)
+
+      // Upload the selected photo to debug/ for inspection
+      const safeName = breweryName.replace(/[^a-z0-9]+/gi, '-').toLowerCase()
+      const debugPath = `debug/${safeName}-selected.jpg`
       const { error: upErr } = await supabase.storage
         .from('brewery-images')
-        .upload(debugPath, buffers[i], { contentType: 'image/jpeg', upsert: true })
+        .upload(debugPath, buffers[bestIdx], { contentType: 'image/jpeg', upsert: true })
       if (!upErr) {
         const { data: signed } = await supabase.storage
           .from('brewery-images')
           .createSignedUrl(debugPath, 60 * 60 * 24)
-        onLog(`  photo ${i + 1}: ${signed?.signedUrl ?? '(signed URL failed)'}`)
+        onLog(`  selected photo: ${signed?.signedUrl ?? '(signed URL failed)'}`)
       }
-      files.push(await toFile(buffers[i], `photo-${i + 1}.jpg`, { type: 'image/jpeg' }))
+
+      selectedFile = await toFile(buffers[bestIdx], 'brewery.jpg', { type: 'image/jpeg' })
     }
   }
 
   let gen: { data?: Array<{ b64_json?: string | null; url?: string | null }> }
 
-  try {
-    if (files.length > 0) {
-      gen = await openai.images.edit({
-        model: 'gpt-image-1' as 'dall-e-3',
-        prompt,
-        image: files as never,
-        n: 1,
-        size: '1024x1024' as const,
-      })
-      onLog(`  used images.edit (gpt-image-1) with ${files.length} photo(s)`)
-    } else {
-      gen = await openai.images.generate({
-        model: 'gpt-image-1' as 'dall-e-3',
-        prompt,
-        size: '1024x1024' as const,
-        n: 1,
-      })
-      onLog(`  used images.generate (gpt-image-1, no photos available)`)
-    }
-  } catch (err) {
-    onLog(`  gpt-image-1 failed (${String(err)}), falling back to gpt-image-2.6-flare`)
-    gen = await openai.images.generate({
+  if (selectedFile) {
+    gen = await openai.images.edit({
       model: 'gpt-image-2.6-flare' as 'dall-e-3',
       prompt,
+      image: selectedFile as never,
+      n: 1,
+      size: '1024x1024' as const,
+    })
+    onLog(`  used images.edit (gpt-image-2.6-flare) with selected photo`)
+  } else {
+    // No photos available — fall back to generate with a descriptive prompt
+    const fallbackPrompt = `Flat graphic illustration of a craft brewery taproom interior or exterior in ${neighborhood}, ${region}. Simplified colors, clean graphic edges, flat fills.`
+    gen = await openai.images.generate({
+      model: 'gpt-image-2.6-flare' as 'dall-e-3',
+      prompt: fallbackPrompt,
       size: '1024x1024' as const,
       n: 1,
     })
+    onLog(`  used images.generate (gpt-image-2.6-flare, no photos available)`)
   }
 
   // gpt-image models return base64 (b64_json), not a URL.
@@ -830,7 +800,7 @@ Stop after adding ${limit} new breweries or when all reasonable search areas are
               const imageUrl = await implGenerateAndUploadImage(
                 inp.brewery_id, inp.brewery_name, inp.neighborhood, inp.region,
                 inp.place_id ?? null, config.googlePlacesApiKey,
-                openaiClient, supabaseClient, dryRun,
+                openaiClient, anthropicClient, supabaseClient, dryRun,
                 (text) => log(text, 'muted'),
               )
               result = { image_url: imageUrl, skipped: false }
