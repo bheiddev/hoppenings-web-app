@@ -229,12 +229,45 @@ async function implInsertBrewery(
 }
 
 
+// Style pairings — treatment describes the graphic technique, palette sets the color mood.
+// Each run picks one at random so the generated images have variety across breweries.
+const IMAGE_STYLES = [
+  {
+    treatment: 'vintage screen print illustration, bold color-blocked shapes, strong flat fills',
+    palette: 'terracotta, rust orange, deep amber, and cream',
+  },
+  {
+    treatment: 'retro WPA travel poster illustration, simplified geometric shapes, strong silhouettes',
+    palette: 'olive green, burnt sienna, cream, and deep navy',
+  },
+  {
+    treatment: 'bold editorial graphic illustration, high contrast, clean flat areas of color',
+    palette: 'deep cobalt blue, warm amber, off-white, and charcoal',
+  },
+  {
+    treatment: 'vintage risograph print illustration, layered flat color, slight grain texture',
+    palette: 'coral red, teal, cream, and warm brown',
+  },
+  {
+    treatment: 'graphic novel panel illustration, strong outlines, flat bold color fills',
+    palette: 'deep burgundy, warm gold, slate blue, and off-white',
+  },
+]
+
+function pickRandom<T>(arr: T[]): T {
+  return arr[Math.floor(Math.random() * arr.length)]
+}
+
 function buildImagePrompt(): string {
+  const style = pickRandom(IMAGE_STYLES)
   return (
-    `Lightly stylize this photo as a flat graphic illustration. ` +
-    `Preserve the building's exact architecture, proportions, layout, colors, and any visible signage so the result is immediately recognizable as this same location. ` +
-    `Add only a subtle illustrative treatment: slightly flattened and simplified colors, clean graphic edges, minimal flat fills. ` +
-    `Do not change the perspective, alter the composition, add fictional elements, or replace any part of the scene with generic imagery.`
+    `Redraw this photo as a ${style.treatment}. ` +
+    `Use a color palette of ${style.palette}. ` +
+    `Preserve the building's exact architecture, layout, and any visible signage — the location must remain immediately recognizable from the original photo. ` +
+    `Keep the same perspective and composition as the photo. ` +
+    `Simplify details into clean flat shapes; people become bold silhouettes. ` +
+    `No soft brushwork, no watercolor texture, no painterly strokes. ` +
+    `Do not add fictional elements or replace any part of the scene with generic imagery.`
   )
 }
 
