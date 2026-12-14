@@ -1,4 +1,8 @@
 import { NextRequest } from 'next/server'
+
+// Image generation via images.edit() can take 60–90 s per brewery.
+// Set the max to 300 s (Vercel Pro limit) so multi-brewery runs don't time out.
+export const maxDuration = 300
 import { createClient } from '@supabase/supabase-js'
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
 import { runBreweryAgent, AgentLogEvent } from '@/lib/breweryAgent'
