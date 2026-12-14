@@ -256,15 +256,21 @@ async function selectAndDescribeBestPhoto(
   buffers: Buffer[],
   breweryName: string,
   anthropic: Anthropic,
+  onLog?: (text: string) => void,
 ): Promise<{ idx: number; description: string }> {
-  const imageContent: Anthropic.ImageBlockParam[] = buffers.map(buf => ({
-    type: 'image' as const,
-    source: {
-      type: 'base64' as const,
-      media_type: 'image/jpeg' as const,
-      data: buf.toString('base64'),
-    },
-  }))
+  // Interleave "Photo N:" labels so Claude knows exactly which image maps to which number
+  const labeledContent: Anthropic.ContentBlockParam[] = []
+  for (let i = 0; i < buffers.length; i++) {
+    labeledContent.push({ type: 'text', text: `Photo ${i + 1}:` })
+    labeledContent.push({
+      type: 'image',
+      source: {
+        type: 'base64',
+        media_type: 'image/jpeg',
+        data: buffers[i].toString('base64'),
+      },
+    })
+  }
 
   try {
     const response = await anthropic.messages.create({
@@ -273,29 +279,30 @@ async function selectAndDescribeBestPhoto(
       messages: [{
         role: 'user',
         content: [
-          ...imageContent,
+          ...labeledContent,
           {
             type: 'text',
-            text: `These are Google Places photos for "${breweryName}". ` +
+            text: `The ${buffers.length} images above are labeled Photo 1 through Photo ${buffers.length} — Google Places photos for "${breweryName}".\n\n` +
               `Pick the single most visually compelling photo using this priority order:\n` +
               `1. BEST: Exterior shot showing the full building facade — especially if it has interesting architecture, signage, murals, or character.\n` +
               `2. GREAT: Interior bar shot showing the taproom, taps, bar counter, or the overall vibe of the space.\n` +
               `3. OK: Any other interior shot that clearly shows the space (seating area, decor, atmosphere).\n` +
-              `4. REJECT: food close-ups, beer glasses only, food trucks, delivery vehicles, logo/sign close-ups, menus, parking lots, generic outdoor patios with no building visible, or photos where the brewery itself is not the subject.\n\n` +
-              `Always prefer a photo that makes someone want to visit — good lighting, interesting composition, and clearly shows what kind of place this is. ` +
-              `If multiple photos qualify at the same tier, pick the one with the best lighting and most interesting composition.\n\n` +
-              `Reply in this exact format:\nPHOTO: [number]\nDESCRIPTION: [2-3 sentences describing the building's architecture, materials, colors, signage, and any distinctive visual features visible in that photo]`,
+              `4. REJECT: food close-ups, beer glasses only, food trucks, delivery vehicles, logo/sign close-ups, menus, parking lots, generic outdoor patios with no building visible.\n\n` +
+              `Prefer a photo that makes someone want to visit — good lighting, interesting composition, clearly shows what kind of place this is.\n\n` +
+              `Reply in this exact format:\nPHOTO: [number]\nDESCRIPTION: [2-3 sentences describing the building's architecture, materials, colors, signage, and any distinctive visual features]`,
           },
         ],
       }],
     })
     const text = response.content[0]?.type === 'text' ? response.content[0].text.trim() : ''
+    onLog?.(`  Claude response: ${text.slice(0, 120)}`)
     const photoMatch = text.match(/PHOTO:\s*(\d+)/i)
     const descMatch = text.match(/DESCRIPTION:\s*([\s\S]+)/i)
     const idx = photoMatch ? Math.max(0, parseInt(photoMatch[1], 10) - 1) : 0
     const description = descMatch ? descMatch[1].trim() : ''
     return { idx: idx < buffers.length ? idx : 0, description }
-  } catch {
+  } catch (err) {
+    onLog?.(`  photo selection failed: ${String(err)}`)
     return { idx: 0, description: '' }
   }
 }
@@ -361,7 +368,7 @@ async function implGenerateAndUploadImage(
     onLog(`  fetched ${buffers.length} photo(s) from Google Places`)
 
     if (buffers.length > 0) {
-      const { idx } = await selectAndDescribeBestPhoto(buffers, breweryName, anthropic)
+      const { idx } = await selectAndDescribeBestPhoto(buffers, breweryName, anthropic, onLog)
       onLog(`  Claude selected photo ${idx + 1} of ${buffers.length}`)
 
       // Upload selected photo to debug/ for inspection
