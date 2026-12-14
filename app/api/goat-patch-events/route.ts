@@ -96,7 +96,7 @@ async function extractEvents(
         `  - "NG |" = North Gate\n` +
         `  - "MON |" = Monument\n\n` +
         `Extract ONLY upcoming events for the "${locationHint}" location. ` +
-        `Match "${locationHint}" to its prefix (e.g. Lincoln Center → LC, North Gate → NG, Monument → MON) ` +
+        `Match "${locationHint}" to its prefix (e.g. Lincoln Center → LC, North Gate → NG, Northgate → NG, Monument → MON) ` +
         `and return only events whose titles start with that prefix. ` +
         `Strip the prefix from the title in the output (e.g. "LC | Trivia Night" → title: "Trivia Night").\n\n` +
         `Return a JSON array (no markdown, raw JSON only). Each item:\n` +
