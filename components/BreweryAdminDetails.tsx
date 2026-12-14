@@ -47,9 +47,10 @@ function ImagePreview({
   compact?: boolean
   fullWidth?: boolean
 }) {
-  const wrapClass = fullWidth ? 'min-w-0 w-full' : compact ? 'min-w-0 w-full max-w-[200px]' : 'min-w-0 w-40'
-  const aspectClass = fullWidth ? 'aspect-[16/9]' : compact ? 'aspect-[4/5]' : 'aspect-[2/3]'
-  const sizes = fullWidth ? '100vw' : compact ? '200px' : '160px'
+  const wrapClass = fullWidth ? 'min-w-0 w-48' : compact ? 'min-w-0 w-full max-w-[200px]' : 'min-w-0 w-40'
+  const aspectClass = 'aspect-square'
+  const objClass = fullWidth ? 'object-contain' : 'object-cover'
+  const sizes = fullWidth ? '192px' : compact ? '200px' : '160px'
 
   return (
     <div className={wrapClass}>
@@ -70,7 +71,7 @@ function ImagePreview({
             src={src}
             alt={label}
             fill
-            className="object-cover"
+            className={objClass}
             sizes={sizes}
             unoptimized
           />
