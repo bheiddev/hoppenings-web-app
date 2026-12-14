@@ -382,7 +382,7 @@ async function implGenerateAndUploadImage(
         prompt,
         image: selectedFile as never,
         n: 1,
-        size: '1536x1024' as never,
+        size: '1024x1024' as never,
         quality: 'medium' as never,
       })
       onLog(`  images.edit completed in ${Date.now() - t0}ms`)
@@ -392,7 +392,7 @@ async function implGenerateAndUploadImage(
       gen = await openai.images.generate({
         model: 'gpt-image-2.6-flare' as 'dall-e-3',
         prompt: fallbackPrompt,
-        size: '1536x1024' as never,
+        size: '1024x1024' as never,
         quality: 'medium' as never,
         n: 1,
       })
