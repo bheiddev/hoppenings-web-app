@@ -383,7 +383,7 @@ async function implGenerateAndUploadImage(
         image: selectedFile as never,
         n: 1,
         size: '1024x1024' as never,
-        quality: 'medium' as never,
+
       })
       onLog(`  images.edit completed in ${Date.now() - t0}ms`)
     } else {
@@ -393,7 +393,7 @@ async function implGenerateAndUploadImage(
         model: 'gpt-image-2.6-flare' as 'dall-e-3',
         prompt: fallbackPrompt,
         size: '1024x1024' as never,
-        quality: 'medium' as never,
+
         n: 1,
       })
       onLog(`  images.generate completed in ${Date.now() - t0}ms`)
