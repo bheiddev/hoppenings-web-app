@@ -10,6 +10,7 @@ import { ProposedBeerReleasesTable } from '@/components/ProposedBeerReleasesTabl
 import { BeerReleasesTableWithActions } from '@/components/BeerReleasesTableWithActions'
 import { FoodTrucksTableWithActions } from '@/components/FoodTrucksTableWithActions'
 import { HappyHourDealsTableWithActions } from '@/components/HappyHourDealsTableWithActions'
+import { GoatPatchEventsControl } from '@/components/admin/GoatPatchEventsControl'
 
 interface BreweriesEventsRegionContentProps {
   regionBreweries: BreweryWithData[]
@@ -118,6 +119,13 @@ export function BreweriesEventsRegionContent({
                 hours={hours}
                 customerFacing={hideTechnicalIds}
               />
+
+              {!hideTechnicalIds && brewery.name.toLowerCase().includes('goat patch') && (
+                <GoatPatchEventsControl
+                  breweryId={brewery.id}
+                  locationHint={brewery.location ?? brewery.name}
+                />
+              )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start overflow-x-hidden">
                 <div className="min-w-0">
