@@ -4,7 +4,7 @@
  */
 
 import Anthropic from '@anthropic-ai/sdk'
-import OpenAI, { toFile } from 'openai'
+import OpenAI from 'openai'
 import { createClient, SupabaseClient } from '@supabase/supabase-js'
 
 // ── Event types streamed back to the caller ───────────────────────────────────
@@ -229,32 +229,33 @@ async function implInsertBrewery(
 }
 
 
-function buildImagePrompt(): string {
+function buildImagePrompt(breweryName: string, neighborhood: string, region: string, photoDescription?: string): string {
+  const subjectLine = photoDescription
+    ? `The scene is based on a real photo of "${breweryName}" in ${neighborhood}, ${region}: ${photoDescription}`
+    : `The subject is "${breweryName}", a craft brewery in ${neighborhood}, ${region}.`
+
   return (
-    `Redraw this photo as a bold flat graphic illustration — like a vintage screen print or retro travel poster. ` +
-    `Preserve the building's exact architecture, proportions, layout, and any visible signage so the location is clearly recognizable. ` +
+    `${subjectLine} ` +
+    `Create a bold flat graphic illustration in the style of a vintage screen print or retro travel poster. ` +
+    `Render the building's architecture, layout, and any visible signage faithfully so the location is recognizable. ` +
     `Simplify details into clean flat color-blocked shapes with strong graphic edges. ` +
-    `Reduce the scene to 4–5 colors; deepen and saturate the palette while keeping it grounded in the original photo's tones. ` +
-    `People and foliage become bold simplified silhouettes. Sky becomes a solid or two-tone flat field. ` +
-    `Keep the same perspective and composition as the photo. ` +
-    `No soft brushwork, no watercolor texture, no painterly strokes. ` +
-    `Do not add fictional elements or replace any part of the scene with generic brewery imagery.`
+    `Reduce the scene to 4–5 colors, deepened and saturated. ` +
+    `People and foliage become bold simplified silhouettes. Sky is a solid or two-tone flat field. ` +
+    `No soft brushwork, no watercolor texture, no painterly strokes.`
   )
 }
 
 /**
- * Ask Claude Vision to look at all candidate photos and return the index
- * (0-based) of the one that best represents the brewery as a physical space —
- * either the building exterior or the taproom interior. Rejects food trucks,
- * logos, menus, street signs, or anything that isn't the brewery itself.
+ * Ask Claude Vision to pick the best photo and describe it.
+ * Returns the 0-based index and a 2-3 sentence visual description of the
+ * building's architecture, colors, and notable features — used to ground
+ * the image generation prompt since images.edit() is not supported.
  */
-async function selectBestPhotoIndex(
+async function selectAndDescribeBestPhoto(
   buffers: Buffer[],
   breweryName: string,
   anthropic: Anthropic,
-): Promise<number> {
-  if (buffers.length === 1) return 0
-
+): Promise<{ idx: number; description: string }> {
   const imageContent: Anthropic.ImageBlockParam[] = buffers.map(buf => ({
     type: 'image' as const,
     source: {
@@ -267,23 +268,29 @@ async function selectBestPhotoIndex(
   try {
     const response = await anthropic.messages.create({
       model: 'claude-haiku-5-5',
-      max_tokens: 16,
+      max_tokens: 300,
       messages: [{
         role: 'user',
         content: [
           ...imageContent,
           {
             type: 'text',
-            text: `These are Google Places photos for "${breweryName}". Which single photo (numbered 1 to ${buffers.length}) best shows the brewery as a physical space — either the building exterior or the taproom interior? Reject any photo that shows a food truck, delivery vehicle, logo close-up, menu, or anything that is not the brewery building or inside the taproom. Reply with only the number, nothing else.`,
+            text: `These are Google Places photos for "${breweryName}". ` +
+              `Pick the single photo that best shows the brewery as a physical space — either the building exterior or the taproom interior. ` +
+              `Reject any photo showing a food truck, delivery vehicle, logo close-up, or menu. ` +
+              `Reply in this exact format:\nPHOTO: [number]\nDESCRIPTION: [2-3 sentences describing the building's architecture, materials, colors, signage, and any distinctive visual features visible in that photo]`,
           },
         ],
       }],
     })
-    const text = response.content[0]?.type === 'text' ? response.content[0].text.trim() : '1'
-    const idx = parseInt(text, 10) - 1
-    return idx >= 0 && idx < buffers.length ? idx : 0
+    const text = response.content[0]?.type === 'text' ? response.content[0].text.trim() : ''
+    const photoMatch = text.match(/PHOTO:\s*(\d+)/i)
+    const descMatch = text.match(/DESCRIPTION:\s*([\s\S]+)/i)
+    const idx = photoMatch ? Math.max(0, parseInt(photoMatch[1], 10) - 1) : 0
+    const description = descMatch ? descMatch[1].trim() : ''
+    return { idx: idx < buffers.length ? idx : 0, description }
   } catch {
-    return 0
+    return { idx: 0, description: '' }
   }
 }
 
@@ -338,80 +345,59 @@ async function implGenerateAndUploadImage(
     throw new Error('OPENAI_API_KEY is not set — add it to Vercel env vars to enable image generation')
   }
 
-  const prompt = buildImagePrompt()
-  onLog(`  prompt: ${prompt}`)
-
-  // 1. Fetch up to 6 photos from Google Places
-  // 2. Use Claude Vision to pick the one that best shows the brewery as a space
-  // 3. Pass only that photo to images.edit() so the prompt can't override it with generic imagery
-  let selectedFile: Awaited<ReturnType<typeof toFile>> | null = null
+  // 1. Fetch up to 10 photos from Google Places
+  // 2. Claude Vision picks the best one and describes its architecture
+  // 3. Use that description to ground images.generate() — images.edit() is not supported by gpt-image-2.6-flare
+  let photoDescription = ''
 
   if (placeId) {
     const buffers = await fetchPlacePhotoBuffers(placeId, googleKey, 10)
     onLog(`  fetched ${buffers.length} photo(s) from Google Places`)
 
     if (buffers.length > 0) {
-      const bestIdx = await selectBestPhotoIndex(buffers, breweryName, anthropic)
-      onLog(`  Claude selected photo ${bestIdx + 1} of ${buffers.length} as best brewery representation`)
+      const { idx, description } = await selectAndDescribeBestPhoto(buffers, breweryName, anthropic)
+      onLog(`  Claude selected photo ${idx + 1} of ${buffers.length}`)
+      if (description) onLog(`  description: ${description}`)
+      photoDescription = description
 
-      // Upload the selected photo to debug/ for inspection
+      // Upload selected photo to debug/ for inspection
       const safeName = breweryName.replace(/[^a-z0-9]+/gi, '-').toLowerCase()
       const debugPath = `debug/${safeName}-selected.jpg`
       const { error: upErr } = await supabase.storage
         .from('brewery-images')
-        .upload(debugPath, buffers[bestIdx], { contentType: 'image/jpeg', upsert: true })
+        .upload(debugPath, buffers[idx], { contentType: 'image/jpeg', upsert: true })
       if (!upErr) {
         const { data: signed } = await supabase.storage
           .from('brewery-images')
           .createSignedUrl(debugPath, 60 * 60 * 24)
         onLog(`  selected photo: ${signed?.signedUrl ?? '(signed URL failed)'}`)
       }
-
-      selectedFile = await toFile(buffers[bestIdx], 'brewery.jpg', { type: 'image/jpeg' })
     }
   }
+
+  const prompt = buildImagePrompt(breweryName, neighborhood, region, photoDescription || undefined)
+  onLog(`  prompt: ${prompt}`)
 
   let gen: { data?: Array<{ b64_json?: string | null; url?: string | null }> }
 
   const t0 = Date.now()
   try {
-    if (selectedFile) {
-      onLog(`  calling images.edit (gpt-image-2.6-flare, medium, 1536x1024)…`)
-      gen = await openai.images.edit({
-        model: 'gpt-image-2.6-flare' as 'dall-e-3',
-        prompt,
-        image: selectedFile as never,
-        n: 1,
-        size: '1024x1024' as never,
-
-      })
-      onLog(`  images.edit completed in ${Date.now() - t0}ms`)
-    } else {
-      const fallbackPrompt = `Flat graphic illustration of a craft brewery taproom interior or exterior in ${neighborhood}, ${region}. Simplified colors, clean graphic edges, flat fills.`
-      onLog(`  calling images.generate (gpt-image-2.6-flare, medium, 1536x1024, no photos)…`)
-      gen = await openai.images.generate({
-        model: 'gpt-image-2.6-flare' as 'dall-e-3',
-        prompt: fallbackPrompt,
-        size: '1024x1024' as never,
-
-        n: 1,
-      })
-      onLog(`  images.generate completed in ${Date.now() - t0}ms`)
-    }
+    onLog(`  calling images.generate (gpt-image-2.6-flare)…`)
+    gen = await openai.images.generate({
+      model: 'gpt-image-2.6-flare' as 'dall-e-3',
+      prompt,
+      size: '1024x1024' as never,
+      n: 1,
+    })
+    onLog(`  images.generate completed in ${Date.now() - t0}ms`)
   } catch (err) {
     const elapsed = Date.now() - t0
-    // Log structured error details so we can distinguish timeout vs API error vs model error
     if (err && typeof err === 'object') {
       const e = err as Record<string, unknown>
-      onLog(`  OpenAI error after ${elapsed}ms — type: ${e['constructor'] ? (err as { constructor: { name: string } }).constructor.name : 'unknown'}`)
+      onLog(`  OpenAI error after ${elapsed}ms — type: ${(err as { constructor: { name: string } }).constructor.name}`)
       if ('status' in e) onLog(`  HTTP status: ${e['status']}`)
       if ('message' in e) onLog(`  message: ${e['message']}`)
       if ('code' in e) onLog(`  code: ${e['code']}`)
-      if ('error' in e && e['error'] && typeof e['error'] === 'object') {
-        const inner = e['error'] as Record<string, unknown>
-        if ('message' in inner) onLog(`  API error message: ${inner['message']}`)
-        if ('type' in inner) onLog(`  API error type: ${inner['type']}`)
-      }
     }
     throw err
   }
