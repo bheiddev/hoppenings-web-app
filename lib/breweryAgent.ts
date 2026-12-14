@@ -4,7 +4,7 @@
  */
 
 import Anthropic from '@anthropic-ai/sdk'
-import OpenAI from 'openai'
+import OpenAI, { toFile } from 'openai'
 import { createClient, SupabaseClient } from '@supabase/supabase-js'
 
 // ── Event types streamed back to the caller ───────────────────────────────────
@@ -229,19 +229,16 @@ async function implInsertBrewery(
 }
 
 
-function buildImagePrompt(breweryName: string, neighborhood: string, region: string, photoDescription?: string): string {
-  const subjectLine = photoDescription
-    ? `The scene is based on a real photo of "${breweryName}" in ${neighborhood}, ${region}: ${photoDescription}`
-    : `The subject is "${breweryName}", a craft brewery in ${neighborhood}, ${region}.`
-
+function buildImagePrompt(breweryName: string, neighborhood: string, region: string): string {
   return (
-    `${subjectLine} ` +
-    `Create a bold flat graphic illustration in the style of a vintage screen print or retro travel poster. ` +
-    `Render the building's architecture, layout, and any visible signage faithfully so the location is recognizable. ` +
+    `Redraw this photo as a bold flat graphic illustration — like a vintage screen print or retro travel poster. ` +
+    `Preserve the building's exact architecture, proportions, layout, and any visible signage so the location is clearly recognizable. ` +
     `Simplify details into clean flat color-blocked shapes with strong graphic edges. ` +
-    `Reduce the scene to 4–5 colors, deepened and saturated. ` +
-    `People and foliage become bold simplified silhouettes. Sky is a solid or two-tone flat field. ` +
-    `No soft brushwork, no watercolor texture, no painterly strokes.`
+    `Reduce the scene to 4–5 colors; deepen and saturate the palette while keeping it grounded in the original photo's tones. ` +
+    `People and foliage become bold simplified silhouettes. Sky becomes a solid or two-tone flat field. ` +
+    `Keep the same perspective and composition as the photo. ` +
+    `No soft brushwork, no watercolor texture, no painterly strokes. ` +
+    `Do not add fictional elements or replace any part of the scene with generic brewery imagery.`
   )
 }
 
@@ -346,19 +343,17 @@ async function implGenerateAndUploadImage(
   }
 
   // 1. Fetch up to 10 photos from Google Places
-  // 2. Claude Vision picks the best one and describes its architecture
-  // 3. Use that description to ground images.generate() — images.edit() is not supported by gpt-image-2.6-flare
-  let photoDescription = ''
+  // 2. Claude Vision picks the best one (rejects food trucks, logos, menus)
+  // 3. Pass that single photo to images.edit() so the illustration is grounded in the real building
+  let selectedFile: Awaited<ReturnType<typeof toFile>> | null = null
 
   if (placeId) {
     const buffers = await fetchPlacePhotoBuffers(placeId, googleKey, 10)
     onLog(`  fetched ${buffers.length} photo(s) from Google Places`)
 
     if (buffers.length > 0) {
-      const { idx, description } = await selectAndDescribeBestPhoto(buffers, breweryName, anthropic)
+      const { idx } = await selectAndDescribeBestPhoto(buffers, breweryName, anthropic)
       onLog(`  Claude selected photo ${idx + 1} of ${buffers.length}`)
-      if (description) onLog(`  description: ${description}`)
-      photoDescription = description
 
       // Upload selected photo to debug/ for inspection
       const safeName = breweryName.replace(/[^a-z0-9]+/gi, '-').toLowerCase()
@@ -372,24 +367,38 @@ async function implGenerateAndUploadImage(
           .createSignedUrl(debugPath, 60 * 60 * 24)
         onLog(`  selected photo: ${signed?.signedUrl ?? '(signed URL failed)'}`)
       }
+
+      selectedFile = await toFile(buffers[idx], 'brewery.jpg', { type: 'image/jpeg' })
     }
   }
 
-  const prompt = buildImagePrompt(breweryName, neighborhood, region, photoDescription || undefined)
+  const prompt = buildImagePrompt(breweryName, neighborhood, region)
   onLog(`  prompt: ${prompt}`)
 
   let gen: { data?: Array<{ b64_json?: string | null; url?: string | null }> }
 
   const t0 = Date.now()
   try {
-    onLog(`  calling images.generate (gpt-image-2.6-flare)…`)
-    gen = await openai.images.generate({
-      model: 'gpt-image-2.6-flare' as 'dall-e-3',
-      prompt,
-      size: '1024x1024' as never,
-      n: 1,
-    })
-    onLog(`  images.generate completed in ${Date.now() - t0}ms`)
+    if (selectedFile) {
+      onLog(`  calling images.edit (gpt-image-2.6-flare)…`)
+      gen = await openai.images.edit({
+        model: 'gpt-image-2.6-flare' as 'dall-e-3',
+        prompt,
+        image: selectedFile as never,
+        n: 1,
+        size: '1024x1024' as never,
+      })
+      onLog(`  images.edit completed in ${Date.now() - t0}ms`)
+    } else {
+      onLog(`  no photo available — calling images.generate (gpt-image-2.6-flare)…`)
+      gen = await openai.images.generate({
+        model: 'gpt-image-2.6-flare' as 'dall-e-3',
+        prompt,
+        size: '1024x1024' as never,
+        n: 1,
+      })
+      onLog(`  images.generate completed in ${Date.now() - t0}ms`)
+    }
   } catch (err) {
     const elapsed = Date.now() - t0
     if (err && typeof err === 'object') {
