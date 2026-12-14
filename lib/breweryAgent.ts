@@ -252,22 +252,34 @@ function buildImagePrompt(breweryName: string, neighborhood: string, region: str
  * building's architecture, colors, and notable features — used to ground
  * the image generation prompt since images.edit() is not supported.
  */
+function detectMediaType(buf: Buffer): 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif' {
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png'
+  if (buf[0] === 0xff && buf[1] === 0xd8) return 'image/jpeg'
+  if (buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46) return 'image/webp'
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) return 'image/gif'
+  return 'image/jpeg'
+}
+
 async function selectAndDescribeBestPhoto(
   buffers: Buffer[],
   breweryName: string,
   anthropic: Anthropic,
   onLog?: (text: string) => void,
 ): Promise<{ idx: number; description: string }> {
+  // Cap at 5 photos — sending 10 full-size images in one request overflows the API payload
+  // and causes Claude to return empty content (silent failure → always picks photo 1).
+  const candidates = buffers.slice(0, 5)
+
   // Interleave "Photo N:" labels so Claude knows exactly which image maps to which number
   const labeledContent: Anthropic.ContentBlockParam[] = []
-  for (let i = 0; i < buffers.length; i++) {
+  for (let i = 0; i < candidates.length; i++) {
     labeledContent.push({ type: 'text', text: `Photo ${i + 1}:` })
     labeledContent.push({
       type: 'image',
       source: {
         type: 'base64',
-        media_type: 'image/jpeg',
-        data: buffers[i].toString('base64'),
+        media_type: detectMediaType(candidates[i]),
+        data: candidates[i].toString('base64'),
       },
     })
   }
@@ -282,7 +294,7 @@ async function selectAndDescribeBestPhoto(
           ...labeledContent,
           {
             type: 'text',
-            text: `The ${buffers.length} images above are labeled Photo 1 through Photo ${buffers.length} — Google Places photos for "${breweryName}".\n\n` +
+            text: `The ${candidates.length} images above are labeled Photo 1 through Photo ${candidates.length} — Google Places photos for "${breweryName}".\n\n` +
               `Pick the single most visually compelling photo using this priority order:\n` +
               `1. BEST: Exterior shot showing the full building facade — especially if it has interesting architecture, signage, murals, or character.\n` +
               `2. GREAT: Interior bar shot showing the taproom, taps, bar counter, or the overall vibe of the space.\n` +
@@ -300,7 +312,7 @@ async function selectAndDescribeBestPhoto(
     const descMatch = text.match(/DESCRIPTION:\s*([\s\S]+)/i)
     const idx = photoMatch ? Math.max(0, parseInt(photoMatch[1], 10) - 1) : 0
     const description = descMatch ? descMatch[1].trim() : ''
-    return { idx: idx < buffers.length ? idx : 0, description }
+    return { idx: idx < candidates.length ? idx : 0, description }
   } catch (err) {
     onLog?.(`  photo selection failed: ${String(err)}`)
     return { idx: 0, description: '' }
