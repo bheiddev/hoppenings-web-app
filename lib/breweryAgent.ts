@@ -215,7 +215,7 @@ async function implInsertBrewery(
     location: params.location,
     latitude: params.latitude,
     longitude: params.longitude,
-    instagram: params.instagram,
+    instagram: (params.instagram === 'null' || params.instagram === '') ? null : params.instagram,
     image_url: null,
     tap_image: null,
     is_pet_friendly: false,
@@ -375,25 +375,25 @@ async function implGenerateAndUploadImage(
 
   if (selectedFile) {
     gen = await openai.images.edit({
-      model: 'gpt-image-2.5-flare' as 'dall-e-3',
+      model: 'gpt-image-2.6-flare' as 'dall-e-3',
       prompt,
       image: selectedFile as never,
       n: 1,
-      size: '1024x1024' as const,
+      size: '1536x1024' as never,
       quality: 'medium' as never,
     })
-    onLog(`  used images.edit (gpt-image-2.5-flare, medium quality) with selected photo`)
+    onLog(`  used images.edit (gpt-image-2.6-flare, medium quality) with selected photo`)
   } else {
     // No photos available — fall back to generate with a descriptive prompt
     const fallbackPrompt = `Flat graphic illustration of a craft brewery taproom interior or exterior in ${neighborhood}, ${region}. Simplified colors, clean graphic edges, flat fills.`
     gen = await openai.images.generate({
-      model: 'gpt-image-2.5-flare' as 'dall-e-3',
+      model: 'gpt-image-2.6-flare' as 'dall-e-3',
       prompt: fallbackPrompt,
-      size: '1024x1024' as const,
+      size: '1536x1024' as never,
       quality: 'medium' as never,
       n: 1,
     })
-    onLog(`  used images.generate (gpt-image-2.5-flare, medium quality, no photos available)`)
+    onLog(`  used images.generate (gpt-image-2.6-flare, medium quality, no photos available)`)
   }
 
   // gpt-image models return base64 (b64_json), not a URL.
