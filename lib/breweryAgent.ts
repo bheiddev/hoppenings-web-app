@@ -447,10 +447,18 @@ type FetchPageResult = {
  * plus a short text preview. Used to crawl brewery websites for social links.
  */
 async function implFetchPage(url: string): Promise<FetchPageResult> {
-  const res = await fetch(url, {
-    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; HoppeningsBot/1.0)' },
-    redirect: 'follow',
-  })
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 10_000)
+  let res: Response
+  try {
+    res = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; HoppeningsBot/1.0)' },
+      redirect: 'follow',
+      signal: controller.signal,
+    })
+  } finally {
+    clearTimeout(timer)
+  }
   if (!res.ok) throw new Error(`fetch_page HTTP ${res.status} for ${url}`)
 
   const html = await res.text()
