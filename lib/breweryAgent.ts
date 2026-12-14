@@ -373,27 +373,47 @@ async function implGenerateAndUploadImage(
 
   let gen: { data?: Array<{ b64_json?: string | null; url?: string | null }> }
 
-  if (selectedFile) {
-    gen = await openai.images.edit({
-      model: 'gpt-image-2.5-flare' as 'dall-e-3',
-      prompt,
-      image: selectedFile as never,
-      n: 1,
-      size: '1536x1024' as never,
-      quality: 'medium' as never,
-    })
-    onLog(`  used images.edit (gpt-image-2.5-flare, medium quality) with selected photo`)
-  } else {
-    // No photos available — fall back to generate with a descriptive prompt
-    const fallbackPrompt = `Flat graphic illustration of a craft brewery taproom interior or exterior in ${neighborhood}, ${region}. Simplified colors, clean graphic edges, flat fills.`
-    gen = await openai.images.generate({
-      model: 'gpt-image-2.5-flare' as 'dall-e-3',
-      prompt: fallbackPrompt,
-      size: '1536x1024' as never,
-      quality: 'medium' as never,
-      n: 1,
-    })
-    onLog(`  used images.generate (gpt-image-2.5-flare, medium quality, no photos available)`)
+  const t0 = Date.now()
+  try {
+    if (selectedFile) {
+      onLog(`  calling images.edit (gpt-image-2.5-flare, medium, 1536x1024)…`)
+      gen = await openai.images.edit({
+        model: 'gpt-image-2.5-flare' as 'dall-e-3',
+        prompt,
+        image: selectedFile as never,
+        n: 1,
+        size: '1536x1024' as never,
+        quality: 'medium' as never,
+      })
+      onLog(`  images.edit completed in ${Date.now() - t0}ms`)
+    } else {
+      const fallbackPrompt = `Flat graphic illustration of a craft brewery taproom interior or exterior in ${neighborhood}, ${region}. Simplified colors, clean graphic edges, flat fills.`
+      onLog(`  calling images.generate (gpt-image-2.5-flare, medium, 1536x1024, no photos)…`)
+      gen = await openai.images.generate({
+        model: 'gpt-image-2.5-flare' as 'dall-e-3',
+        prompt: fallbackPrompt,
+        size: '1536x1024' as never,
+        quality: 'medium' as never,
+        n: 1,
+      })
+      onLog(`  images.generate completed in ${Date.now() - t0}ms`)
+    }
+  } catch (err) {
+    const elapsed = Date.now() - t0
+    // Log structured error details so we can distinguish timeout vs API error vs model error
+    if (err && typeof err === 'object') {
+      const e = err as Record<string, unknown>
+      onLog(`  OpenAI error after ${elapsed}ms — type: ${e['constructor'] ? (err as { constructor: { name: string } }).constructor.name : 'unknown'}`)
+      if ('status' in e) onLog(`  HTTP status: ${e['status']}`)
+      if ('message' in e) onLog(`  message: ${e['message']}`)
+      if ('code' in e) onLog(`  code: ${e['code']}`)
+      if ('error' in e && e['error'] && typeof e['error'] === 'object') {
+        const inner = e['error'] as Record<string, unknown>
+        if ('message' in inner) onLog(`  API error message: ${inner['message']}`)
+        if ('type' in inner) onLog(`  API error type: ${inner['type']}`)
+      }
+    }
+    throw err
   }
 
   // gpt-image models return base64 (b64_json), not a URL.
