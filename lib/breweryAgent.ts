@@ -201,6 +201,7 @@ async function implInsertBrewery(
     latitude: number | null
     longitude: number | null
     instagram: string | null
+    website: string | null
   },
   supabase: SupabaseClient,
   dryRun: boolean,
@@ -218,6 +219,7 @@ async function implInsertBrewery(
     latitude: params.latitude,
     longitude: params.longitude,
     instagram: (params.instagram === 'null' || params.instagram === '') ? null : params.instagram,
+    website: (params.website === 'null' || params.website === '') ? null : params.website,
     image_url: null,
     tap_image: null,
     is_pet_friendly: false,
@@ -616,6 +618,12 @@ function buildTools(region: string): Anthropic.Tool[] {
               'brewery website — do NOT guess or derive from the brewery name. ' +
               'Use null if fetch_page found no instagram.com links.',
           },
+          website: {
+            type: 'string',
+            description:
+              'Full website URL from get_place_details (e.g. "https://comradebrewing.com"). ' +
+              'Use the websiteUri returned by get_place_details directly. Use null if none.',
+          },
         },
         required: ['name', 'address', 'phone', 'region', 'location', 'latitude', 'longitude'],
       },
@@ -692,7 +700,7 @@ export async function runBreweryAgent(config: AgentConfig): Promise<number> {
 2. Evaluate the name from \`get_place_details\` — if it's a bar/garden/non-brewery, skip it
 3. \`get_neighborhood\` — from the lat/lng returned by \`get_place_details\`
 4. **Instagram:** if \`get_place_details\` returned a website URL, call \`fetch_page\` on that URL. If the homepage has no handles, also try /contact or /about. Use the first handle found; set null if none found anywhere.
-5. \`insert_brewery\` — region="${region}", location=neighborhood (fall back to "${region}" if null), instagram from step 4
+5. \`insert_brewery\` — region="${region}", location=neighborhood (fall back to "${region}" if null), instagram from step 4, website from \`get_place_details\` (websiteUri field)
 6. **REQUIRED — do not skip:** \`generate_and_upload_image\` immediately after insert_brewery. Pass brewery_id, brewery_name, neighborhood, region, and the place_id from the search results so real photos of the brewery can be used as source material. Even if it errors, continue to the next step.
 7. \`insert_brewery_hours\` — from hours in \`get_place_details\`
 
