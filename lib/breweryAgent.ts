@@ -260,13 +260,18 @@ const IMAGE_STYLES = [
 ]
 
 const IMAGE_PERSPECTIVES = [
+  // Exterior
   'street-level exterior view of the taproom facade, building fills the frame',
   'corner exterior view of the building, two facades visible',
   'wide exterior shot from across the street, trees framing the building',
+  // Outdoor social
   'rooftop or elevated patio with umbrellas and silhouetted guests',
   'outdoor patio with string lights overhead, people gathered at tables',
-  'interior looking toward the bar, exposed industrial ceiling, warm Edison bulbs',
-  'corner exterior at night, warm amber light spilling through large windows',
+  // Interior
+  'interior looking toward the bar, warm Edison bulbs overhead',
+  'interior wide shot showing the full taproom, bar along one wall, tables in the foreground',
+  'bar area close-up, taps lined up, bartender silhouette, shelves behind',
+  'cozy corner of the taproom, low lighting, people at high-top tables',
 ]
 
 const IMAGE_LIGHTING = [
@@ -292,7 +297,7 @@ function buildImagePrompt(breweryName: string, neighborhood: string, region: str
     `Color palette: ${style.palette}. ` +
     `Scene: ${perspective}. ` +
     `Lighting: ${lighting}. ` +
-    `The brewery name "${breweryName}" appears on a sign on the exterior of the building — a marquee, painted wall sign, or mounted lettering that fits the architectural style. ` +
+    `The brewery name "${breweryName}" appears somewhere in the scene — on an exterior sign, marquee, or painted wall if it's an outside shot; on a chalkboard, neon sign, or mounted lettering behind the bar if it's an interior shot. ` +
     `Silhouetted or simply-rendered people add life to the scene. ` +
     `Strong architectural composition — the building and space fill the frame. ` +
     `No soft brushwork, no watercolor texture, no painterly strokes. ` +
@@ -302,70 +307,80 @@ function buildImagePrompt(breweryName: string, neighborhood: string, region: str
 
 
 /**
- * Download up to `count` Google Places photos for a brewery.
- * Uploads each photo to Supabase storage under brewery-images/debug/ and logs
- * a signed URL so you can open it in a browser and see exactly what the image
- * model receives as source material.
+ * Download up to `count` Google Places photos as raw buffers.
+ * Returns them in order so the caller can run a selection step before
+ * deciding which one to send to the image model.
  */
-async function fetchPlacePhotos(
+async function fetchPlacePhotoBuffers(
   placeId: string,
-  breweryName: string,
   googleKey: string,
-  supabase: SupabaseClient,
-  count = 3,
-  onLog?: (text: string) => void,
-): Promise<Awaited<ReturnType<typeof toFile>>[]> {
+  count = 6,
+): Promise<Buffer[]> {
   const detailRes = await fetch(`https://places.googleapis.com/v1/places/${placeId}`, {
     headers: { 'X-Goog-Api-Key': googleKey, 'X-Goog-FieldMask': 'photos' },
   })
-  if (!detailRes.ok) {
-    onLog?.(`  places photo lookup failed: HTTP ${detailRes.status}`)
-    return []
-  }
+  if (!detailRes.ok) return []
 
   const detail = (await detailRes.json()) as { photos?: Array<{ name: string }> }
   const photoNames = (detail.photos ?? []).slice(0, count).map(p => p.name)
-  if (photoNames.length === 0) {
-    onLog?.(`  no photos found on this Place ID`)
-    return []
-  }
 
-  const safeName = breweryName.replace(/[^a-z0-9]+/gi, '-').toLowerCase()
-  const files: Awaited<ReturnType<typeof toFile>>[] = []
-
-  for (let i = 0; i < photoNames.length; i++) {
+  const buffers: Buffer[] = []
+  for (const photoName of photoNames) {
     try {
       const photoRes = await fetch(
-        `https://places.googleapis.com/v1/${photoNames[i]}/media?maxWidthPx=1024&key=${googleKey}`,
+        `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=1024&key=${googleKey}`,
         { redirect: 'follow' },
       )
-      if (!photoRes.ok) {
-        onLog?.(`  photo ${i + 1}: HTTP ${photoRes.status} — skipped`)
-        continue
-      }
-      const buf = Buffer.from(await photoRes.arrayBuffer())
-
-      // Upload to Supabase so you can open the URL and see exactly what gets sent
-      const debugPath = `debug/${safeName}-${i + 1}.jpg`
-      const { error: upErr } = await supabase.storage
-        .from('brewery-images')
-        .upload(debugPath, buf, { contentType: 'image/jpeg', upsert: true })
-      if (!upErr) {
-        const { data: signed } = await supabase.storage
-          .from('brewery-images')
-          .createSignedUrl(debugPath, 60 * 60 * 24) // 24h link
-        onLog?.(`  photo ${i + 1}: ${signed?.signedUrl ?? '(signed URL failed)'}`)
-      } else {
-        onLog?.(`  photo ${i + 1}: fetched (debug upload failed: ${upErr.message})`)
-      }
-
-      files.push(await toFile(buf, `photo-${i + 1}.jpg`, { type: 'image/jpeg' }))
-    } catch (err) {
-      onLog?.(`  photo ${i + 1}: error — ${String(err)}`)
-    }
+      if (!photoRes.ok) continue
+      buffers.push(Buffer.from(await photoRes.arrayBuffer()))
+    } catch { /* skip */ }
   }
+  return buffers
+}
 
-  return files
+/**
+ * Ask Claude Vision to look at all candidate photos and return the index
+ * (0-based) of the one that best represents the brewery as a physical space —
+ * either the building exterior or the taproom interior. Rejects food trucks,
+ * logos, menus, street signs, or anything that isn't the brewery itself.
+ */
+async function selectBestPhotoIndex(
+  buffers: Buffer[],
+  breweryName: string,
+  anthropic: Anthropic,
+): Promise<number> {
+  if (buffers.length === 1) return 0
+
+  const imageContent: Anthropic.ImageBlockParam[] = buffers.map(buf => ({
+    type: 'image' as const,
+    source: {
+      type: 'base64' as const,
+      media_type: 'image/jpeg' as const,
+      data: buf.toString('base64'),
+    },
+  }))
+
+  try {
+    const response = await anthropic.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 16,
+      messages: [{
+        role: 'user',
+        content: [
+          ...imageContent,
+          {
+            type: 'text',
+            text: `These are Google Places photos for "${breweryName}". Which single photo (numbered 1 to ${buffers.length}) best shows the brewery as a physical space — either the building exterior or the taproom interior? Reject any photo that shows a food truck, delivery vehicle, logo close-up, menu, or anything that is not the brewery building or inside the taproom. Reply with only the number, nothing else.`,
+          },
+        ],
+      }],
+    })
+    const text = response.content[0]?.type === 'text' ? response.content[0].text.trim() : '1'
+    const idx = parseInt(text, 10) - 1
+    return idx >= 0 && idx < buffers.length ? idx : 0
+  } catch {
+    return 0
+  }
 }
 
 async function implGenerateAndUploadImage(
@@ -376,6 +391,7 @@ async function implGenerateAndUploadImage(
   placeId: string | null,
   googleKey: string,
   openai: OpenAI,
+  anthropic: Anthropic,
   supabase: SupabaseClient,
   dryRun: boolean,
   onLog: (text: string) => void,
@@ -388,30 +404,52 @@ async function implGenerateAndUploadImage(
   const prompt = buildImagePrompt(breweryName, neighborhood, region)
   onLog(`  prompt: ${prompt}`)
 
-  // Fetch real brewery photos from Google Places to pass as source material.
-  // Photos are also saved to ~/Desktop/brewery-debug/ so you can inspect
-  // exactly what the image model receives.
-  const photos = placeId
-    ? await fetchPlacePhotos(placeId, breweryName, googleKey, supabase, 3, onLog)
-    : []
+  // 1. Fetch up to 6 candidate photos from Google Places
+  // 2. Ask Claude Vision to pick the one that best shows the brewery space
+  //    (rejects food trucks, logos, menus, etc.)
+  // 3. Upload the winning photo to debug/ so you can inspect it
+  // 4. Pass only that photo to the image model
+  let selectedFile: Awaited<ReturnType<typeof toFile>> | null = null
 
-  onLog(`  sending ${photos.length} photo(s) + prompt to image model`)
+  if (placeId) {
+    const buffers = await fetchPlacePhotoBuffers(placeId, googleKey, 6)
+    onLog(`  fetched ${buffers.length} candidate photo(s) from Google Places`)
+
+    if (buffers.length > 0) {
+      const bestIdx = await selectBestPhotoIndex(buffers, breweryName, anthropic)
+      onLog(`  Claude selected photo ${bestIdx + 1} of ${buffers.length} as best brewery representation`)
+
+      const bestBuf = buffers[bestIdx]
+
+      // Upload selected photo to debug path so it's inspectable
+      const safeName = breweryName.replace(/[^a-z0-9]+/gi, '-').toLowerCase()
+      const debugPath = `debug/${safeName}-selected.jpg`
+      const { error: upErr } = await supabase.storage
+        .from('brewery-images')
+        .upload(debugPath, bestBuf, { contentType: 'image/jpeg', upsert: true })
+      if (!upErr) {
+        const { data: signed } = await supabase.storage
+          .from('brewery-images')
+          .createSignedUrl(debugPath, 60 * 60 * 24)
+        onLog(`  selected photo: ${signed?.signedUrl ?? '(signed URL failed)'}`)
+      }
+
+      selectedFile = await toFile(bestBuf, 'brewery.jpg', { type: 'image/jpeg' })
+    }
+  }
 
   let gen: { data?: Array<{ b64_json?: string | null; url?: string | null }> }
 
-  // Try edit (with photos) on gpt-image-2.6-flare first since gpt-image-1
-  // doesn't exist on this account. Fall back to generate (no photos) only if
-  // the edit call itself errors.
   try {
-    if (photos.length > 0) {
+    if (selectedFile) {
       gen = await openai.images.edit({
         model: 'gpt-image-2.6-flare' as 'dall-e-3',
         prompt,
-        image: photos as never,
+        image: selectedFile as never,
         n: 1,
         size: '1024x1024' as const,
       })
-      onLog(`  used images.edit with ${photos.length} photo(s)`)
+      onLog(`  used images.edit with selected photo`)
     } else {
       gen = await openai.images.generate({
         model: 'gpt-image-2.6-flare' as 'dall-e-3',
@@ -419,10 +457,10 @@ async function implGenerateAndUploadImage(
         size: '1024x1024' as const,
         n: 1,
       })
-      onLog(`  used images.generate (no photos available)`)
+      onLog(`  used images.generate (no usable photo found)`)
     }
   } catch (err) {
-    onLog(`  images.edit failed (${String(err)}), falling back to generate without photos`)
+    onLog(`  images.edit failed (${String(err)}), falling back to generate without photo`)
     gen = await openai.images.generate({
       model: 'gpt-image-2.6-flare' as 'dall-e-3',
       prompt,
@@ -836,12 +874,12 @@ Stop after adding ${limit} new breweries or when all reasonable search areas are
           }
           case 'generate_and_upload_image': {
             const inp = input as { brewery_id: string; brewery_name: string; neighborhood: string; region: string; place_id?: string }
-            log(`  fetching photos${inp.place_id ? ` for place ${inp.place_id}` : ' (no place_id)'}…`, 'muted')
+            log(`  selecting best photo + generating image…`, 'muted')
             try {
               const imageUrl = await implGenerateAndUploadImage(
                 inp.brewery_id, inp.brewery_name, inp.neighborhood, inp.region,
                 inp.place_id ?? null, config.googlePlacesApiKey,
-                openaiClient, supabaseClient, dryRun,
+                openaiClient, anthropicClient, supabaseClient, dryRun,
                 (text) => log(text, 'muted'),
               )
               result = { image_url: imageUrl, skipped: false }
