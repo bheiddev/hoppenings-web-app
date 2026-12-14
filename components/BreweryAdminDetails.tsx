@@ -40,13 +40,19 @@ function ImagePreview({
   src,
   label,
   compact = false,
+  fullWidth = false,
 }: {
   src: string | null
   label: string
   compact?: boolean
+  fullWidth?: boolean
 }) {
+  const wrapClass = fullWidth ? 'min-w-0 w-full' : compact ? 'min-w-0 w-full max-w-[200px]' : 'min-w-0 w-40'
+  const aspectClass = fullWidth ? 'aspect-[16/9]' : compact ? 'aspect-[4/5]' : 'aspect-[2/3]'
+  const sizes = fullWidth ? '100vw' : compact ? '200px' : '160px'
+
   return (
-    <div className={compact ? 'min-w-0 w-full max-w-[200px]' : 'min-w-0 w-40'}>
+    <div className={wrapClass}>
       {!compact ? (
         <p
           className="text-xs font-semibold uppercase tracking-wide mb-1.5"
@@ -57,9 +63,7 @@ function ImagePreview({
       ) : null}
       {src ? (
         <div
-          className={`relative w-full overflow-hidden border rounded-lg ${
-            compact ? 'aspect-[4/5]' : 'aspect-[2/3]'
-          }`}
+          className={`relative w-full overflow-hidden border rounded-lg ${aspectClass}`}
           style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surfaceLight }}
         >
           <Image
@@ -67,15 +71,13 @@ function ImagePreview({
             alt={label}
             fill
             className="object-cover"
-            sizes={compact ? '200px' : '160px'}
+            sizes={sizes}
             unoptimized
           />
         </div>
       ) : (
         <div
-          className={`flex items-center justify-center border rounded-lg text-sm ${
-            compact ? 'aspect-[4/5]' : 'aspect-[2/3]'
-          }`}
+          className={`flex items-center justify-center border rounded-lg text-sm ${aspectClass}`}
           style={{
             borderColor: Colors.dividerLight,
             backgroundColor: Colors.surfaceLight,
@@ -698,6 +700,22 @@ export function BreweryAdminDetails({
                 <span style={{ color: Colors.textMuted }}>Not set</span>
               )}
             </p>
+            <p className="text-sm" style={{ color: Colors.textDark }}>
+              <span style={{ color: Colors.textSecondary }}>Website · </span>
+              {brewery.website ? (
+                <a
+                  href={brewery.website}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline hover:opacity-80"
+                  style={{ color: Colors.primaryDark }}
+                >
+                  {brewery.website}
+                </a>
+              ) : (
+                <span style={{ color: Colors.textMuted }}>Not set</span>
+              )}
+            </p>
             {brewery.Region ? (
               <p className="text-sm" style={{ color: Colors.textDark }}>
                 <span style={{ color: Colors.textSecondary }}>Region · </span>
@@ -716,9 +734,7 @@ export function BreweryAdminDetails({
           </AdminButton>
         </div>
 
-        <div className="flex flex-wrap gap-4">
-          <ImagePreview src={brewery.image_url} label="Brewery image" />
-        </div>
+        <ImagePreview src={brewery.image_url} label="Brewery image" fullWidth />
 
         {brewery.description ? (
           <p className="text-sm leading-relaxed" style={{ color: Colors.textSecondary }}>
