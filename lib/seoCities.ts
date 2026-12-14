@@ -45,8 +45,10 @@ export const CITY_CONFIG: Record<string, { name: string }> = {
   tampa: { name: 'Tampa' },
   // Mid-Atlantic & Northeast
   philadelphia: { name: 'Philadelphia' },
+  'baltimore-md': { name: 'Baltimore, MD' },
   boston: { name: 'Boston' },
   'burlington-vt': { name: 'Burlington, VT' },
+  'mystic-ct': { name: 'Mystic, CT' },
   // Midwest
   chicago: { name: 'Chicago' },
   minneapolis: { name: 'Minneapolis' },
@@ -88,8 +90,10 @@ export const REGION_LINK_ORDER: string[] = [
   'tampa',
   // Mid-Atlantic & Northeast
   'philadelphia',
+  'baltimore-md',
   'boston',
   'burlington-vt',
+  'mystic-ct',
   // Midwest
   'chicago',
   'minneapolis',

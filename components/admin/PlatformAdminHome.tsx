@@ -51,8 +51,10 @@ const REGION_TAB_ORDER: { slug: string; label: string }[] = [
   { slug: 'tampa', label: 'Tampa Content' },
   // Mid-Atlantic & Northeast
   { slug: 'philadelphia', label: 'Philadelphia Content' },
+  { slug: 'baltimore-md', label: 'Baltimore, MD Content' },
   { slug: 'boston', label: 'Boston Content' },
   { slug: 'burlington-vt', label: 'Burlington, VT Content' },
+  { slug: 'mystic-ct', label: 'Mystic, CT Content' },
   // Midwest
   { slug: 'chicago', label: 'Chicago Content' },
   { slug: 'minneapolis', label: 'Minneapolis Content' },
