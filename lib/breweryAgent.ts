@@ -231,10 +231,14 @@ async function implInsertBrewery(
 
 function buildImagePrompt(): string {
   return (
-    `Lightly stylize this photo as a flat graphic illustration. ` +
-    `Preserve the building's exact architecture, proportions, layout, colors, and any visible signage so the result is immediately recognizable as this same location. ` +
-    `Add only a subtle illustrative treatment: slightly flattened and simplified colors, clean graphic edges, minimal flat fills. ` +
-    `Do not change the perspective, alter the composition, add fictional elements, or replace any part of the scene with generic imagery.`
+    `Redraw this photo as a bold flat graphic illustration — like a vintage screen print or retro travel poster. ` +
+    `Preserve the building's exact architecture, proportions, layout, and any visible signage so the location is clearly recognizable. ` +
+    `Simplify details into clean flat color-blocked shapes with strong graphic edges. ` +
+    `Reduce the scene to 4–5 colors; deepen and saturate the palette while keeping it grounded in the original photo's tones. ` +
+    `People and foliage become bold simplified silhouettes. Sky becomes a solid or two-tone flat field. ` +
+    `Keep the same perspective and composition as the photo. ` +
+    `No soft brushwork, no watercolor texture, no painterly strokes. ` +
+    `Do not add fictional elements or replace any part of the scene with generic brewery imagery.`
   )
 }
 
