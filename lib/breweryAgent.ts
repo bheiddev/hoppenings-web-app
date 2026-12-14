@@ -269,7 +269,7 @@ async function selectAndDescribeBestPhoto(
   try {
     const response = await anthropic.messages.create({
       model: 'claude-haiku-5-5',
-      max_tokens: 300,
+      max_tokens: 400,
       messages: [{
         role: 'user',
         content: [
@@ -277,8 +277,13 @@ async function selectAndDescribeBestPhoto(
           {
             type: 'text',
             text: `These are Google Places photos for "${breweryName}". ` +
-              `Pick the single photo that best shows the brewery as a physical space — either the building exterior or the taproom interior. ` +
-              `Reject any photo showing a food truck, delivery vehicle, logo close-up, or menu. ` +
+              `Pick the single most visually compelling photo using this priority order:\n` +
+              `1. BEST: Exterior shot showing the full building facade — especially if it has interesting architecture, signage, murals, or character.\n` +
+              `2. GREAT: Interior bar shot showing the taproom, taps, bar counter, or the overall vibe of the space.\n` +
+              `3. OK: Any other interior shot that clearly shows the space (seating area, decor, atmosphere).\n` +
+              `4. REJECT: food close-ups, beer glasses only, food trucks, delivery vehicles, logo/sign close-ups, menus, parking lots, generic outdoor patios with no building visible, or photos where the brewery itself is not the subject.\n\n` +
+              `Always prefer a photo that makes someone want to visit — good lighting, interesting composition, and clearly shows what kind of place this is. ` +
+              `If multiple photos qualify at the same tier, pick the one with the best lighting and most interesting composition.\n\n` +
               `Reply in this exact format:\nPHOTO: [number]\nDESCRIPTION: [2-3 sentences describing the building's architecture, materials, colors, signage, and any distinctive visual features visible in that photo]`,
           },
         ],
