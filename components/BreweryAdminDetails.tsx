@@ -129,6 +129,7 @@ function BrewerySettingsModal({
   const [address, setAddress] = useState(brewery.address)
   const [phone, setPhone] = useState(brewery.phone)
   const [instagram, setInstagram] = useState(brewery.instagram ?? '')
+  const [website, setWebsite] = useState(brewery.website ?? '')
   const [location, setLocation] = useState(brewery.location ?? brewery.Region ?? '')
   const [region, setRegion] = useState(brewery.Region ?? '')
   const [latitude, setLatitude] = useState(
@@ -178,6 +179,7 @@ function BrewerySettingsModal({
       formData.set('address', address)
       formData.set('phone', phone)
       formData.set('instagram', instagram)
+      formData.set('website', website)
       formData.set('region', customerFacing ? brewery.Region ?? region : region)
       formData.set('location', location)
       formData.set(
@@ -325,6 +327,19 @@ function BrewerySettingsModal({
                 value={instagram}
                 onChange={(e) => setInstagram(e.target.value)}
                 placeholder="@handle or https://instagram.com/…"
+                className="w-full px-3 py-2 border rounded"
+                style={inputStyle}
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1" style={{ color: Colors.textDark }}>
+                Website
+              </label>
+              <input
+                type="text"
+                value={website}
+                onChange={(e) => setWebsite(e.target.value)}
+                placeholder="https://example.com"
                 className="w-full px-3 py-2 border rounded"
                 style={inputStyle}
               />

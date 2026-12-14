@@ -901,6 +901,7 @@ export async function createBrewery(formData: FormData) {
   const region = formText(formData, 'region')
   const location = formText(formData, 'location') || region || null
   const instagram = formText(formData, 'instagram') || null
+  const website = formText(formData, 'website') || null
 
   if (!name) return { ok: false as const, error: 'Name is required' }
   if (!address) return { ok: false as const, error: 'Address is required' }
@@ -955,6 +956,7 @@ export async function createBrewery(formData: FormData) {
     location,
     Region: region,
     instagram,
+    website,
   })
 
   if (error) {
@@ -983,6 +985,7 @@ export async function updateBrewery(formData: FormData) {
   const region = formText(formData, 'region')
   const location = formText(formData, 'location') || region || null
   const instagram = formText(formData, 'instagram') || null
+  const website = formText(formData, 'website') || null
 
   if (!breweryId) return { ok: false as const, error: 'Brewery id is required' }
   if (!name) return { ok: false as const, error: 'Name is required' }
@@ -998,6 +1001,7 @@ export async function updateBrewery(formData: FormData) {
     longitude: formOptionalNumber(formData, 'longitude'),
     location,
     instagram,
+    website,
   }
   if (region) patch.Region = region
 

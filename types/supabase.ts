@@ -18,6 +18,7 @@ export interface Brewery {
   Region: string | null;
   tap_image: string | null;
   instagram: string | null;
+  website: string | null;
 }
 
 export interface BreweryHours {
