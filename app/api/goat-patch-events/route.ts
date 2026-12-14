@@ -91,9 +91,14 @@ async function extractEvents(
       role: 'user',
       content:
         `Today is ${today}. The following is text scraped from the Goat Patch Brewing events page.\n\n` +
-        `Extract upcoming events for the "${locationHint}" location. ` +
-        `Goat Patch has three locations: Lincoln Center, North Gate, and Monument. ` +
-        `If the page does not separate events by location, include all events.\n\n` +
+        `Goat Patch has three locations, each identified by a prefix before the event title:\n` +
+        `  - "LC |" = Lincoln Center\n` +
+        `  - "NG |" = North Gate\n` +
+        `  - "MON |" = Monument\n\n` +
+        `Extract ONLY upcoming events for the "${locationHint}" location. ` +
+        `Match "${locationHint}" to its prefix (e.g. Lincoln Center → LC, North Gate → NG, Monument → MON) ` +
+        `and return only events whose titles start with that prefix. ` +
+        `Strip the prefix from the title in the output (e.g. "LC | Trivia Night" → title: "Trivia Night").\n\n` +
         `Return a JSON array (no markdown, raw JSON only). Each item:\n` +
         `{ "title": string, "date": "YYYY-MM-DD", "start_time": "HH:MM:SS" | null, "end_time": "HH:MM:SS" | null, "cost": number | null, "description": string | null }\n\n` +
         `Only include events with a clear date. Skip past events (before ${today}). If no events found, return [].\n\n` +

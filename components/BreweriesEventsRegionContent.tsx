@@ -123,7 +123,7 @@ export function BreweriesEventsRegionContent({
               {!hideTechnicalIds && brewery.name.toLowerCase().includes('goat patch') && (
                 <GoatPatchEventsControl
                   breweryId={brewery.id}
-                  locationHint={brewery.location ?? brewery.name}
+                  locationHint={brewery.name.match(/\(([^)]+)\)/)?.[1] ?? brewery.location ?? brewery.name}
                 />
               )}
 
