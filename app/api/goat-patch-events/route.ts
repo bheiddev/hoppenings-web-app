@@ -1,12 +1,12 @@
 import { NextRequest } from 'next/server'
-
-export const maxDuration = 120
-
-import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@supabase/supabase-js'
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
 
-const GOAT_PATCH_URL = 'https://www.goatpatchbrewing.com/events-food-trucks'
+export const maxDuration = 120
+
+const GOAT_PATCH_BASE = 'https://www.goatpatchbrewing.com'
+const GOAT_PATCH_PAGE = `${GOAT_PATCH_BASE}/events-food-trucks`
+const COLLECTION_ID = '6adf9cc4bb3ded75c3a4f312'
 
 /** Verify the bearer token belongs to a platform admin. */
 async function verifyAdmin(token: string): Promise<boolean> {
@@ -55,66 +55,109 @@ type ParsedEvent = {
   description: string | null
 }
 
-async function fetchPageText(url: string): Promise<string> {
+/** Extract the Squarespace crumb token from the page HTML. */
+async function fetchCrumb(): Promise<string | null> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 15_000)
   try {
-    const res = await fetch(url, {
+    const res = await fetch(GOAT_PATCH_PAGE, {
       headers: { 'User-Agent': 'Mozilla/5.0 (compatible; HoppeningsBot/1.0)' },
       redirect: 'follow',
       signal: controller.signal,
     })
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    if (!res.ok) return null
     const html = await res.text()
-    return html
-      .replace(/<script[\s\S]*?<\/script>/gi, '')
-      .replace(/<style[\s\S]*?<\/style>/gi, '')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 12000)
+    // Squarespace embeds the crumb in a <meta> tag or window.Static.SQUARESPACE_CONTEXT
+    const metaMatch = html.match(/"crumb"\s*:\s*"([^"]+)"/)
+    if (metaMatch) return metaMatch[1]
+    // fallback: look for data-crumb attribute
+    const attrMatch = html.match(/data-crumb="([^"]+)"/)
+    return attrMatch ? attrMatch[1] : null
   } finally {
     clearTimeout(timer)
   }
 }
 
-async function extractEvents(
-  pageText: string,
-  locationHint: string,
-  anthropic: Anthropic,
-  today: string,
-): Promise<ParsedEvent[]> {
-  const response = await anthropic.messages.create({
-    model: 'claude-haiku-5-5',
-    max_tokens: 2000,
-    messages: [{
-      role: 'user',
-      content:
-        `Today is ${today}. The following is text scraped from the Goat Patch Brewing events page.\n\n` +
-        `Goat Patch has three locations, each identified by a prefix before the event title:\n` +
-        `  - "LC |" = Lincoln Center\n` +
-        `  - "NG |" = North Gate\n` +
-        `  - "MON |" = Monument\n\n` +
-        `Extract ONLY upcoming events for the "${locationHint}" location. ` +
-        `Match "${locationHint}" to its prefix (e.g. Lincoln Center → LC, North Gate → NG, Northgate → NG, Monument → MON) ` +
-        `and return only events whose titles start with that prefix. ` +
-        `Strip the prefix from the title in the output (e.g. "LC | Trivia Night" → title: "Trivia Night").\n\n` +
-        `Return a JSON array (no markdown, raw JSON only). Each item:\n` +
-        `{ "title": string, "date": "YYYY-MM-DD", "start_time": "HH:MM:SS" | null, "end_time": "HH:MM:SS" | null, "cost": number | null, "description": string | null }\n\n` +
-        `Only include events with a clear date. Skip past events (before ${today}). If no events found, return [].\n\n` +
-        `Page text:\n${pageText}`,
-    }],
+/** Fetch events for a given month (MM-YYYY) from the Squarespace API. */
+async function fetchMonthEvents(monthStr: string, crumb: string | null): Promise<unknown[]> {
+  const params = new URLSearchParams({
+    month: monthStr,
+    collectionId: COLLECTION_ID,
   })
+  if (crumb) params.set('crumb', crumb)
 
-  const raw = response.content[0]?.type === 'text' ? response.content[0].text.trim() : '[]'
-  // Strip markdown code fences if present
-  const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()
+  const url = `${GOAT_PATCH_BASE}/api/open/GetItemsByMonth?${params}`
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 15_000)
   try {
-    const parsed = JSON.parse(cleaned)
-    return Array.isArray(parsed) ? parsed : []
-  } catch {
-    return []
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; HoppeningsBot/1.0)',
+        'Accept': 'application/json',
+        'Referer': GOAT_PATCH_PAGE,
+      },
+      redirect: 'follow',
+      signal: controller.signal,
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const json = await res.json()
+    return Array.isArray(json) ? json : (json?.upcoming ?? json?.items ?? [])
+  } finally {
+    clearTimeout(timer)
   }
+}
+
+/** Map location hint to the event title prefix used by Goat Patch. */
+function locationPrefix(hint: string): string {
+  const h = hint.toLowerCase()
+  if (h.includes('lincoln')) return 'LC |'
+  if (h.includes('northgate') || h.includes('north gate') || h.includes('ng')) return 'NG |'
+  if (h.includes('monument') || h.includes('mnmt') || h.includes('mon')) return 'MNMT |'
+  return ''
+}
+
+/** Convert a Unix-ms timestamp to YYYY-MM-DD and HH:MM:SS (local mountain time isn't
+ *  needed here — we just need the date and wall-clock time embedded in the ts). */
+function tsToDateAndTime(ms: number): { date: string; time: string } {
+  // Squarespace stores timestamps as local-midnight values in ms, so we treat as UTC
+  // to avoid timezone shifts (they appear to already encode the local date).
+  const d = new Date(ms)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const date = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`
+  const time = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`
+  return { date, time }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function parseSquarespaceItems(items: unknown[], prefix: string, today: string): ParsedEvent[] {
+  const results: ParsedEvent[] = []
+  for (const item of items) {
+    const it = item as Record<string, unknown>
+    const rawTitle = typeof it.title === 'string' ? it.title.trim() : ''
+    if (!rawTitle.startsWith(prefix)) continue
+
+    const title = rawTitle.slice(prefix.length).trim()
+    const sc = it.structuredContent as Record<string, unknown> | undefined
+    const startMs = typeof sc?.startDate === 'number' ? sc.startDate : null
+    const endMs = typeof sc?.endDate === 'number' ? sc.endDate : null
+
+    if (!startMs) continue
+
+    const { date, time: start_time } = tsToDateAndTime(startMs)
+    const end_time = endMs ? tsToDateAndTime(endMs).time : null
+
+    if (date < today) continue // skip past events
+
+    results.push({
+      title,
+      date,
+      start_time,
+      end_time,
+      cost: null,
+      description: typeof it.excerpt === 'string' ? it.excerpt.trim() || null : null,
+    })
+  }
+  return results
 }
 
 export async function POST(req: NextRequest) {
@@ -135,7 +178,7 @@ export async function POST(req: NextRequest) {
     process.env.service_role ??
     process.env.SERVICE_ROLE
 
-  if (!process.env.ANTHROPIC_API_KEY || !process.env.NEXT_PUBLIC_SUPABASE_URL || !serviceKey) {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !serviceKey) {
     return Response.json({ error: 'Missing server env vars' }, { status: 500 })
   }
 
@@ -147,37 +190,50 @@ export async function POST(req: NextRequest) {
       }
 
       try {
-        const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
         const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey!)
         const today = new Date().toISOString().slice(0, 10)
         const locationLabel = locationHint?.trim() || 'this location'
+        const prefix = locationPrefix(locationLabel)
 
-        // 1. Fetch the events page
-        send({ type: 'text', text: `Fetching ${GOAT_PATCH_URL}…`, level: 'normal' })
-        let pageText: string
+        if (!prefix) {
+          send({ type: 'error', message: `Unknown location hint "${locationLabel}" — expected Lincoln Center, Northgate, or Monument.` })
+          return
+        }
+
+        // 1. Get crumb token from the page
+        send({ type: 'text', text: 'Fetching crumb token…', level: 'normal' })
+        let crumb: string | null = null
         try {
-          pageText = await fetchPageText(GOAT_PATCH_URL)
+          crumb = await fetchCrumb()
+          send({ type: 'text', text: crumb ? `  crumb: ${crumb.slice(0, 20)}…` : '  no crumb found, trying without', level: 'muted' })
         } catch (err) {
-          send({ type: 'error', message: `Failed to fetch events page: ${String(err)}` })
-          return
-        }
-        send({ type: 'text', text: `  got ${pageText.length} chars of page text`, level: 'muted' })
-
-        if (pageText.length < 200) {
-          send({ type: 'error', message: 'Page returned minimal content — it may require JavaScript to render. Try again or check the site manually.' })
-          return
+          send({ type: 'text', text: `  crumb fetch failed: ${String(err)}, trying without`, level: 'muted' })
         }
 
-        // 2. Use Claude to extract events for this location
-        send({ type: 'text', text: `Extracting events for "${locationLabel}"…`, level: 'normal' })
-        let events: ParsedEvent[]
-        try {
-          events = await extractEvents(pageText, locationLabel, anthropic, today)
-        } catch (err) {
-          send({ type: 'error', message: `Claude extraction failed: ${String(err)}` })
-          return
+        // 2. Fetch current month + next month events from Squarespace API
+        const now = new Date()
+        const months: string[] = []
+        for (let offset = 0; offset <= 2; offset++) {
+          const d = new Date(now.getFullYear(), now.getMonth() + offset, 1)
+          const mm = String(d.getMonth() + 1).padStart(2, '0')
+          months.push(`${mm}-${d.getFullYear()}`)
         }
-        send({ type: 'text', text: `  Claude found ${events.length} upcoming event(s)`, level: events.length > 0 ? 'success' : 'muted' })
+
+        let allItems: unknown[] = []
+        for (const month of months) {
+          send({ type: 'text', text: `Fetching events for ${month}…`, level: 'normal' })
+          try {
+            const items = await fetchMonthEvents(month, crumb)
+            send({ type: 'text', text: `  got ${items.length} item(s)`, level: 'muted' })
+            allItems = allItems.concat(items)
+          } catch (err) {
+            send({ type: 'text', text: `  failed for ${month}: ${String(err)}`, level: 'muted' })
+          }
+        }
+
+        // 3. Filter by location prefix and upcoming date
+        const events = parseSquarespaceItems(allItems, prefix, today)
+        send({ type: 'text', text: `Found ${events.length} upcoming event(s) for "${locationLabel}" (prefix "${prefix}")`, level: events.length > 0 ? 'success' : 'muted' })
 
         if (events.length === 0) {
           send({ type: 'text', text: 'No upcoming events found for this location.', level: 'muted' })
@@ -185,7 +241,7 @@ export async function POST(req: NextRequest) {
           return
         }
 
-        // 3. Load existing events to deduplicate
+        // 4. Load existing events to deduplicate
         const { data: existing } = await supabase
           .from('events_base')
           .select('title, event_date')
@@ -195,7 +251,7 @@ export async function POST(req: NextRequest) {
           (existing ?? []).map(e => `${(e.title as string).toLowerCase()}|${e.event_date as string}`)
         )
 
-        // 4. Insert new events
+        // 5. Insert new events
         let added = 0
         let skipped = 0
 
