@@ -61,6 +61,7 @@ const REGION_TAB_ORDER: { slug: string; label: string }[] = [
   { slug: 'milwaukee', label: 'Milwaukee Content' },
   { slug: 'cleveland', label: 'Cleveland Content' },
   { slug: 'columbus', label: 'Columbus Content' },
+  { slug: 'madison', label: 'Madison Content' },
   { slug: 'grand-rapids', label: 'Grand Rapids Content' },
   { slug: 'kalamazoo', label: 'Kalamazoo Content' },
   { slug: 'cincinnati', label: 'Cincinnati Content' },
