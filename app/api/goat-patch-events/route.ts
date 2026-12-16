@@ -170,8 +170,33 @@ function stripHtml(html: string): string {
   )
 }
 
-/** Fetch a Squarespace event detail page and extract the description. */
-async function fetchEventDescription(fullUrl: string): Promise<string | null> {
+/** Extract the first dollar-amount from text, e.g. "$15" → 15. */
+function extractCost(text: string): number | null {
+  const m = text.match(/\$\s*(\d+(?:\.\d{2})?)/)
+  return m ? parseFloat(m[1]) : null
+}
+
+/** Extract the first ticket/registration/RSVP link from raw HTML. */
+function extractTicketUrl(html: string): string | null {
+  const ticketPattern = /<a\s[^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/gi
+  let match: RegExpExecArray | null
+  while ((match = ticketPattern.exec(html)) !== null) {
+    const href = match[1]
+    const label = match[2].toLowerCase()
+    if (
+      /ticket|register|rsvp|buy|eventbrite|eventfarm|universe\.com/i.test(href) ||
+      /ticket|register|rsvp|buy now|get tickets/i.test(label)
+    ) {
+      return decodeEntities(href)
+    }
+  }
+  return null
+}
+
+type DetailResult = { description: string | null; cost: number | null; ticketUrl: string | null }
+
+/** Fetch a Squarespace event detail page and extract description, cost, and ticket link. */
+async function fetchEventDetail(fullUrl: string): Promise<DetailResult> {
   try {
     const url = `${GOAT_PATCH_BASE}${fullUrl}?format=json`
     const res = await fetch(url, {
@@ -182,27 +207,28 @@ async function fetchEventDescription(fullUrl: string): Promise<string | null> {
       },
       signal: AbortSignal.timeout(10_000),
     })
-    if (!res.ok) return null
+    if (!res.ok) return { description: null, cost: null, ticketUrl: null }
     const json = await res.json() as Record<string, unknown>
-    const body =
-      (json?.item as Record<string, unknown> | undefined)?.body ??
-      json?.body ??
-      ''
-    return typeof body === 'string' ? stripHtml(body) || null : null
+    const item = (json?.item as Record<string, unknown> | undefined) ?? json
+    const rawBody = typeof item?.body === 'string' ? item.body : ''
+
+    const ticketUrl = extractTicketUrl(rawBody)
+    const description = stripHtml(rawBody) || null
+    const cost = description ? extractCost(description) : null
+
+    return { description, cost, ticketUrl }
   } catch {
-    return null
+    return { description: null, cost: null, ticketUrl: null }
   }
 }
 
 async function parseSquarespaceItems(items: unknown[], prefix: string, today: string): Promise<ParsedEvent[]> {
-  // First pass: filter and collect candidates
   type Candidate = {
     title: string
     date: string
     start_time: string
     end_time: string | null
     fullUrl: string | null
-    bodyFromApi: string | null
   }
   const candidates: Candidate[] = []
 
@@ -223,33 +249,29 @@ async function parseSquarespaceItems(items: unknown[], prefix: string, today: st
     const end_time = endMs ? tsToDateAndTime(endMs).time : null
     if (date < today) continue
 
-    const bodyFromApi =
-      typeof it.body === 'string' ? stripHtml(it.body) || null
-      : typeof it.excerpt === 'string' ? it.excerpt.trim() || null
-      : null
-
     const fullUrl = typeof it.fullUrl === 'string' ? it.fullUrl : null
-
-    candidates.push({ title, date, start_time, end_time, fullUrl, bodyFromApi })
+    candidates.push({ title, date, start_time, end_time, fullUrl })
   }
 
-  // Second pass: fetch detail pages in parallel for missing descriptions
-  const descriptions = await Promise.all(
-    candidates.map(async (c) => {
-      if (c.bodyFromApi) return c.bodyFromApi
-      if (c.fullUrl) return fetchEventDescription(c.fullUrl)
-      return null
-    })
+  // Fetch detail pages in parallel for descriptions, cost, and ticket links
+  const details = await Promise.all(
+    candidates.map((c) => c.fullUrl ? fetchEventDetail(c.fullUrl) : Promise.resolve({ description: null, cost: null, ticketUrl: null }))
   )
 
-  return candidates.map((c, i) => ({
-    title: c.title,
-    date: c.date,
-    start_time: c.start_time,
-    end_time: c.end_time,
-    cost: null,
-    description: descriptions[i],
-  }))
+  return candidates.map((c, i) => {
+    const { description, cost, ticketUrl } = details[i]
+    const fullDescription = ticketUrl
+      ? `Tickets: ${ticketUrl}${description ? `\n\n${description}` : ''}`
+      : description
+    return {
+      title: c.title,
+      date: c.date,
+      start_time: c.start_time,
+      end_time: c.end_time,
+      cost: cost ?? 0,
+      description: fullDescription,
+    }
+  })
 }
 
 export async function POST(req: NextRequest) {
