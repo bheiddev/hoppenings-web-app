@@ -54,16 +54,66 @@ async function fetchPageHtml(pageUrl: string): Promise<string> {
   return res.text()
 }
 
+/** Try The Events Calendar REST API (WordPress plugin). Returns events or null if unavailable. */
+async function tryTribeApi(siteOrigin: string, today: string): Promise<ParsedEvent[] | null> {
+  const url = `${siteOrigin}/wp-json/tribe/events/v1/events?per_page=50&start_date=${today}&status=publish`
+  try {
+    const res = await fetch(url, {
+      headers: { ...HEADERS, Accept: 'application/json' },
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (!res.ok) return null
+    const json = await res.json() as { events?: unknown[] }
+    const events = json?.events
+    if (!Array.isArray(events) || events.length === 0) return null
+
+    return events.map((e) => {
+      const ev = e as Record<string, unknown>
+      const startDate = typeof ev.start_date === 'string' ? ev.start_date : ''
+      // start_date is "YYYY-MM-DD HH:MM:SS" in local time
+      const datePart = startDate.slice(0, 10)
+      const timePart = startDate.slice(11, 19) || null
+      const endDate = typeof ev.end_date === 'string' ? ev.end_date : ''
+      const endTime = endDate.slice(11, 19) || null
+      const title = typeof ev.title === 'string' ? ev.title.replace(/<[^>]+>/g, '').trim() : ''
+      const cost = typeof ev.cost === 'string' && ev.cost
+        ? (ev.cost === 'Free' || ev.cost === '0' ? 0 : parseFloat(ev.cost.replace(/[^0-9.]/g, '')) || 0)
+        : 0
+      const description = typeof ev.description === 'string'
+        ? ev.description.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() || null
+        : null
+      return { title, date: datePart, start_time: timePart, end_time: endTime, cost, description }
+    }).filter((e) => e.title && e.date && e.date >= today)
+  } catch {
+    return null
+  }
+}
+
+/** Find the best 30k-char window in the HTML that contains event content. */
+function findEventSlice(html: string): string {
+  const eventKeywords = ['tribe-events', 'tribe_events', 'events-list', 'eventlist', 'event-title',
+    'event-date', 'upcoming-events', 'wp-block-events', 'eventbrite']
+  for (const kw of eventKeywords) {
+    const idx = html.toLowerCase().indexOf(kw)
+    if (idx !== -1) {
+      const start = Math.max(0, idx - 2000)
+      const end = Math.min(html.length, start + 30_000)
+      return html.slice(start, end)
+    }
+  }
+  // Fall back to last 30k chars
+  return html.length > 30_000 ? html.slice(html.length - 30_000) : html
+}
+
 async function extractEventsWithClaude(
   html: string,
   pageUrl: string,
   today: string,
   anthropic: Anthropic,
+  onLog: (msg: string) => void,
 ): Promise<ParsedEvent[]> {
-  // Send up to 30k chars — events section is usually near the bottom
-  const snippet = html.length > 30_000
-    ? html.slice(html.length - 30_000)
-    : html
+  const snippet = findEventSlice(html)
+  onLog(`  sending ${snippet.length.toLocaleString()} chars to Claude (offset ${html.indexOf(snippet.slice(0, 50))} of ${html.length.toLocaleString()})`)
 
   const response = await anthropic.messages.create({
     model: 'claude-haiku-4-5',
@@ -81,17 +131,20 @@ async function extractEventsWithClaude(
         `  cost: number or null — 0 if free, dollar amount if paid\n` +
         `  description: string or null — brief description if present\n` +
         `Return a raw JSON array only. No markdown, no explanation.\n` +
+        `If you cannot find any events in this HTML, return [].\n` +
         `Skip events that have already passed (before ${today}).\n\n` +
         `HTML:\n${snippet}`,
     }],
   })
 
   const raw = response.content[0]?.type === 'text' ? response.content[0].text.trim() : '[]'
+  onLog(`  Claude raw response length: ${raw.length} chars`)
   const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()
   try {
     const parsed = JSON.parse(cleaned)
     return Array.isArray(parsed) ? parsed : []
   } catch {
+    onLog(`  Claude response parse failed: ${raw.slice(0, 200)}`)
     return []
   }
 }
@@ -131,7 +184,54 @@ export async function POST(req: NextRequest) {
         const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey!)
         const today = new Date().toISOString().slice(0, 10)
 
-        // 1. Fetch page HTML
+        // 1. Try The Events Calendar REST API (WordPress plugin — structured JSON, no Claude needed)
+        const siteOrigin = new URL(pageUrl).origin
+        send({ type: 'text', text: `Trying Tribe Events API at ${siteOrigin}/wp-json/tribe/events/v1/events…`, level: 'normal' })
+        const tribeEvents = await tryTribeApi(siteOrigin, today)
+        if (tribeEvents !== null) {
+          send({ type: 'text', text: `  Tribe API returned ${tribeEvents.length} event(s)`, level: tribeEvents.length > 0 ? 'success' : 'muted' })
+          if (tribeEvents.length > 0) {
+            // Skip straight to dedup + insert
+            const { data: existing } = await supabase
+              .from('events_base').select('title, event_date').eq('brewery_id', breweryId)
+            const existingSet = new Set(
+              (existing ?? []).map(e => `${(e.title as string).toLowerCase()}|${e.event_date as string}`)
+            )
+            let added = 0; let skipped = 0
+            for (const event of tribeEvents) {
+              if (!event.title || !event.date || !/^\d{4}-\d{2}-\d{2}$/.test(event.date)) {
+                send({ type: 'event_skipped', title: event.title || '(no title)', date: event.date || '(no date)', reason: 'invalid data' })
+                skipped++; continue
+              }
+              const key = `${event.title.toLowerCase()}|${event.date}`
+              if (existingSet.has(key)) {
+                send({ type: 'event_skipped', title: event.title, date: event.date, reason: 'already exists' })
+                skipped++; continue
+              }
+              const { error } = await supabase.from('events_base').insert({
+                title: event.title, brewery_id: breweryId, event_date: event.date,
+                start_time: event.start_time ?? null, end_time: event.end_time ?? null,
+                cost: event.cost ?? 0, description: event.description ?? null,
+                is_recurring: false, is_recurring_biweekly: false, is_recurring_monthly: false, featured: false,
+              })
+              if (error) {
+                send({ type: 'event_skipped', title: event.title, date: event.date, reason: `DB error: ${error.message}` })
+                skipped++
+              } else {
+                send({ type: 'event_added', title: event.title, date: event.date })
+                added++; existingSet.add(key)
+              }
+            }
+            send({ type: 'done', added, skipped })
+            return
+          }
+          // Tribe API worked but returned 0 — fall through to HTML
+          send({ type: 'text', text: '  no upcoming events via Tribe API, falling back to HTML parse…', level: 'muted' })
+        } else {
+          send({ type: 'text', text: '  Tribe API unavailable, falling back to HTML parse…', level: 'muted' })
+        }
+
+        // 2. Fetch page HTML
         send({ type: 'text', text: `Fetching ${pageUrl}…`, level: 'normal' })
         let html: string
         try {
@@ -142,11 +242,12 @@ export async function POST(req: NextRequest) {
           return
         }
 
-        // 2. Extract events via Claude
+        // 3. Extract events via Claude with targeted HTML slicing
         send({ type: 'text', text: 'Extracting events with Claude…', level: 'normal' })
         let events: ParsedEvent[]
         try {
-          events = await extractEventsWithClaude(html, pageUrl, today, anthropic)
+          events = await extractEventsWithClaude(html, pageUrl, today, anthropic,
+            (msg) => send({ type: 'text', text: msg, level: 'muted' }))
         } catch (err) {
           send({ type: 'error', message: `Extraction failed: ${String(err)}` })
           return
