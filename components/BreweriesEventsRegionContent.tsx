@@ -11,6 +11,7 @@ import { BeerReleasesTableWithActions } from '@/components/BeerReleasesTableWith
 import { FoodTrucksTableWithActions } from '@/components/FoodTrucksTableWithActions'
 import { HappyHourDealsTableWithActions } from '@/components/HappyHourDealsTableWithActions'
 import { GoatPatchEventsControl } from '@/components/admin/GoatPatchEventsControl'
+import { GoatPatchOnTapControl } from '@/components/admin/GoatPatchOnTapControl'
 
 interface BreweriesEventsRegionContentProps {
   regionBreweries: BreweryWithData[]
@@ -125,6 +126,9 @@ export function BreweriesEventsRegionContent({
                   breweryId={brewery.id}
                   locationHint={brewery.name.match(/\(([^)]+)\)/)?.[1] ?? brewery.location ?? brewery.name}
                 />
+              )}
+              {!hideTechnicalIds && brewery.name.toLowerCase().includes('goat patch') && brewery.name.toLowerCase().includes('lincoln') && (
+                <GoatPatchOnTapControl breweryId={brewery.id} />
               )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start overflow-x-hidden">
