@@ -128,157 +128,98 @@ function fitText(text: string, width: number, options: [number, number][]): { si
 }
 
 // ---------------------------------------------------------------------------
-// Cover
+// Cover — impact opener, decoupled from item previews
 // ---------------------------------------------------------------------------
 
-const COL_GAP = 36
-const HERO_W = Math.floor((CONTENT_W - COL_GAP) / 2)
-const LIST_W = HERO_W
-/** Shorter hero so the cover row clears the bottom IG chrome. */
-const HERO_PHOTO_H = 280
 /** Loading CTA sits this far below the standard bottom safe line (still above IG caption chrome). */
 const COVER_CTA_DROP = 60
 
-function heroCard(b: Brand, pv: CoverPreview): El {
-  const c = b.colors
-  const inner = HERO_W - 48
-  const fit = fitText(pv.title, inner, [[ts(48), 2], [ts(40), 2], [ts(34), 2]])
-  const breweryChars = Math.floor(inner / (ts(22) * 0.52))
-  const desc = (pv.description ?? '').trim()
-  const descText = desc
-    ? truncate(desc, Math.floor(inner / (ts(20) * 0.48)) * 2)
-    : null
-  return h('div', {
-    width: HERO_W, flexDirection: 'column', flexShrink: 0, backgroundColor: c.tan, borderRadius: 20, overflow: 'hidden',
-  },
-    pv.imageData
-      ? {
-        type: 'img',
-        props: {
-          src: pv.imageData, width: HERO_W, height: HERO_PHOTO_H,
-          style: { width: HERO_W, height: HERO_PHOTO_H, objectFit: 'cover', borderTopLeftRadius: 20, borderTopRightRadius: 20 },
-        },
-      }
-      : h('div', {
-        width: HERO_W, height: HERO_PHOTO_H, alignItems: 'center', justifyContent: 'center', padding: 28,
-        backgroundColor: c.primary, fontFamily: DISPLAY, fontSize: 68, lineHeight: 1, textTransform: 'uppercase',
-        color: c.accent, textAlign: 'center',
-      }, pv.type === 'release' ? 'New beer' : pv.time),
-    h('div', { flexDirection: 'column', padding: '20px 24px 24px 24px' },
-      h('div', {
-        fontWeight: 700, fontSize: ts(20), letterSpacing: '0.14em', textTransform: 'uppercase', color: c.primary,
-      }, pv.type === 'release' ? 'New beer release' : pv.label),
-      h('div', {
-        marginTop: 20, fontFamily: DISPLAY, fontSize: fit.size, lineHeight: 1.05, letterSpacing: '0.01em',
-        textTransform: 'uppercase', color: c.primary_dark,
-      }, fit.text),
-      h('div', {
-        marginTop: 10, fontWeight: 700, fontSize: ts(22), color: c.primary,
-        whiteSpace: 'nowrap', overflow: 'hidden',
-      }, truncate(pv.brewery, breweryChars)),
-      descText
-        ? h('div', {
-          marginTop: 10, fontWeight: 500, fontSize: ts(20), lineHeight: 1.3, color: alpha(c.primary_dark, 0.72),
-        }, descText)
-        : null,
-    ),
-  )
-}
-
-function alsoToday(b: Brand, list: CoverPreview[]): El {
-  const c = b.colors
-  const rows = list.slice(0, COVER_LIST)
-  const titleW = LIST_W - 8
-  const n = Math.max(1, rows.length)
-  // Hold 0.5s, then stagger rises across the next 1s.
-  const delay = COVER_LIST_DELAY_FRAMES
-  const rowDur = Math.max(8, Math.round(COVER_LIST_FRAMES * 0.45))
-  const gap = Math.max(1, Math.round((COVER_LIST_FRAMES - rowDur) / Math.max(1, n - 1)))
-  return h('div', { width: LIST_W, flexDirection: 'column', flexShrink: 0 },
-    anim(h('div', {
-      flexShrink: 0, fontWeight: 700, fontSize: ts(26), letterSpacing: '0.18em',
-      textTransform: 'uppercase', color: c.accent, width: LIST_W,
-    }, 'Also today'), {
-      kind: 'fade', order: 0, at: delay, duration: Math.round(COVER_LIST_FRAMES * 0.35),
-    }),
-    h('div', { flexDirection: 'column', marginTop: 28, width: LIST_W },
-      ...rows.map((pv, i) => {
-        const fit = fitText(pv.title, titleW, [[ts(32), 1], [ts(28), 2], [ts(24), 2]])
-        const top = pv.type === 'release' ? 'New beer' : `${pv.label} · ${pv.time}`
-        const last = i === rows.length - 1
-        return anim(h('div', {
-          flexDirection: 'column', flexShrink: 0, width: LIST_W,
-          paddingTop: 12, paddingBottom: 12,
-          borderBottom: last ? 'none' : `1px solid ${alpha(c.cream, 0.16)}`,
-        },
-          h('div', {
-            fontWeight: 700, fontSize: ts(16), letterSpacing: '0.1em', textTransform: 'uppercase',
-            color: c.accent, width: LIST_W, lineHeight: 1.2,
-          }, truncate(top, Math.floor(titleW / (ts(16) * DISPLAY_EM)))),
-          h('div', {
-            marginTop: 8, fontFamily: DISPLAY, fontSize: fit.size, lineHeight: DISPLAY_LH, letterSpacing: '0.01em',
-            textTransform: 'uppercase', color: '#FFFFFF', width: titleW,
-          }, fit.text),
-          h('div', {
-            marginTop: 8, fontWeight: 600, fontSize: ts(20), lineHeight: 1.25, color: alpha(c.cream, 0.72), width: LIST_W,
-          }, truncate(pv.brewery, Math.floor(titleW / (ts(20) * 0.48)))),
-        ), { kind: 'rise', order: 0, at: delay + i * gap, duration: rowDur })
-      }),
-    ),
-  )
-}
-
 function cover(b: Brand, s: Extract<SlideSpec, { kind: 'cover' }>): El {
-  const [hero, ...list] = s.previews ?? []
-  const big = !hero
   const c = b.colors
   const ctaH = 92
-  const topPad = SAFE_TOP + CONTENT_DOWN
   const ctaBottom = SAFE_BOTTOM - COVER_CTA_DROP
-  const bottomReserve = ctaBottom + ctaH + 24
-  const headlineSize = big ? ts(148) : ts(104)
 
-  // Static open (date/title/hero); Also-today after 0.5s; loading CTA by 0.25s; wipe at 2.75s.
+  // Size the city name to fill the content width on a single line where possible.
+  const cityFit = fitText(s.city.toUpperCase(), CONTENT_W, [
+    [ts(220), 1], [ts(180), 1], [ts(148), 1], [ts(120), 1], [ts(96), 2],
+  ])
+
+  // Optional background photo — use the hero preview image if available.
+  const bgPhoto = s.previews?.[0]?.imageData ?? null
+
   return h('div', {
-    width: REEL_LAYOUT_W, height: REEL_LAYOUT_H, flexDirection: 'column',
-    backgroundColor: c.primary_dark, color: '#FFFFFF', fontFamily: BODY,
-    padding: `${topPad}px ${PAD_RIGHT}px ${bottomReserve}px ${PAD_LEFT}px`,
-    position: 'relative',
+    width: REEL_LAYOUT_W, height: REEL_LAYOUT_H,
+    position: 'relative', backgroundColor: c.primary_dark, overflow: 'hidden',
   },
-    h('div', {
-      flexShrink: 0, fontFamily: BODY, fontWeight: 700, fontSize: ts(40), letterSpacing: '0.2em',
-      textTransform: 'uppercase', color: c.accent, lineHeight: 1.2,
-    }, s.dateEyebrow),
-    h('div', {
-      flexDirection: 'column', justifyContent: 'flex-start', flexShrink: 0,
-      marginTop: 24,
-    },
-      goldRule(b, 140),
-      h('div', {
-        flexDirection: 'column', marginTop: 20, fontFamily: DISPLAY,
-        fontSize: headlineSize,
-        lineHeight: DISPLAY_LH, letterSpacing: '0.02em', textTransform: 'uppercase', color: '#FFFFFF',
-      },
-        h('div', null, "What's"),
-        h('div', { marginTop: 10 }, 'Hoppening?'),
-      ),
-      h('div', {
-        marginTop: 18, fontFamily: DISPLAY, fontSize: big ? ts(64) : ts(48),
-        lineHeight: DISPLAY_LH, letterSpacing: '0.04em', textTransform: 'uppercase', color: c.accent,
-      }, `In ${s.city}`),
-    ),
-    hero
-      ? h('div', {
-        flexGrow: 1, flexShrink: 1, minHeight: 0, width: CONTENT_W, marginTop: 36,
-        justifyContent: 'flex-start', alignItems: 'flex-start',
-      },
-        h('div', {
-          justifyContent: 'space-between', alignItems: 'flex-start', width: CONTENT_W,
+
+    // ── Background photo ──────────────────────────────────────────────────
+    bgPhoto
+      ? ({
+        type: 'img',
+        props: {
+          src: bgPhoto,
+          style: {
+            display: 'flex', position: 'absolute', top: 0, left: 0,
+            width: REEL_LAYOUT_W, height: REEL_LAYOUT_H, objectFit: 'cover',
+          },
         },
-          heroCard(b, hero),
-          list.length ? alsoToday(b, list) : null,
-        ))
+      } as El)
       : null,
+
+    // ── Gradient scrim: dark band at bottom for text legibility ───────────
+    bgPhoto
+      ? h('div', {
+        position: 'absolute', top: 0, left: 0,
+        width: REEL_LAYOUT_W, height: REEL_LAYOUT_H,
+        background: `linear-gradient(to bottom, ${alpha(c.primary_dark, 0.15)} 0%, ${alpha(c.primary_dark, 0.5)} 35%, ${alpha(c.primary_dark, 0.97)} 62%)`,
+      })
+      : null,
+
+    // ── Date badge — top-left ─────────────────────────────────────────────
+    h('div', {
+      position: 'absolute', top: SAFE_TOP + 52, left: PAD_LEFT,
+      backgroundColor: c.accent, padding: '14px 28px',
+      fontFamily: BODY, fontWeight: 700, fontSize: ts(28),
+      letterSpacing: '0.18em', textTransform: 'uppercase', color: c.primary_dark,
+    }, s.dateEyebrow),
+
+    // ── Main copy block — anchored above CTA ──────────────────────────────
+    h('div', {
+      position: 'absolute',
+      left: PAD_LEFT, right: PAD_RIGHT,
+      bottom: ctaBottom + ctaH + 52,
+      flexDirection: 'column',
+    },
+      // "WHAT'S HOPPENING" stacked, full size
+      h('div', {
+        fontFamily: DISPLAY, fontSize: ts(148), lineHeight: DISPLAY_LH,
+        letterSpacing: '0.01em', textTransform: 'uppercase', color: '#FFFFFF',
+      }, "What's"),
+      h('div', {
+        fontFamily: DISPLAY, fontSize: ts(148), lineHeight: DISPLAY_LH,
+        letterSpacing: '0.01em', textTransform: 'uppercase', color: '#FFFFFF',
+        marginBottom: 32,
+      }, 'Hoppening'),
+
+      // Accent rule
+      h('div', { width: 180, height: 6, backgroundColor: c.accent, marginBottom: 28 }),
+
+      // City name in accent — biggest thing on the frame
+      h('div', {
+        fontFamily: DISPLAY, fontSize: cityFit.size, lineHeight: DISPLAY_LH,
+        letterSpacing: '0.03em', textTransform: 'uppercase', color: c.accent,
+        marginBottom: 28,
+      }, `In ${s.city}`),
+
+      // Stat line — event count social proof
+      h('div', {
+        fontFamily: BODY, fontWeight: 700, fontSize: ts(28),
+        letterSpacing: '0.12em', textTransform: 'uppercase',
+        color: alpha('#FFFFFF', 0.52), lineHeight: 1.5,
+      }, s.statLine),
+    ),
+
+    // ── CTA button — animated pulse ───────────────────────────────────────
     h('div', {
       position: 'absolute', left: PAD_LEFT, right: PAD_RIGHT, bottom: ctaBottom,
       alignItems: 'center', justifyContent: 'center', height: ctaH,
