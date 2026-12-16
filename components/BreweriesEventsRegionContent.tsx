@@ -12,6 +12,7 @@ import { FoodTrucksTableWithActions } from '@/components/FoodTrucksTableWithActi
 import { HappyHourDealsTableWithActions } from '@/components/HappyHourDealsTableWithActions'
 import { GoatPatchEventsControl } from '@/components/admin/GoatPatchEventsControl'
 import { GoatPatchOnTapControl } from '@/components/admin/GoatPatchOnTapControl'
+import { GoatPatchFoodTrucksControl } from '@/components/admin/GoatPatchFoodTrucksControl'
 
 interface BreweriesEventsRegionContentProps {
   regionBreweries: BreweryWithData[]
@@ -121,12 +122,21 @@ export function BreweriesEventsRegionContent({
                 customerFacing={hideTechnicalIds}
               />
 
-              {!hideTechnicalIds && brewery.name.toLowerCase().includes('goat patch') && (
-                <GoatPatchEventsControl
-                  breweryId={brewery.id}
-                  locationHint={brewery.name.match(/\(([^)]+)\)/)?.[1] ?? brewery.location ?? brewery.name}
-                />
-              )}
+              {!hideTechnicalIds && brewery.name.toLowerCase().includes('goat patch') && (() => {
+                const locationHint = brewery.name.match(/\(([^)]+)\)/)?.[1] ?? brewery.location ?? brewery.name
+                return (
+                  <>
+                    <GoatPatchEventsControl
+                      breweryId={brewery.id}
+                      locationHint={locationHint}
+                    />
+                    <GoatPatchFoodTrucksControl
+                      breweryId={brewery.id}
+                      locationHint={locationHint}
+                    />
+                  </>
+                )
+              })()}
               {!hideTechnicalIds && brewery.name.toLowerCase().includes('goat patch') && brewery.name.toLowerCase().includes('lincoln') && (
                 <GoatPatchOnTapControl breweryId={brewery.id} />
               )}

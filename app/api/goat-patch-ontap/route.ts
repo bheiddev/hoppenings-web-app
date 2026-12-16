@@ -46,39 +46,118 @@ type ParsedBeer = {
   description: string | null
 }
 
-async function fetchPageText(): Promise<string> {
-  const res = await fetch(ONTAP_URL, {
-    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; HoppeningsBot/1.0)' },
-    signal: AbortSignal.timeout(15_000),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+const HEADERS = { 'User-Agent': 'Mozilla/5.0 (compatible; HoppeningsBot/1.0)' }
+
+/** Fetch the page HTML and extract the Untappd Business theme JS URL. */
+async function fetchUntappdScriptUrl(): Promise<string | null> {
+  const res = await fetch(ONTAP_URL, { headers: HEADERS, signal: AbortSignal.timeout(15_000) })
+  if (!res.ok) return null
   const html = await res.text()
-  return html
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/&#\d+;/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 15_000)
+  const m = html.match(/https:\/\/business\.untappd\.com\/locations\/\d+\/themes\/\d+\/js/)
+  return m ? m[0] : null
 }
 
-async function extractBeers(pageText: string, anthropic: Anthropic): Promise<ParsedBeer[]> {
+/** Fetch the Untappd Business theme JS and extract menu JSON from it. */
+async function fetchMenuFromThemeJs(scriptUrl: string): Promise<unknown[] | null> {
+  const res = await fetch(scriptUrl, {
+    headers: { ...HEADERS, Accept: 'application/javascript' },
+    signal: AbortSignal.timeout(20_000),
+  })
+  if (!res.ok) return null
+  const js = await res.text()
+
+  // The theme JS embeds the menu data as a JSON argument. Find the largest {...} block
+  // that contains a "menus" key — this is the location/menu data object.
+  const menusIdx = js.indexOf('"menus"')
+  if (menusIdx === -1) return null
+
+  // Walk backward from "menus" to find the opening { of the data object
+  let depth = 0
+  let start = -1
+  for (let i = menusIdx; i >= 0; i--) {
+    if (js[i] === '}') depth++
+    if (js[i] === '{') {
+      if (depth === 0) { start = i; break }
+      depth--
+    }
+  }
+  if (start === -1) return null
+
+  // Walk forward to find the matching closing }
+  depth = 0
+  let end = -1
+  for (let i = start; i < js.length; i++) {
+    if (js[i] === '{') depth++
+    if (js[i] === '}') {
+      depth--
+      if (depth === 0) { end = i + 1; break }
+    }
+  }
+  if (end === -1) return null
+
+  try {
+    const data = JSON.parse(js.slice(start, end)) as Record<string, unknown>
+    const menus = data.menus
+    if (!Array.isArray(menus)) return null
+
+    // Flatten all menu_items across all sections (Flagships + Seasonals + etc.)
+    const items: unknown[] = []
+    for (const menu of menus) {
+      const m = menu as Record<string, unknown>
+      const section = typeof m.name === 'string' ? m.name : ''
+      // Skip non-beer sections
+      if (/wine|cider|seltzer|snack|non.alcohol|water|soda/i.test(section)) continue
+      const menuItems = m.menu_items
+      if (Array.isArray(menuItems)) items.push(...menuItems)
+    }
+    return items
+  } catch {
+    return null
+  }
+}
+
+function parseBeerItems(items: unknown[]): ParsedBeer[] {
+  const beers: ParsedBeer[] = []
+  for (const item of items) {
+    const it = item as Record<string, unknown>
+    const name = typeof it.name === 'string' ? it.name.trim() : ''
+    if (!name) continue
+    const abv = typeof it.abv === 'string' || typeof it.abv === 'number'
+      ? `${it.abv}%` : null
+    const type = typeof it.style === 'string' ? it.style.trim() || null : null
+    const description = typeof it.description === 'string' ? it.description.trim() || null : null
+    beers.push({ beer_name: name, ABV: abv, Type: type, description })
+  }
+  return beers
+}
+
+async function extractBeers(scriptUrl: string, anthropic: Anthropic, onLog: (msg: string) => void): Promise<ParsedBeer[]> {
+  // Try structured parse from theme JS first (no Claude needed)
+  onLog('  fetching Untappd theme JS…')
+  const items = await fetchMenuFromThemeJs(scriptUrl)
+  if (items && items.length > 0) {
+    onLog(`  parsed ${items.length} item(s) from theme JS`)
+    return parseBeerItems(items)
+  }
+
+  // Fallback: send raw JS text to Claude Haiku
+  onLog('  structured parse failed — falling back to Claude…')
+  const res = await fetch(scriptUrl, { headers: HEADERS, signal: AbortSignal.timeout(20_000) })
+  const jsText = (await res.text()).slice(0, 15_000)
+
   const response = await anthropic.messages.create({
     model: 'claude-haiku-4-5',
     max_tokens: 2000,
     messages: [{
       role: 'user',
       content:
-        `The following is text scraped from the Goat Patch Brewing "On Tap" page.\n\n` +
-        `Extract all beers currently on tap. For each beer return:\n` +
-        `{ "beer_name": string, "ABV": "X.X%" or null, "Type": style/type string or null, "description": string or null }\n\n` +
-        `Only include actual beers (not food items, merchandise, or section headings).\n` +
-        `Return a raw JSON array only — no markdown, no extra text.\n\n` +
-        `Page text:\n${pageText}`,
+        `The following is a JavaScript file from the Goat Patch Brewing on-tap Untappd widget.\n` +
+        `Extract all beers. For each return:\n` +
+        `{ "beer_name": string, "ABV": "X.X%" or null, "Type": style string or null, "description": string or null }\n` +
+        `Exclude wine, ciders, seltzers, snacks, non-alcoholic items.\n` +
+        `Return raw JSON array only.\n\n${jsText}`,
     }],
   })
-
   const raw = response.content[0]?.type === 'text' ? response.content[0].text.trim() : '[]'
   const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()
   try {
@@ -120,29 +199,28 @@ export async function POST(req: NextRequest) {
         const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey!)
         const today = new Date().toISOString().slice(0, 10)
 
-        // 1. Fetch the on-tap page
-        send({ type: 'text', text: `Fetching ${ONTAP_URL}…`, level: 'normal' })
-        let pageText: string
+        // 1. Find the Untappd theme JS URL from the page HTML
+        send({ type: 'text', text: `Fetching ${ONTAP_URL} for Untappd script URL…`, level: 'normal' })
+        let scriptUrl: string | null
         try {
-          pageText = await fetchPageText()
+          scriptUrl = await fetchUntappdScriptUrl()
         } catch (err) {
-          send({ type: 'error', message: `Failed to fetch on-tap page: ${String(err)}` })
+          send({ type: 'error', message: `Failed to fetch page: ${String(err)}` })
           return
         }
-        send({ type: 'text', text: `  got ${pageText.length} chars`, level: 'muted' })
-
-        if (pageText.length < 100) {
-          send({ type: 'error', message: 'Page returned minimal content — may require JavaScript.' })
+        if (!scriptUrl) {
+          send({ type: 'error', message: 'Could not find Untappd Business script URL in page HTML.' })
           return
         }
+        send({ type: 'text', text: `  found script: ${scriptUrl}`, level: 'muted' })
 
-        // 2. Claude extracts beers
-        send({ type: 'text', text: 'Extracting beers with Claude…', level: 'normal' })
+        // 2. Extract beers from theme JS (or Claude fallback)
+        send({ type: 'text', text: 'Extracting beers…', level: 'normal' })
         let beers: ParsedBeer[]
         try {
-          beers = await extractBeers(pageText, anthropic)
+          beers = await extractBeers(scriptUrl, anthropic, (msg) => send({ type: 'text', text: msg, level: 'muted' }))
         } catch (err) {
-          send({ type: 'error', message: `Claude extraction failed: ${String(err)}` })
+          send({ type: 'error', message: `Extraction failed: ${String(err)}` })
           return
         }
         send({ type: 'text', text: `  found ${beers.length} beer(s)`, level: beers.length > 0 ? 'success' : 'muted' })
