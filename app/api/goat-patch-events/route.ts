@@ -116,16 +116,23 @@ function locationPrefix(hint: string): string {
   return ''
 }
 
-/** Convert a Unix-ms timestamp to YYYY-MM-DD and HH:MM:SS (local mountain time isn't
- *  needed here — we just need the date and wall-clock time embedded in the ts). */
+/** Convert a Unix-ms timestamp to YYYY-MM-DD and HH:MM:SS in Mountain Time (MST/MDT). */
 function tsToDateAndTime(ms: number): { date: string; time: string } {
-  // Squarespace stores timestamps as local-midnight values in ms, so we treat as UTC
-  // to avoid timezone shifts (they appear to already encode the local date).
-  const d = new Date(ms)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  const date = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`
-  const time = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`
-  return { date, time }
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Denver',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(ms))
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '00'
+  return {
+    date: `${get('year')}-${get('month')}-${get('day')}`,
+    time: `${get('hour')}:${get('minute')}:${get('second')}`,
+  }
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
