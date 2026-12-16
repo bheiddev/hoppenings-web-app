@@ -55,7 +55,8 @@ function isFoodTruck(title: string): boolean {
 function extractTruckName(title: string): string {
   return title
     .replace(/\bfood.?truck[s]?\b/gi, '')
-    .replace(/[:\-–—]+$/, '')
+    .replace(/^[\s:\-–—]+/, '')
+    .replace(/[\s:\-–—]+$/, '')
     .replace(/\s+/g, ' ')
     .trim()
     || title.trim()

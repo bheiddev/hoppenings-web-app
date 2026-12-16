@@ -48,69 +48,47 @@ type ParsedBeer = {
 
 const HEADERS = { 'User-Agent': 'Mozilla/5.0 (compatible; HoppeningsBot/1.0)' }
 
-/** Fetch the page HTML and extract the Untappd Business theme JS URL. */
-async function fetchUntappdScriptUrl(): Promise<string | null> {
+/** Fetch page HTML and extract Untappd location ID from any reference in it. */
+async function fetchPageHtml(): Promise<{ html: string; locationId: string | null }> {
   const res = await fetch(ONTAP_URL, { headers: HEADERS, signal: AbortSignal.timeout(15_000) })
-  if (!res.ok) return null
-  const html = await res.text()
-  const m = html.match(/https:\/\/business\.untappd\.com\/locations\/\d+\/themes\/\d+\/js/)
-  return m ? m[0] : null
+  const html = res.ok ? await res.text() : ''
+  const patterns = [
+    /business\.untappd\.com\/locations\/(\d+)/,
+    /data-location-id=["'](\d+)["']/,
+    /location_id["'\s:]+(\d+)/,
+    /"location_id"\s*:\s*(\d+)/,
+  ]
+  let locationId: string | null = null
+  for (const p of patterns) {
+    const m = html.match(p)
+    if (m) { locationId = m[1]; break }
+  }
+  return { html, locationId }
 }
 
-/** Fetch the Untappd Business theme JS and extract menu JSON from it. */
-async function fetchMenuFromThemeJs(scriptUrl: string): Promise<unknown[] | null> {
-  const res = await fetch(scriptUrl, {
-    headers: { ...HEADERS, Accept: 'application/javascript' },
-    signal: AbortSignal.timeout(20_000),
-  })
-  if (!res.ok) return null
-  const js = await res.text()
-
-  // The theme JS embeds the menu data as a JSON argument. Find the largest {...} block
-  // that contains a "menus" key — this is the location/menu data object.
-  const menusIdx = js.indexOf('"menus"')
-  if (menusIdx === -1) return null
-
-  // Walk backward from "menus" to find the opening { of the data object
-  let depth = 0
-  let start = -1
-  for (let i = menusIdx; i >= 0; i--) {
-    if (js[i] === '}') depth++
-    if (js[i] === '{') {
-      if (depth === 0) { start = i; break }
-      depth--
-    }
-  }
-  if (start === -1) return null
-
-  // Walk forward to find the matching closing }
-  depth = 0
-  let end = -1
-  for (let i = start; i < js.length; i++) {
-    if (js[i] === '{') depth++
-    if (js[i] === '}') {
-      depth--
-      if (depth === 0) { end = i + 1; break }
-    }
-  }
-  if (end === -1) return null
-
+/** Call the Untappd Business sections JSON API for a location. */
+async function fetchUntappdSections(locationId: string): Promise<unknown[] | null> {
+  const url = `https://business.untappd.com/locations/${locationId}/sections?force_refresh=false`
   try {
-    const data = JSON.parse(js.slice(start, end)) as Record<string, unknown>
-    const menus = data.menus
-    if (!Array.isArray(menus)) return null
+    const res = await fetch(url, {
+      headers: { ...HEADERS, Accept: 'application/json', Referer: ONTAP_URL },
+      signal: AbortSignal.timeout(20_000),
+    })
+    if (!res.ok) return null
+    const json = await res.json() as Record<string, unknown>
+    // Response shape: { sections: [...] } or { menus: [...] } or top-level array
+    const sections: unknown = json?.sections ?? json?.menus ?? (Array.isArray(json) ? json : null)
+    if (!Array.isArray(sections)) return null
 
-    // Flatten all menu_items across all sections (Flagships + Seasonals + etc.)
     const items: unknown[] = []
-    for (const menu of menus) {
-      const m = menu as Record<string, unknown>
-      const section = typeof m.name === 'string' ? m.name : ''
-      // Skip non-beer sections
-      if (/wine|cider|seltzer|snack|non.alcohol|water|soda/i.test(section)) continue
-      const menuItems = m.menu_items
+    for (const section of sections) {
+      const s = section as Record<string, unknown>
+      const name = typeof s.name === 'string' ? s.name : ''
+      if (/wine|cider|seltzer|snack|non.alcohol|water|soda/i.test(name)) continue
+      const menuItems = s.items ?? s.menu_items
       if (Array.isArray(menuItems)) items.push(...menuItems)
     }
-    return items
+    return items.length > 0 ? items : null
   } catch {
     return null
   }
@@ -131,31 +109,38 @@ function parseBeerItems(items: unknown[]): ParsedBeer[] {
   return beers
 }
 
-async function extractBeers(scriptUrl: string, anthropic: Anthropic, onLog: (msg: string) => void): Promise<ParsedBeer[]> {
-  // Try structured parse from theme JS first (no Claude needed)
-  onLog('  fetching Untappd theme JS…')
-  const items = await fetchMenuFromThemeJs(scriptUrl)
-  if (items && items.length > 0) {
-    onLog(`  parsed ${items.length} item(s) from theme JS`)
-    return parseBeerItems(items)
+async function extractBeers(
+  locationId: string | null,
+  pageHtml: string,
+  anthropic: Anthropic,
+  onLog: (msg: string) => void,
+): Promise<ParsedBeer[]> {
+  // 1. Try Untappd Business sections API
+  if (locationId) {
+    onLog(`  calling Untappd sections API (location ${locationId})…`)
+    const items = await fetchUntappdSections(locationId)
+    if (items && items.length > 0) {
+      onLog(`  parsed ${items.length} item(s) from sections API`)
+      return parseBeerItems(items)
+    }
+    onLog('  sections API returned no items, falling back to Claude…')
+  } else {
+    onLog('  no Untappd location ID found, falling back to Claude…')
   }
 
-  // Fallback: send raw JS text to Claude Haiku
-  onLog('  structured parse failed — falling back to Claude…')
-  const res = await fetch(scriptUrl, { headers: HEADERS, signal: AbortSignal.timeout(20_000) })
-  const jsText = (await res.text()).slice(0, 15_000)
-
+  // 2. Fallback: send page HTML to Claude Haiku
+  const htmlSnippet = pageHtml.slice(0, 15_000)
   const response = await anthropic.messages.create({
     model: 'claude-haiku-4-5',
     max_tokens: 2000,
     messages: [{
       role: 'user',
       content:
-        `The following is a JavaScript file from the Goat Patch Brewing on-tap Untappd widget.\n` +
-        `Extract all beers. For each return:\n` +
+        `The following is HTML from the Goat Patch Brewing on-tap page.\n` +
+        `Extract all beers currently on tap. For each return:\n` +
         `{ "beer_name": string, "ABV": "X.X%" or null, "Type": style string or null, "description": string or null }\n` +
         `Exclude wine, ciders, seltzers, snacks, non-alcoholic items.\n` +
-        `Return raw JSON array only.\n\n${jsText}`,
+        `Return raw JSON array only.\n\n${htmlSnippet}`,
     }],
   })
   const raw = response.content[0]?.type === 'text' ? response.content[0].text.trim() : '[]'
@@ -199,26 +184,25 @@ export async function POST(req: NextRequest) {
         const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey!)
         const today = new Date().toISOString().slice(0, 10)
 
-        // 1. Find the Untappd theme JS URL from the page HTML
-        send({ type: 'text', text: `Fetching ${ONTAP_URL} for Untappd script URL…`, level: 'normal' })
-        let scriptUrl: string | null
+        // 1. Fetch page HTML and find Untappd location ID
+        send({ type: 'text', text: `Fetching ${ONTAP_URL}…`, level: 'normal' })
+        let pageHtml: string
+        let locationId: string | null
         try {
-          scriptUrl = await fetchUntappdScriptUrl()
+          const result = await fetchPageHtml()
+          pageHtml = result.html
+          locationId = result.locationId
         } catch (err) {
           send({ type: 'error', message: `Failed to fetch page: ${String(err)}` })
           return
         }
-        if (!scriptUrl) {
-          send({ type: 'error', message: 'Could not find Untappd Business script URL in page HTML.' })
-          return
-        }
-        send({ type: 'text', text: `  found script: ${scriptUrl}`, level: 'muted' })
+        send({ type: 'text', text: locationId ? `  Untappd location ID: ${locationId}` : '  no location ID found, will use Claude fallback', level: 'muted' })
 
-        // 2. Extract beers from theme JS (or Claude fallback)
+        // 2. Extract beers via sections API or Claude fallback
         send({ type: 'text', text: 'Extracting beers…', level: 'normal' })
         let beers: ParsedBeer[]
         try {
-          beers = await extractBeers(scriptUrl, anthropic, (msg) => send({ type: 'text', text: msg, level: 'muted' }))
+          beers = await extractBeers(locationId, pageHtml, anthropic, (msg) => send({ type: 'text', text: msg, level: 'muted' }))
         } catch (err) {
           send({ type: 'error', message: `Extraction failed: ${String(err)}` })
           return
