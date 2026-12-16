@@ -42,6 +42,8 @@ const REGION_TAB_ORDER: { slug: string; label: string }[] = [
   { slug: 'salt-lake-city', label: 'Salt Lake City Content' },
   { slug: 'boise', label: 'Boise Content' },
   { slug: 'albuquerque', label: 'Albuquerque Content' },
+  { slug: 'phoenix', label: 'Phoenix Content' },
+  { slug: 'tucson', label: 'Tucson Content' },
   // Southeast
   { slug: 'asheville', label: 'Asheville Content' },
   { slug: 'richmond', label: 'Richmond Content' },

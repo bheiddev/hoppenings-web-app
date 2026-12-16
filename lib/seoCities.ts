@@ -36,6 +36,8 @@ export const CITY_CONFIG: Record<string, { name: string }> = {
   'salt-lake-city': { name: 'Salt Lake City' },
   boise: { name: 'Boise' },
   albuquerque: { name: 'Albuquerque' },
+  phoenix: { name: 'Phoenix' },
+  tucson: { name: 'Tucson' },
   // Southeast
   asheville: { name: 'Asheville' },
   richmond: { name: 'Richmond' },
@@ -84,6 +86,8 @@ export const REGION_LINK_ORDER: string[] = [
   'salt-lake-city',
   'boise',
   'albuquerque',
+  'phoenix',
+  'tucson',
   // Southeast
   'asheville',
   'richmond',
