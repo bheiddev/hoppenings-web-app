@@ -148,17 +148,19 @@ function isRealEvent(title: string): boolean {
   return !SKIP_PATTERNS.some((p) => p.test(title))
 }
 
-function stripHtml(html: string): string {
-  return html
-    .replace(/<[^>]+>/g, ' ')
+function decodeEntities(text: string): string {
+  return text
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&nbsp;/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+}
+
+function stripHtml(html: string): string {
+  return decodeEntities(html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
 }
 
 /** Fetch a Squarespace event detail page and extract the description. */
@@ -202,7 +204,7 @@ async function parseSquarespaceItems(items: unknown[], prefix: string, today: st
     const rawTitle = typeof it.title === 'string' ? it.title.trim() : ''
     if (!rawTitle.startsWith(prefix)) continue
 
-    const title = rawTitle.slice(prefix.length).trim()
+    const title = decodeEntities(rawTitle.slice(prefix.length).trim())
     if (!isRealEvent(title)) continue
 
     const sc = it.structuredContent as Record<string, unknown> | undefined
