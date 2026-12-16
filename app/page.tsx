@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { PoshLanding } from '@/components/PoshLanding'
+import { LiveClock } from '@/components/LiveClock'
 import {
   displayNameForRegionSlug,
   listPublicRegionBuckets,
@@ -63,6 +64,7 @@ export default async function Home() {
         </span>
       }
       subtitle="Select a region to explore tonight's taprooms, events, and releases."
+      aboveLinks={<LiveClock />}
       links={regionLinks}
       linksAriaLabel="Choose a region"
     >

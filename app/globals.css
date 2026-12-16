@@ -167,6 +167,15 @@ h4 {
   animation-delay: 0.34s;
 }
 
+@keyframes hop-clock-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.85); }
+}
+
+.hop-clock-dot {
+  animation: hop-clock-pulse 2s ease-in-out infinite;
+}
+
 .hop-home-region {
   animation: hop-home-fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
