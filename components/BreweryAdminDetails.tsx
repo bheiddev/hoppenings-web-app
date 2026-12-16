@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import { Colors } from '@/lib/colors'
@@ -542,6 +542,9 @@ export function BreweryAdminDetails({
   const [editing, setEditing] = useState(false)
   const [syncingHours, setSyncingHours] = useState(false)
   const [syncHoursMsg, setSyncHoursMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [refreshingImage, setRefreshingImage] = useState(false)
+  const [imageLog, setImageLog] = useState<string[]>([])
+  const imageLogRef = useRef<HTMLDivElement>(null)
   const amenities = getBreweryAmenities(brewery).filter((a) => a.isAvailable)
 
   async function handleSyncHoursFromGoogle() {
@@ -574,6 +577,58 @@ export function BreweryAdminDetails({
       setSyncingHours(false)
     }
   }
+
+  async function handleRefreshImage() {
+    setRefreshingImage(true)
+    setImageLog([])
+    const { data: { session } } = await supabase.auth.getSession()
+    if (!session?.access_token) {
+      setImageLog(['Not authenticated.'])
+      setRefreshingImage(false)
+      return
+    }
+    try {
+      const res = await fetch('/api/brewery-refresh-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ breweryId: brewery.id }),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` })) as { error?: string }
+        setImageLog([`Error: ${err.error ?? res.status}`])
+        return
+      }
+      const reader = res.body!.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() ?? ''
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue
+          try {
+            const event = JSON.parse(line.slice(6)) as { type: string; text?: string; level?: string; message?: string }
+            if (event.type === 'text') {
+              setImageLog(prev => [...prev, event.text ?? ''])
+              setTimeout(() => { if (imageLogRef.current) imageLogRef.current.scrollTop = imageLogRef.current.scrollHeight }, 30)
+            } else if (event.type === 'done') {
+              router.refresh()
+            } else if (event.type === 'error') {
+              setImageLog(prev => [...prev, `Error: ${event.message}`])
+            }
+          } catch { /* malformed */ }
+        }
+      }
+    } catch (err) {
+      setImageLog(prev => [...prev, `Error: ${String(err)}`])
+    } finally {
+      setRefreshingImage(false)
+    }
+  }
+
   const hourGroups = hours ? groupHours(hours) : []
   const instagramLabel = formatInstagramLabel(brewery.instagram)
   const instagramHref = formatInstagramHref(brewery.instagram)
@@ -771,12 +826,22 @@ export function BreweryAdminDetails({
             <AdminButton
               variant="add"
               loading={syncingHours}
-              disabled={syncingHours}
+              disabled={syncingHours || refreshingImage}
               onClick={handleSyncHoursFromGoogle}
             >
               {syncingHours ? (
                 <span className="flex items-center gap-1.5"><AdminSpinner className="h-3 w-3" />Syncing…</span>
               ) : 'Sync hours from Google'}
+            </AdminButton>
+            <AdminButton
+              variant="add"
+              loading={refreshingImage}
+              disabled={syncingHours || refreshingImage}
+              onClick={handleRefreshImage}
+            >
+              {refreshingImage ? (
+                <span className="flex items-center gap-1.5"><AdminSpinner className="h-3 w-3" />Refreshing…</span>
+              ) : 'Refresh image from Google'}
             </AdminButton>
           </div>
         </div>
@@ -785,6 +850,34 @@ export function BreweryAdminDetails({
             {syncHoursMsg.text}
           </p>
         ) : null}
+
+        {imageLog.length > 0 && (
+          <div
+            ref={imageLogRef}
+            className="rounded border overflow-y-auto text-xs font-mono"
+            style={{
+              borderColor: Colors.dividerLight,
+              backgroundColor: '#1A1A1A',
+              maxHeight: 160,
+              padding: '8px 10px',
+            }}
+          >
+            {imageLog.map((line, i) => (
+              <div
+                key={i}
+                style={{ color: line.startsWith('Error') ? '#f87171' : line.includes('updated') ? '#4ade80' : '#d4d4d4' }}
+                className="leading-5"
+              >
+                {line}
+              </div>
+            ))}
+            {refreshingImage && (
+              <div className="flex items-center gap-2 mt-1" style={{ color: '#888' }}>
+                <AdminSpinner className="h-3 w-3" /><span>working…</span>
+              </div>
+            )}
+          </div>
+        )}
 
         <ImagePreview src={brewery.image_url} label="Brewery image" fullWidth />
 
