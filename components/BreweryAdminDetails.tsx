@@ -4,7 +4,8 @@ import { useState, type ReactNode } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import { Colors } from '@/lib/colors'
-import { AdminButton } from '@/components/breweriesEventsAdminButtons'
+import { AdminButton, AdminSpinner } from '@/components/breweriesEventsAdminButtons'
+import { supabase } from '@/lib/supabase'
 import {
   BREWERY_DAYS,
   BreweryHoursFields,
@@ -539,7 +540,40 @@ export function BreweryAdminDetails({
 }) {
   const router = useRouter()
   const [editing, setEditing] = useState(false)
+  const [syncingHours, setSyncingHours] = useState(false)
+  const [syncHoursMsg, setSyncHoursMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const amenities = getBreweryAmenities(brewery).filter((a) => a.isAvailable)
+
+  async function handleSyncHoursFromGoogle() {
+    setSyncingHours(true)
+    setSyncHoursMsg(null)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session?.access_token) {
+        setSyncHoursMsg({ ok: false, text: 'Not authenticated.' })
+        return
+      }
+      const res = await fetch('/api/google-places-hours', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ breweryId: brewery.id }),
+      })
+      const json = await res.json() as { ok?: boolean; error?: string }
+      if (!res.ok || !json.ok) {
+        setSyncHoursMsg({ ok: false, text: json.error ?? `HTTP ${res.status}` })
+      } else {
+        setSyncHoursMsg({ ok: true, text: 'Hours synced from Google.' })
+        router.refresh()
+      }
+    } catch (err) {
+      setSyncHoursMsg({ ok: false, text: String(err) })
+    } finally {
+      setSyncingHours(false)
+    }
+  }
   const hourGroups = hours ? groupHours(hours) : []
   const instagramLabel = formatInstagramLabel(brewery.instagram)
   const instagramHref = formatInstagramHref(brewery.instagram)
@@ -730,10 +764,27 @@ export function BreweryAdminDetails({
               </p>
             ) : null}
           </div>
-          <AdminButton variant="edit" onClick={() => setEditing(true)}>
-            Edit details & hours
-          </AdminButton>
+          <div className="flex flex-wrap gap-2">
+            <AdminButton variant="edit" onClick={() => setEditing(true)}>
+              Edit details & hours
+            </AdminButton>
+            <AdminButton
+              variant="add"
+              loading={syncingHours}
+              disabled={syncingHours}
+              onClick={handleSyncHoursFromGoogle}
+            >
+              {syncingHours ? (
+                <span className="flex items-center gap-1.5"><AdminSpinner className="h-3 w-3" />Syncing…</span>
+              ) : 'Sync hours from Google'}
+            </AdminButton>
+          </div>
         </div>
+        {syncHoursMsg ? (
+          <p className="text-xs" style={{ color: syncHoursMsg.ok ? '#4ade80' : Colors.error }}>
+            {syncHoursMsg.text}
+          </p>
+        ) : null}
 
         <ImagePreview src={brewery.image_url} label="Brewery image" fullWidth />
 
