@@ -55,37 +55,54 @@ async function fetchPageHtml(pageUrl: string): Promise<string> {
 }
 
 /** Try The Events Calendar REST API (WordPress plugin). Returns events or null if unavailable. */
-async function tryTribeApi(siteOrigin: string, today: string): Promise<ParsedEvent[] | null> {
-  const url = `${siteOrigin}/wp-json/tribe/events/v1/events?per_page=50&start_date=${today}&status=publish`
-  try {
-    const res = await fetch(url, {
-      headers: { ...HEADERS, Accept: 'application/json' },
-      signal: AbortSignal.timeout(10_000),
-    })
-    if (!res.ok) return null
-    const json = await res.json() as { events?: unknown[] }
-    const events = json?.events
-    if (!Array.isArray(events) || events.length === 0) return null
+function parseTribeEvent(e: unknown, today: string): ParsedEvent | null {
+  const ev = e as Record<string, unknown>
+  const startDate = typeof ev.start_date === 'string' ? ev.start_date : ''
+  const datePart = startDate.slice(0, 10)
+  if (!datePart || datePart < today) return null
+  const timePart = startDate.slice(11, 19) || null
+  const endDate = typeof ev.end_date === 'string' ? ev.end_date : ''
+  const endTime = endDate.slice(11, 19) || null
+  const title = typeof ev.title === 'string' ? ev.title.replace(/<[^>]+>/g, '').trim() : ''
+  if (!title) return null
+  const costStr = typeof ev.cost === 'string' ? ev.cost.trim() : ''
+  const cost = !costStr || costStr === 'Free' || costStr === '0'
+    ? 0
+    : parseFloat(costStr.replace(/[^0-9.]/g, '')) || 0
+  const description = typeof ev.description === 'string'
+    ? ev.description.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() || null
+    : null
+  return { title, date: datePart, start_time: timePart, end_time: endTime, cost, description }
+}
 
-    return events.map((e) => {
-      const ev = e as Record<string, unknown>
-      const startDate = typeof ev.start_date === 'string' ? ev.start_date : ''
-      // start_date is "YYYY-MM-DD HH:MM:SS" in local time
-      const datePart = startDate.slice(0, 10)
-      const timePart = startDate.slice(11, 19) || null
-      const endDate = typeof ev.end_date === 'string' ? ev.end_date : ''
-      const endTime = endDate.slice(11, 19) || null
-      const title = typeof ev.title === 'string' ? ev.title.replace(/<[^>]+>/g, '').trim() : ''
-      const cost = typeof ev.cost === 'string' && ev.cost
-        ? (ev.cost === 'Free' || ev.cost === '0' ? 0 : parseFloat(ev.cost.replace(/[^0-9.]/g, '')) || 0)
-        : 0
-      const description = typeof ev.description === 'string'
-        ? ev.description.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() || null
-        : null
-      return { title, date: datePart, start_time: timePart, end_time: endTime, cost, description }
-    }).filter((e) => e.title && e.date && e.date >= today)
+/** Fetch all pages from The Events Calendar REST API. Returns null if the endpoint is unavailable. */
+async function tryTribeApi(siteOrigin: string, today: string): Promise<ParsedEvent[] | null> {
+  const firstUrl = `${siteOrigin}/wp-json/tribe/events/v1/events?per_page=50&start_date=${today}&status=publish`
+  const allEvents: ParsedEvent[] = []
+
+  try {
+    let nextUrl: string | null = firstUrl
+    let pages = 0
+    while (nextUrl && pages < 10) {
+      const res = await fetch(nextUrl, {
+        headers: { ...HEADERS, Accept: 'application/json' },
+        signal: AbortSignal.timeout(10_000),
+      })
+      if (!res.ok) return pages === 0 ? null : allEvents
+      const json = await res.json() as { events?: unknown[]; next_rest_url?: string | null }
+      if (pages === 0 && (!json?.events || !Array.isArray(json.events))) return null
+
+      for (const e of (json.events ?? [])) {
+        const parsed = parseTribeEvent(e, today)
+        if (parsed) allEvents.push(parsed)
+      }
+
+      nextUrl = typeof json.next_rest_url === 'string' ? json.next_rest_url : null
+      pages++
+    }
+    return allEvents
   } catch {
-    return null
+    return allEvents.length > 0 ? allEvents : null
   }
 }
 
