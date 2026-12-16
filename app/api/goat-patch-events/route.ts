@@ -135,36 +135,112 @@ function tsToDateAndTime(ms: number): { date: string; time: string } {
   }
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function parseSquarespaceItems(items: unknown[], prefix: string, today: string): ParsedEvent[] {
-  const results: ParsedEvent[] = []
+/** Titles matching these patterns are operational notices, not real events. */
+const SKIP_PATTERNS = [
+  /\bfood.?truck/i,
+  /\ball locations\b/i,
+  /\b(clos(e|ing|ed)|open(ing)?)\b.{0,40}\b(early|at \d|pm|am)\b/i,
+  /\bkitchen\b.{0,20}\bclos/i,
+  /\btap(room)?\b.{0,20}\bclos/i,
+]
+
+function isRealEvent(title: string): boolean {
+  return !SKIP_PATTERNS.some((p) => p.test(title))
+}
+
+function stripHtml(html: string): string {
+  return html
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** Fetch a Squarespace event detail page and extract the description. */
+async function fetchEventDescription(fullUrl: string): Promise<string | null> {
+  try {
+    const url = `${GOAT_PATCH_BASE}${fullUrl}?format=json`
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; HoppeningsBot/1.0)',
+        Accept: 'application/json',
+        Referer: GOAT_PATCH_PAGE,
+      },
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (!res.ok) return null
+    const json = await res.json() as Record<string, unknown>
+    const body =
+      (json?.item as Record<string, unknown> | undefined)?.body ??
+      json?.body ??
+      ''
+    return typeof body === 'string' ? stripHtml(body) || null : null
+  } catch {
+    return null
+  }
+}
+
+async function parseSquarespaceItems(items: unknown[], prefix: string, today: string): Promise<ParsedEvent[]> {
+  // First pass: filter and collect candidates
+  type Candidate = {
+    title: string
+    date: string
+    start_time: string
+    end_time: string | null
+    fullUrl: string | null
+    bodyFromApi: string | null
+  }
+  const candidates: Candidate[] = []
+
   for (const item of items) {
     const it = item as Record<string, unknown>
     const rawTitle = typeof it.title === 'string' ? it.title.trim() : ''
     if (!rawTitle.startsWith(prefix)) continue
 
     const title = rawTitle.slice(prefix.length).trim()
+    if (!isRealEvent(title)) continue
+
     const sc = it.structuredContent as Record<string, unknown> | undefined
     const startMs = typeof sc?.startDate === 'number' ? sc.startDate : null
     const endMs = typeof sc?.endDate === 'number' ? sc.endDate : null
-
     if (!startMs) continue
 
     const { date, time: start_time } = tsToDateAndTime(startMs)
     const end_time = endMs ? tsToDateAndTime(endMs).time : null
+    if (date < today) continue
 
-    if (date < today) continue // skip past events
+    const bodyFromApi =
+      typeof it.body === 'string' ? stripHtml(it.body) || null
+      : typeof it.excerpt === 'string' ? it.excerpt.trim() || null
+      : null
 
-    results.push({
-      title,
-      date,
-      start_time,
-      end_time,
-      cost: null,
-      description: typeof it.excerpt === 'string' ? it.excerpt.trim() || null : null,
-    })
+    const fullUrl = typeof it.fullUrl === 'string' ? it.fullUrl : null
+
+    candidates.push({ title, date, start_time, end_time, fullUrl, bodyFromApi })
   }
-  return results
+
+  // Second pass: fetch detail pages in parallel for missing descriptions
+  const descriptions = await Promise.all(
+    candidates.map(async (c) => {
+      if (c.bodyFromApi) return c.bodyFromApi
+      if (c.fullUrl) return fetchEventDescription(c.fullUrl)
+      return null
+    })
+  )
+
+  return candidates.map((c, i) => ({
+    title: c.title,
+    date: c.date,
+    start_time: c.start_time,
+    end_time: c.end_time,
+    cost: null,
+    description: descriptions[i],
+  }))
 }
 
 export async function POST(req: NextRequest) {
@@ -238,8 +314,8 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        // 3. Filter by location prefix and upcoming date
-        const events = parseSquarespaceItems(allItems, prefix, today)
+        // 3. Filter by location prefix, skip non-events, fetch descriptions
+        const events = await parseSquarespaceItems(allItems, prefix, today)
         send({ type: 'text', text: `Found ${events.length} upcoming event(s) for "${locationLabel}" (prefix "${prefix}")`, level: events.length > 0 ? 'success' : 'muted' })
 
         if (events.length === 0) {
