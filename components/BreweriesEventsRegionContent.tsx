@@ -13,6 +13,13 @@ import { HappyHourDealsTableWithActions } from '@/components/HappyHourDealsTable
 import { GoatPatchEventsControl } from '@/components/admin/GoatPatchEventsControl'
 import { GoatPatchOnTapControl } from '@/components/admin/GoatPatchOnTapControl'
 import { GoatPatchFoodTrucksControl } from '@/components/admin/GoatPatchFoodTrucksControl'
+import { PeaksNPinesEventsControl } from '@/components/admin/PeaksNPinesEventsControl'
+
+/** Breweries that have a dedicated events page URL to crawl. */
+const BREWERY_CRAWL_URLS: Record<string, string> = {
+  'ecb3a9b9-2371-4898-9c21-aba95b9f522f': 'https://peaksnpinesbrewery.com/fountain',
+  'bc2190af-9eeb-4b0a-9f41-22f63e7fd346': 'https://peaksnpinesbrewery.com/colorado-springs',
+}
 
 interface BreweriesEventsRegionContentProps {
   regionBreweries: BreweryWithData[]
@@ -139,6 +146,12 @@ export function BreweriesEventsRegionContent({
               })()}
               {!hideTechnicalIds && brewery.name.toLowerCase().includes('goat patch') && brewery.name.toLowerCase().includes('lincoln') && (
                 <GoatPatchOnTapControl breweryId={brewery.id} />
+              )}
+              {!hideTechnicalIds && BREWERY_CRAWL_URLS[brewery.id] && (
+                <PeaksNPinesEventsControl
+                  breweryId={brewery.id}
+                  pageUrl={BREWERY_CRAWL_URLS[brewery.id]}
+                />
               )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start overflow-x-hidden">

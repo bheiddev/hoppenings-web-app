@@ -253,34 +253,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
     <PoshPageShell>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(eventJsonLd) }} />
 
-      {brewery?.image_url ? (
-        <div className="relative h-[42vh] min-h-[240px] w-full overflow-hidden sm:h-[48vh]">
-          <Image
-            src={brewery.image_url}
-            alt=""
-            fill
-            priority
-            className="object-cover"
-            sizes="100vw"
-            unoptimized
-            aria-hidden
-          />
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                'linear-gradient(to top, rgba(58,21,21,0.95) 0%, rgba(58,21,21,0.45) 45%, rgba(58,21,21,0.25) 100%)',
-            }}
-            aria-hidden
-          />
-        </div>
-      ) : null}
-
-      <div
-        className={`mx-auto max-w-4xl px-6 sm:px-10 lg:px-12 lg:pb-14 ${
-          brewery?.image_url ? 'py-10 lg:pt-14' : 'pb-10 pt-8 lg:pb-14 lg:pt-10'
-        }`}
-      >
+      <div className="mx-auto max-w-4xl px-6 sm:px-10 lg:px-12 pb-10 pt-8 lg:pb-14 lg:pt-10">
         <BackLink
           fallbackHref={cityHubPath(citySlug)}
           style={{ color: 'rgba(249, 247, 242, 0.75)', fontFamily: 'var(--font-be-vietnam-pro)' }}
