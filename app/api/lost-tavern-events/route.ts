@@ -49,7 +49,7 @@ function parseIcal(ics: string): RawVEvent[] {
     const summary = get('SUMMARY')
     const dtstart = get('DTSTART')
     const dtend = get('DTEND')
-    if (summary && dtstart) events.push({ summary, dtstart, dtend })
+    if (dtstart) events.push({ summary, dtstart, dtend })
   }
   return events
 }
@@ -86,44 +86,54 @@ function parseDt(raw: string): { date: string; time: string } | null {
 }
 
 type Category = 'food_truck' | 'event' | 'skip'
+type EnrichedEntry = { category: Category; title: string; description: string | null }
 
-/** Use Claude Haiku to batch-categorize unique event names. */
-async function categorizeNames(
+/** Use Claude Haiku to enrich unique event names with category, display title, and description. */
+async function enrichEvents(
   names: string[],
   anthropic: Anthropic,
-): Promise<Map<string, Category>> {
+): Promise<Map<string, EnrichedEntry>> {
   if (names.length === 0) return new Map()
 
-  const numbered = names.map((n, i) => `${i + 1}. ${n}`).join('\n')
+  const numbered = names.map((n, i) => `${i + 1}. ${n || '(empty)'}`).join('\n')
   const response = await anthropic.messages.create({
-    model: 'claude-haiku-4-5',
-    max_tokens: 1000,
+    model: 'claude-haiku-4-5-20251001',
+    max_tokens: 4000,
     messages: [{
       role: 'user',
       content:
-        `These are event names from a brewery Google Calendar that mixes food trucks, live music, and special events.\n` +
-        `Categorize each as exactly one of: food_truck, event, or skip.\n` +
-        `- food_truck: a food truck or food vendor (catering, BBQ, pizza truck, etc.)\n` +
-        `- event: live music, trivia, bingo, happy hour, themed night, or any hosted activity\n` +
-        `- skip: holidays, closures, notes, or anything that isn't a real event\n\n` +
-        `Return ONLY a JSON object mapping each number to its category, e.g. {"1":"food_truck","2":"event"}\n\n` +
-        `Names:\n${numbered}`,
+        `These are event names from a brewery Google Calendar mixing food trucks, live music, and special events.\n` +
+        `IMPORTANT: entries listed as "(empty)" or with a blank name are live music performances — treat them as an event named "Live Music".\n\n` +
+        `For each entry:\n` +
+        `1. category — one of: food_truck, event, or skip\n` +
+        `   - food_truck: food truck or vendor (catering, BBQ, pizza truck, etc.)\n` +
+        `   - event: live music, trivia, bingo, happy hour, themed night, or any hosted activity\n` +
+        `   - skip: holidays, closures, internal notes, or anything not a real customer-facing event\n` +
+        `2. title — a clean display title (empty/blank entries → "Live Music")\n` +
+        `3. description — 1–2 sentences written for a brewery event listing. For food trucks describe the cuisine; for live music keep it inviting; for other events describe what attendees can expect. Null for skip.\n\n` +
+        `Return ONLY a JSON object keyed by the entry number, e.g.:\n` +
+        `{"1":{"category":"food_truck","title":"Joe's BBQ","description":"Smoky BBQ brisket and pulled pork."},"2":{"category":"event","title":"Live Music","description":"Enjoy live music while you sip."}}\n\n` +
+        `Entries:\n${numbered}`,
     }],
   })
 
   const raw = response.content[0]?.type === 'text' ? response.content[0].text.trim() : '{}'
   const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()
   try {
-    const parsed = JSON.parse(cleaned) as Record<string, string>
-    const map = new Map<string, Category>()
+    const parsed = JSON.parse(cleaned) as Record<string, { category?: string; title?: string; description?: string | null }>
+    const map = new Map<string, EnrichedEntry>()
     names.forEach((name, i) => {
-      const cat = parsed[String(i + 1)]
-      map.set(name, (cat === 'food_truck' || cat === 'event' || cat === 'skip') ? cat : 'skip')
+      const entry = parsed[String(i + 1)]
+      const cat = entry?.category
+      map.set(name, {
+        category: (cat === 'food_truck' || cat === 'event' || cat === 'skip') ? cat : 'event',
+        title: entry?.title?.trim() || (name || 'Live Music'),
+        description: entry?.description ?? null,
+      })
     })
     return map
   } catch {
-    // If parse fails, treat everything as event
-    return new Map(names.map(n => [n, 'event' as Category]))
+    return new Map(names.map(n => [n, { category: 'event' as Category, title: n || 'Live Music', description: null }]))
   }
 }
 
@@ -218,12 +228,12 @@ export async function POST(req: NextRequest) {
           return
         }
 
-        // 3. Categorize unique summaries with Claude
+        // 3. Enrich unique summaries with Claude (category + title + description)
         const uniqueNames = [...new Set(upcoming.map(e => e.summary))]
-        send({ type: 'text', text: `Categorizing ${uniqueNames.length} unique event name(s) with Claude…`, level: 'normal' })
-        const categories = await categorizeNames(uniqueNames, anthropic)
+        send({ type: 'text', text: `Enriching ${uniqueNames.length} unique event name(s) with Claude…`, level: 'normal' })
+        const enriched = await enrichEvents(uniqueNames, anthropic)
         const counts = { food_truck: 0, event: 0, skip: 0 }
-        for (const c of categories.values()) counts[c]++
+        for (const e of enriched.values()) counts[e.category]++
         send({ type: 'text', text: `  ${counts.event} event(s), ${counts.food_truck} food truck(s), ${counts.skip} skipped`, level: 'muted' })
 
         // 4. Load existing data for dedup
@@ -239,47 +249,48 @@ export async function POST(req: NextRequest) {
 
         for (const e of upcoming) {
           if (!e.parsed) continue
-          const cat = categories.get(e.summary) ?? 'skip'
+          const entry = enriched.get(e.summary) ?? { category: 'skip' as Category, title: e.summary || 'Live Music', description: null }
+          const { category: cat, title, description } = entry
           const { date, time: start_time } = e.parsed
           const end_time = e.parsedEnd?.time ?? null
 
           if (cat === 'skip') { skipped++; continue }
 
           if (cat === 'food_truck') {
-            const key = `${e.summary.toLowerCase()}|${date}`
+            const key = `${title.toLowerCase()}|${date}`
             if (truckSet.has(key)) {
-              send({ type: 'truck_skipped', name: e.summary, date, reason: 'already exists' })
+              send({ type: 'truck_skipped', name: title, date, reason: 'already exists' })
               skipped++; continue
             }
             const { error } = await supabase.from('food_trucks').insert({
-              brewery_id: breweryId, name: e.summary, date, permanent: false,
+              brewery_id: breweryId, name: title, date, permanent: false,
             })
             if (error) {
-              send({ type: 'truck_skipped', name: e.summary, date, reason: error.message })
+              send({ type: 'truck_skipped', name: title, date, reason: error.message })
               skipped++
             } else {
-              send({ type: 'truck_added', name: e.summary, date })
+              send({ type: 'truck_added', name: title, date })
               trucksAdded++; truckSet.add(key)
             }
             continue
           }
 
           // event
-          const key = `${e.summary.toLowerCase()}|${date}`
+          const key = `${title.toLowerCase()}|${date}`
           if (eventSet.has(key)) {
-            send({ type: 'event_skipped', title: e.summary, date, reason: 'already exists' })
+            send({ type: 'event_skipped', title, date, reason: 'already exists' })
             skipped++; continue
           }
           const { error } = await supabase.from('events_base').insert({
-            title: e.summary, brewery_id: breweryId, event_date: date,
-            start_time, end_time, cost: 0, description: null,
+            title, brewery_id: breweryId, event_date: date,
+            start_time, end_time, cost: 0, description,
             is_recurring: false, is_recurring_biweekly: false, is_recurring_monthly: false, featured: false,
           })
           if (error) {
-            send({ type: 'event_skipped', title: e.summary, date, reason: error.message })
+            send({ type: 'event_skipped', title, date, reason: error.message })
             skipped++
           } else {
-            send({ type: 'event_added', title: e.summary, date })
+            send({ type: 'event_added', title, date })
             eventsAdded++; eventSet.add(key)
           }
         }
