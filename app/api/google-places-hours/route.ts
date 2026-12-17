@@ -112,9 +112,12 @@ export async function POST(req: NextRequest) {
 
     const hours = await fetchPlaceHours(placeId, apiKey)
 
-    const { error: upsertErr } = await admin
-      .from('brewery_hours')
-      .upsert({ brewery_id: breweryId, ...hours }, { onConflict: 'brewery_id' })
+    const { data: existing } = await admin
+      .from('brewery_hours').select('id').eq('brewery_id', breweryId).maybeSingle()
+
+    const { error: upsertErr } = existing
+      ? await admin.from('brewery_hours').update(hours).eq('brewery_id', breweryId)
+      : await admin.from('brewery_hours').insert({ brewery_id: breweryId, ...hours })
 
     if (upsertErr) return Response.json({ error: upsertErr.message }, { status: 500 })
 
