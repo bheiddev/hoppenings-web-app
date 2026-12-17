@@ -166,11 +166,24 @@ export async function POST(req: NextRequest) {
         if (!pageRes.ok) { send({ type: 'error', message: `HTTP ${pageRes.status} fetching page` }); return }
         const pageHtml = await pageRes.text()
 
-        // Find Wix filesusr iframe wrapper URLs (order: Hellertown first, Bethlehem second)
-        const wrapperMatches = [...pageHtml.matchAll(/https:\/\/[^"']*filesusr\.com\/html\/[^"']+/g)]
+        // The Wix site renders iframes via JS. The wrapper URLs live in a Wix features JSON
+        // that is prefetched by the page. Find that prefetch link (not masterPage) and fetch it.
+        const featuresMatch = pageHtml.match(
+          /href="(https:\/\/siteassets\.parastorage\.com[^"]+module=thunderbolt-features[^"]+)"\s[^>]*id="features_(?!masterPage)[^"]+"/
+        )
+        if (!featuresMatch) {
+          send({ type: 'error', message: 'Could not find Wix features prefetch URL in page' }); return
+        }
+        send({ type: 'text', text: `  fetching Wix page features JSON…`, level: 'muted' })
+        const featuresRes = await fetch(featuresMatch[1], { headers: HEADERS, signal: AbortSignal.timeout(15_000) })
+        if (!featuresRes.ok) { send({ type: 'error', message: `HTTP ${featuresRes.status} fetching features` }); return }
+        const featuresText = await featuresRes.text()
+
+        // Extract filesusr wrapper URLs from the features JSON in document order
+        const wrapperMatches = [...featuresText.matchAll(/https:\/\/[^"'\s]*filesusr\.com\/html\/[^"'\s]+/g)]
         const wrapperUrl = wrapperMatches[calendarIndex]?.[0]
         if (!wrapperUrl) {
-          send({ type: 'error', message: `Could not find calendar iframe #${calendarIndex} on page` }); return
+          send({ type: 'error', message: `Could not find calendar iframe #${calendarIndex} in features JSON` }); return
         }
         send({ type: 'text', text: `  found wrapper iframe #${calendarIndex}`, level: 'muted' })
 
