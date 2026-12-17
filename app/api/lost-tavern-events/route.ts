@@ -134,9 +134,14 @@ export async function POST(req: NextRequest) {
   const isAdmin = await verifyAdmin(token)
   if (!isAdmin) return Response.json({ error: 'Forbidden' }, { status: 403 })
 
-  const { breweryId, icalUrl } = (await req.json()) as { breweryId?: string; icalUrl?: string }
+  const { breweryId, pageUrl, calendarIndex } = (await req.json()) as {
+    breweryId?: string
+    pageUrl?: string
+    calendarIndex?: number
+  }
   if (!breweryId?.trim()) return Response.json({ error: 'breweryId is required' }, { status: 400 })
-  if (!icalUrl?.trim()) return Response.json({ error: 'icalUrl is required' }, { status: 400 })
+  if (!pageUrl?.trim()) return Response.json({ error: 'pageUrl is required' }, { status: 400 })
+  if (calendarIndex == null) return Response.json({ error: 'calendarIndex is required' }, { status: 400 })
 
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.service_role ?? process.env.SERVICE_ROLE
   if (!process.env.ANTHROPIC_API_KEY || !process.env.NEXT_PUBLIC_SUPABASE_URL || !serviceKey) {
@@ -155,7 +160,33 @@ export async function POST(req: NextRequest) {
         const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey!)
         const today = new Date().toISOString().slice(0, 10)
 
-        // 1. Fetch iCal feed
+        // 1. Discover iCal URL from the unified calendar page
+        send({ type: 'text', text: `Fetching calendar page…`, level: 'normal' })
+        const pageRes = await fetch(pageUrl, { headers: HEADERS, signal: AbortSignal.timeout(20_000) })
+        if (!pageRes.ok) { send({ type: 'error', message: `HTTP ${pageRes.status} fetching page` }); return }
+        const pageHtml = await pageRes.text()
+
+        // Find Wix filesusr iframe wrapper URLs (order: Hellertown first, Bethlehem second)
+        const wrapperMatches = [...pageHtml.matchAll(/https:\/\/[^"']*filesusr\.com\/html\/[^"']+/g)]
+        const wrapperUrl = wrapperMatches[calendarIndex]?.[0]
+        if (!wrapperUrl) {
+          send({ type: 'error', message: `Could not find calendar iframe #${calendarIndex} on page` }); return
+        }
+        send({ type: 'text', text: `  found wrapper iframe #${calendarIndex}`, level: 'muted' })
+
+        // Fetch the wrapper HTML to extract the Google Calendar embed src
+        const wrapperRes = await fetch(wrapperUrl, { headers: HEADERS, signal: AbortSignal.timeout(10_000) })
+        if (!wrapperRes.ok) { send({ type: 'error', message: `HTTP ${wrapperRes.status} fetching wrapper` }); return }
+        const wrapperHtml = await wrapperRes.text()
+
+        // Extract calendar ID from embed URL: src="https://calendar.google.com/calendar/embed?src=CALENDAR_ID&..."
+        const embedMatch = wrapperHtml.match(/calendar\.google\.com\/calendar\/embed\?src=([^&"']+)/)
+        if (!embedMatch) { send({ type: 'error', message: 'Could not find Google Calendar embed src in wrapper' }); return }
+        const calendarId = decodeURIComponent(embedMatch[1])
+        const icalUrl = `https://calendar.google.com/calendar/ical/${encodeURIComponent(calendarId)}/public/basic.ics`
+        send({ type: 'text', text: `  calendar: ${calendarId}`, level: 'muted' })
+
+        // 2. Fetch iCal feed
         send({ type: 'text', text: `Fetching iCal feed…`, level: 'normal' })
         const res = await fetch(icalUrl, { headers: HEADERS, signal: AbortSignal.timeout(20_000) })
         if (!res.ok) { send({ type: 'error', message: `HTTP ${res.status} fetching iCal` }); return }

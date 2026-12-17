@@ -12,10 +12,12 @@ type RunState = 'idle' | 'running' | 'done' | 'error'
 
 export function LostTavernEventsControl({
   breweryId,
-  icalUrl,
+  pageUrl,
+  calendarIndex,
 }: {
   breweryId: string
-  icalUrl: string
+  pageUrl: string
+  calendarIndex: number
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -56,7 +58,7 @@ export function LostTavernEventsControl({
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ breweryId, icalUrl }),
+        body: JSON.stringify({ breweryId, pageUrl, calendarIndex }),
       })
 
       if (!res.ok) {

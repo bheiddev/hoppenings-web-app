@@ -22,10 +22,12 @@ const BREWERY_CRAWL_URLS: Record<string, string> = {
   'bc2190af-9eeb-4b0a-9f41-22f63e7fd346': 'https://peaksnpinesbrewery.com/colorado-springs',
 }
 
-/** Breweries that have a Google Calendar iCal feed to sync. */
-const BREWERY_ICAL_URLS: Record<string, string> = {
-  '261731fc-992c-4b62-b14f-d6b1c26a2457': 'https://calendar.google.com/calendar/ical/ltbupdateevents%40gmail.com/public/basic.ics',
-  'b09953de-fcdb-4b6a-a3a3-cf0a3501f347': 'https://calendar.google.com/calendar/ical/c_384a925280a1a8fcb07a3a40e104d7c4b0a0823f2295c2be5b6459025b2c6d95%40group.calendar.google.com/public/basic.ics',
+const LOST_TAVERN_CALENDAR_PAGE = 'https://www.losttavernbrewing.com/lost-tavern-calendar'
+
+/** Lost Tavern brewery IDs → calendar index on the unified calendar page (0=Hellertown, 1=Bethlehem). */
+const BREWERY_LOST_TAVERN: Record<string, number> = {
+  '261731fc-992c-4b62-b14f-d6b1c26a2457': 0,
+  'b09953de-fcdb-4b6a-a3a3-cf0a3501f347': 1,
 }
 
 interface BreweriesEventsRegionContentProps {
@@ -160,10 +162,11 @@ export function BreweriesEventsRegionContent({
                   pageUrl={BREWERY_CRAWL_URLS[brewery.id]}
                 />
               )}
-              {!hideTechnicalIds && BREWERY_ICAL_URLS[brewery.id] && (
+              {!hideTechnicalIds && brewery.id in BREWERY_LOST_TAVERN && (
                 <LostTavernEventsControl
                   breweryId={brewery.id}
-                  icalUrl={BREWERY_ICAL_URLS[brewery.id]}
+                  pageUrl={LOST_TAVERN_CALENDAR_PAGE}
+                  calendarIndex={BREWERY_LOST_TAVERN[brewery.id]}
                 />
               )}
 
