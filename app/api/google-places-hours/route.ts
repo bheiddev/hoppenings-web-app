@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server'
+import { revalidatePath } from 'next/cache'
 import { createClient } from '@supabase/supabase-js'
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
 
@@ -121,6 +122,8 @@ export async function POST(req: NextRequest) {
 
     if (upsertErr) return Response.json({ error: upsertErr.message }, { status: 500 })
 
+    revalidatePath('/admin')
+    revalidatePath('/admin/[region]', 'page')
     return Response.json({ ok: true, hours })
   } catch (err) {
     return Response.json({ error: String(err) }, { status: 500 })
