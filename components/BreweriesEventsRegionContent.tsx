@@ -14,11 +14,18 @@ import { GoatPatchEventsControl } from '@/components/admin/GoatPatchEventsContro
 import { GoatPatchOnTapControl } from '@/components/admin/GoatPatchOnTapControl'
 import { GoatPatchFoodTrucksControl } from '@/components/admin/GoatPatchFoodTrucksControl'
 import { PeaksNPinesEventsControl } from '@/components/admin/PeaksNPinesEventsControl'
+import { LostTavernEventsControl } from '@/components/admin/LostTavernEventsControl'
 
 /** Breweries that have a dedicated events page URL to crawl. */
 const BREWERY_CRAWL_URLS: Record<string, string> = {
   'ecb3a9b9-2371-4898-9c21-aba95b9f522f': 'https://peaksnpinesbrewery.com/fountain',
   'bc2190af-9eeb-4b0a-9f41-22f63e7fd346': 'https://peaksnpinesbrewery.com/colorado-springs',
+}
+
+/** Breweries that have a Google Calendar iCal feed to sync. */
+const BREWERY_ICAL_URLS: Record<string, string> = {
+  '261731fc-992c-4b62-b14f-d6b1c26a2457': 'https://calendar.google.com/calendar/ical/ltbupdateevents%40gmail.com/public/basic.ics',
+  'b09953de-fcdb-4b6a-a3a3-cf0a3501f347': 'https://calendar.google.com/calendar/ical/c_384a925280a1a8fcb07a3a40e104d7c4b0a0823f2295c2be5b6459025b2c6d95%40group.calendar.google.com/public/basic.ics',
 }
 
 interface BreweriesEventsRegionContentProps {
@@ -151,6 +158,12 @@ export function BreweriesEventsRegionContent({
                 <PeaksNPinesEventsControl
                   breweryId={brewery.id}
                   pageUrl={BREWERY_CRAWL_URLS[brewery.id]}
+                />
+              )}
+              {!hideTechnicalIds && BREWERY_ICAL_URLS[brewery.id] && (
+                <LostTavernEventsControl
+                  breweryId={brewery.id}
+                  icalUrl={BREWERY_ICAL_URLS[brewery.id]}
                 />
               )}
 
