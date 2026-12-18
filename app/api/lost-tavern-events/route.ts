@@ -102,17 +102,23 @@ async function enrichEvents(
     messages: [{
       role: 'user',
       content:
-        `These are event names from a brewery Google Calendar mixing food trucks, live music, and special events.\n` +
-        `IMPORTANT: entries listed as "(empty)" or with a blank name are live music performances — treat them as an event named "Live Music".\n\n` +
+        `These are event calendar entries from a brewery that hosts food trucks, live music acts, and special events.\n\n` +
         `For each entry:\n` +
         `1. category — one of: food_truck, event, or skip\n` +
-        `   - food_truck: food truck or vendor (catering, BBQ, pizza truck, etc.)\n` +
+        `   - food_truck: a food truck or food vendor (BBQ, pizza, catering, etc.)\n` +
         `   - event: live music, trivia, bingo, happy hour, themed night, or any hosted activity\n` +
         `   - skip: holidays, closures, internal notes, or anything not a real customer-facing event\n` +
-        `2. title — a clean display title (empty/blank entries → "Live Music")\n` +
-        `3. description — 1–2 sentences written for a brewery event listing. For food trucks describe the cuisine; for live music keep it inviting; for other events describe what attendees can expect. Null for skip.\n\n` +
-        `Return ONLY a JSON object keyed by the entry number, e.g.:\n` +
-        `{"1":{"category":"food_truck","title":"Joe's BBQ","description":"Smoky BBQ brisket and pulled pork."},"2":{"category":"event","title":"Live Music","description":"Enjoy live music while you sip."}}\n\n` +
+        `2. title — a clean display title following these rules:\n` +
+        `   - If the entry is a musician, solo artist, or band name (e.g. "Neil Grover", "Cubbage - Full Band", "Ricky Bobby Duo"), format as: "Live Music: [name]"\n` +
+        `   - If the entry is blank or "(empty)", use: "Live Music"\n` +
+        `   - For food trucks, trivia nights, and other non-music events, use the entry name as-is (cleaned up)\n` +
+        `3. description — 1–2 sentences for a brewery event listing.\n` +
+        `   - For live music: mention the artist/band name and keep it inviting (e.g. "Join us for a live performance by Neil Grover.")\n` +
+        `   - For food trucks: describe the cuisine style\n` +
+        `   - For other events: describe what attendees can expect\n` +
+        `   - Null for skip\n\n` +
+        `Return ONLY a JSON object keyed by entry number, e.g.:\n` +
+        `{"1":{"category":"event","title":"Live Music: Neil Grover","description":"Join us for a live performance by Neil Grover."},"2":{"category":"food_truck","title":"Old Pappy's BBQ","description":"Smoky slow-cooked BBQ classics."}}\n\n` +
         `Entries:\n${numbered}`,
     }],
   })
