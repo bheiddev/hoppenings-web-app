@@ -113,14 +113,13 @@ export async function POST(req: NextRequest) {
 
     const hours = await fetchPlaceHours(placeId, apiKey)
 
-    const { data: existing } = await admin
-      .from('brewery_hours').select('id').eq('brewery_id', breweryId).maybeSingle()
+    // Delete any existing rows first (handles duplicates from prior syncs)
+    await admin.from('brewery_hours').delete().eq('brewery_id', breweryId)
 
-    const { error: upsertErr } = existing
-      ? await admin.from('brewery_hours').update(hours).eq('brewery_id', breweryId)
-      : await admin.from('brewery_hours').insert({ brewery_id: breweryId, ...hours })
+    const { error: insertErr } = await admin
+      .from('brewery_hours').insert({ brewery_id: breweryId, ...hours })
 
-    if (upsertErr) return Response.json({ error: upsertErr.message }, { status: 500 })
+    if (insertErr) return Response.json({ error: insertErr.message }, { status: 500 })
 
     revalidatePath('/admin')
     revalidatePath('/admin/[region]', 'page')
