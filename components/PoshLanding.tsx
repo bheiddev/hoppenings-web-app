@@ -23,6 +23,8 @@ type PoshLandingProps = {
   accountForNav?: boolean
   /** Optional brewery photos for a right-side visual (region landings). */
   breweryImages?: PoshBreweryImage[]
+  /** Optional arbitrary element for the right column (e.g. a map). Takes precedence over breweryImages on desktop. */
+  rightVisual?: ReactNode
   /** Optional element rendered between the subtitle and region links (e.g. LiveClock). */
   aboveLinks?: ReactNode
   children?: ReactNode
@@ -36,11 +38,12 @@ export function PoshLanding({
   linksAriaLabel,
   accountForNav: _accountForNav = false,
   breweryImages = [],
+  rightVisual,
   aboveLinks,
   children,
 }: PoshLandingProps) {
   const heightClass = 'min-h-screen'
-  const hasVisual = breweryImages.length > 0
+  const hasVisual = breweryImages.length > 0 || !!rightVisual
 
   return (
     <div
@@ -106,7 +109,13 @@ export function PoshLanding({
             {subtitle}
           </p>
 
-          {hasVisual ? <PoshBreweryCarouselMobile images={breweryImages} /> : null}
+          {rightVisual ? (
+            <div className="lg:hidden mb-6 rounded-xl overflow-hidden" style={{ minHeight: 220 }}>
+              {rightVisual}
+            </div>
+          ) : breweryImages.length > 0 ? (
+            <PoshBreweryCarouselMobile images={breweryImages} />
+          ) : null}
 
           {aboveLinks ?? null}
 
@@ -143,7 +152,7 @@ export function PoshLanding({
 
         {hasVisual ? (
           <div className="hop-home-fade hop-home-delay-2 relative hidden min-h-[min(70vh,640px)] lg:block">
-            <PoshBreweryCarousel images={breweryImages} />
+            {rightVisual ?? <PoshBreweryCarousel images={breweryImages} />}
           </div>
         ) : null}
       </div>

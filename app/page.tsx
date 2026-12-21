@@ -1,7 +1,9 @@
 import type { Metadata } from 'next'
 import { PoshLanding } from '@/components/PoshLanding'
 import { LiveClock } from '@/components/LiveClock'
+import { RegionMapClient } from '@/components/RegionMapClient'
 import {
+  CITY_CONFIG,
   displayNameForRegionSlug,
   listPublicRegionBuckets,
   REGION_LINK_ORDER,
@@ -43,6 +45,19 @@ export default async function Home() {
     })
     .map(({ label, href }) => ({ label, href }))
 
+  // Build map pins — only for active regions that have lat/lng coordinates
+  const regionPins = regionBuckets
+    .flatMap((bucket) => {
+      const cfg = CITY_CONFIG[bucket.slug]
+      if (!cfg?.lat || !cfg?.lng) return []
+      return [{
+        slug: bucket.slug,
+        name: displayNameForRegionSlug(bucket.slug, bucket.displayLabel),
+        lat: cfg.lat,
+        lng: cfg.lng,
+      }]
+    })
+
   const siteJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'WebSite',
@@ -67,6 +82,7 @@ export default async function Home() {
       aboveLinks={<LiveClock />}
       links={regionLinks}
       linksAriaLabel="Choose a region"
+      rightVisual={<RegionMapClient pins={regionPins} className="h-full w-full" />}
     >
       <script
         type="application/ld+json"
