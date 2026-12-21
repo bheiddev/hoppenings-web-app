@@ -16,6 +16,7 @@ import { GoatPatchFoodTrucksControl } from '@/components/admin/GoatPatchFoodTruc
 import { PeaksNPinesEventsControl } from '@/components/admin/PeaksNPinesEventsControl'
 import { LostTavernEventsControl } from '@/components/admin/LostTavernEventsControl'
 import { NazarethBrewEventsControl } from '@/components/admin/NazarethBrewEventsControl'
+import { RisingRiverEventsControl } from '@/components/admin/RisingRiverEventsControl'
 
 /** Breweries that have a dedicated events page URL to crawl. */
 const BREWERY_CRAWL_URLS: Record<string, string> = {
@@ -25,6 +26,9 @@ const BREWERY_CRAWL_URLS: Record<string, string> = {
 
 /** Nazareth Brew Co brewery ID — uses Elfsight widget sync. */
 const NAZARETH_BREW_ID = 'REPLACE_WITH_NAZARETH_BREW_CO_UUID'
+
+/** Rising River Brewing brewery ID — uses Wix SSR event list. */
+const RISING_RIVER_ID = 'REPLACE_WITH_RISING_RIVER_UUID'
 
 const LOST_TAVERN_CALENDAR_PAGE = 'https://www.losttavernbrewing.com/lost-tavern-calendar'
 
@@ -168,6 +172,9 @@ export function BreweriesEventsRegionContent({
               )}
               {!hideTechnicalIds && brewery.id === NAZARETH_BREW_ID && (
                 <NazarethBrewEventsControl breweryId={brewery.id} />
+              )}
+              {!hideTechnicalIds && brewery.id === RISING_RIVER_ID && (
+                <RisingRiverEventsControl breweryId={brewery.id} />
               )}
               {!hideTechnicalIds && brewery.id in BREWERY_LOST_TAVERN && (
                 <LostTavernEventsControl
