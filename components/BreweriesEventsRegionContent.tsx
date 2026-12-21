@@ -15,12 +15,16 @@ import { GoatPatchOnTapControl } from '@/components/admin/GoatPatchOnTapControl'
 import { GoatPatchFoodTrucksControl } from '@/components/admin/GoatPatchFoodTrucksControl'
 import { PeaksNPinesEventsControl } from '@/components/admin/PeaksNPinesEventsControl'
 import { LostTavernEventsControl } from '@/components/admin/LostTavernEventsControl'
+import { NazarethBrewEventsControl } from '@/components/admin/NazarethBrewEventsControl'
 
 /** Breweries that have a dedicated events page URL to crawl. */
 const BREWERY_CRAWL_URLS: Record<string, string> = {
   'ecb3a9b9-2371-4898-9c21-aba95b9f522f': 'https://peaksnpinesbrewery.com/fountain',
   'bc2190af-9eeb-4b0a-9f41-22f63e7fd346': 'https://peaksnpinesbrewery.com/colorado-springs',
 }
+
+/** Nazareth Brew Co brewery ID — uses Elfsight widget sync. */
+const NAZARETH_BREW_ID = 'REPLACE_WITH_NAZARETH_BREW_CO_UUID'
 
 const LOST_TAVERN_CALENDAR_PAGE = 'https://www.losttavernbrewing.com/lost-tavern-calendar'
 
@@ -161,6 +165,9 @@ export function BreweriesEventsRegionContent({
                   breweryId={brewery.id}
                   pageUrl={BREWERY_CRAWL_URLS[brewery.id]}
                 />
+              )}
+              {!hideTechnicalIds && brewery.id === NAZARETH_BREW_ID && (
+                <NazarethBrewEventsControl breweryId={brewery.id} />
               )}
               {!hideTechnicalIds && brewery.id in BREWERY_LOST_TAVERN && (
                 <LostTavernEventsControl
