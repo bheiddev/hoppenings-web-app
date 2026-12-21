@@ -5,28 +5,30 @@ import { useRouter } from 'next/navigation'
 import { Colors } from '@/lib/colors'
 import { AdminButton, AdminSpinner } from '@/components/breweriesEventsAdminButtons'
 import { supabase } from '@/lib/supabase'
-import type { PeaksNPinesEvent } from '@/app/api/peaks-n-pines-events/route'
+import type { SyncEvent, SourceConfig } from '@/lib/crawlerTypes'
 
-type LogLine = PeaksNPinesEvent & { id: number }
+type LogLine = SyncEvent & { id: number }
 type RunState = 'idle' | 'running' | 'done' | 'error'
 
-export function PeaksNPinesEventsControl({
-  breweryId,
-  pageUrl,
-}: {
+interface EventSyncControlProps {
   breweryId: string
-  pageUrl: string
-}) {
+  config: SourceConfig
+  title: string
+  description: string
+}
+
+export function EventSyncControl({ breweryId, config, title, description }: EventSyncControlProps) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [runState, setRunState] = useState<RunState>('idle')
   const [logs, setLogs] = useState<LogLine[]>([])
-  const [added, setAdded] = useState(0)
+  const [eventsAdded, setEventsAdded] = useState(0)
+  const [trucksAdded, setTrucksAdded] = useState(0)
   const [skipped, setSkipped] = useState(0)
   const logContainerRef = useRef<HTMLDivElement>(null)
   const nextId = useRef(0)
 
-  function addLog(event: PeaksNPinesEvent) {
+  function addLog(event: SyncEvent) {
     setLogs(prev => [...prev, { ...event, id: nextId.current++ }])
     setTimeout(() => {
       const el = logContainerRef.current
@@ -37,7 +39,8 @@ export function PeaksNPinesEventsControl({
   async function handleRun() {
     setRunState('running')
     setLogs([])
-    setAdded(0)
+    setEventsAdded(0)
+    setTrucksAdded(0)
     setSkipped(0)
 
     const { data: { session } } = await supabase.auth.getSession()
@@ -48,13 +51,13 @@ export function PeaksNPinesEventsControl({
     }
 
     try {
-      const res = await fetch('/api/peaks-n-pines-events', {
+      const res = await fetch('/api/brewery-events-sync', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ breweryId, pageUrl }),
+        body: JSON.stringify({ breweryId, config }),
       })
 
       if (!res.ok) {
@@ -79,13 +82,14 @@ export function PeaksNPinesEventsControl({
         for (const line of lines) {
           if (!line.startsWith('data: ')) continue
           try {
-            const event = JSON.parse(line.slice(6)) as PeaksNPinesEvent
+            const event = JSON.parse(line.slice(6)) as SyncEvent
             addLog(event)
             if (event.type === 'done') {
-              setAdded(event.added)
+              setEventsAdded(event.eventsAdded)
+              setTrucksAdded(event.trucksAdded)
               setSkipped(event.skipped)
               setRunState('done')
-              if (event.added > 0) router.refresh()
+              if (event.eventsAdded > 0 || event.trucksAdded > 0) router.refresh()
             } else if (event.type === 'error') {
               setRunState('error')
             }
@@ -104,11 +108,10 @@ export function PeaksNPinesEventsControl({
     setOpen(false)
     setLogs([])
     setRunState('idle')
-    setAdded(0)
+    setEventsAdded(0)
+    setTrucksAdded(0)
     setSkipped(0)
   }
-
-  const displayUrl = pageUrl.replace(/^https?:\/\//, '')
 
   return (
     <div
@@ -121,20 +124,10 @@ export function PeaksNPinesEventsControl({
             className="text-lg font-semibold"
             style={{ color: Colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
           >
-            Sync Peaks N Pines Events
+            {title}
           </h3>
           <p className="text-sm leading-relaxed" style={{ color: Colors.textSecondary }}>
-            Scrapes{' '}
-            <a
-              href={pageUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="underline hover:opacity-80"
-              style={{ color: Colors.primary }}
-            >
-              {displayUrl}
-            </a>{' '}
-            and adds upcoming events. Already-added events are skipped.
+            {description}
           </p>
         </div>
         <button
@@ -180,7 +173,7 @@ export function PeaksNPinesEventsControl({
               }}
             >
               {logs.map(line => (
-                <PeaksNPinesLogLine key={line.id} event={line} />
+                <SyncLogLine key={line.id} event={line} />
               ))}
 
               {runState === 'running' && (
@@ -192,7 +185,9 @@ export function PeaksNPinesEventsControl({
 
               {runState === 'done' && (
                 <div className="mt-2 font-semibold" style={{ color: '#4ade80' }}>
-                  ✓ Done — {added} added, {skipped} skipped
+                  ✓ Done — {eventsAdded} event{eventsAdded !== 1 ? 's' : ''} added
+                  {trucksAdded > 0 ? `, ${trucksAdded} truck${trucksAdded !== 1 ? 's' : ''} added` : ''}
+                  {skipped > 0 ? `, ${skipped} skipped` : ''}
                 </div>
               )}
             </div>
@@ -203,12 +198,18 @@ export function PeaksNPinesEventsControl({
   )
 }
 
-function PeaksNPinesLogLine({ event }: { event: PeaksNPinesEvent }) {
+function SyncLogLine({ event }: { event: SyncEvent }) {
   if (event.type === 'event_added') {
     return <div style={{ color: '#4ade80' }} className="my-0.5">✅ {event.date} — {event.title}</div>
   }
   if (event.type === 'event_skipped') {
     return <div style={{ color: '#888' }} className="my-0.5">— {event.date} — {event.title} ({event.reason})</div>
+  }
+  if (event.type === 'truck_added') {
+    return <div style={{ color: '#60a5fa' }} className="my-0.5">🚚 {event.date} — {event.name}</div>
+  }
+  if (event.type === 'truck_skipped') {
+    return <div style={{ color: '#888' }} className="my-0.5">— {event.date} — {event.name} ({event.reason})</div>
   }
   if (event.type === 'done') return null
   if (event.type === 'error') {
