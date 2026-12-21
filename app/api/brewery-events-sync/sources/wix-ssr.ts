@@ -1,5 +1,7 @@
+import Anthropic from '@anthropic-ai/sdk'
 import { toEastern, stripHtml } from '@/lib/crawlerUtils'
 import type { SourceResult, LogFn } from '@/lib/crawlerTypes'
+import { enrichEvents } from './_enrich'
 
 const HEADERS = { 'User-Agent': 'Mozilla/5.0 (compatible; HoppeningsBot/1.0)' }
 
@@ -34,6 +36,7 @@ export async function fetchWixSsr(
   pageUrl: string,
   today: string,
   log: LogFn,
+  anthropic: Anthropic | null,
 ): Promise<SourceResult> {
   log(`Fetching ${pageUrl}…`)
   const res = await fetch(pageUrl, { headers: HEADERS, signal: AbortSignal.timeout(20_000) })
@@ -55,6 +58,23 @@ export async function fetchWixSsr(
     .filter(e => e.date >= today)
     .sort((a, b) => a.date.localeCompare(b.date))
 
-  log(`  ${events.length} upcoming`, events.length > 0 ? 'success' : 'muted')
-  return { events, trucks: [] }
+  if (events.length === 0 || !anthropic) {
+    log(`  ${events.length} upcoming`, events.length > 0 ? 'success' : 'muted')
+    return { events, trucks: [] }
+  }
+
+  // Enrich: normalize titles (Live Music: <Artist>) and fill descriptions
+  const uniqueNames = [...new Set(events.map(e => e.title))]
+  log(`Enriching ${uniqueNames.length} unique event name(s) with Claude…`)
+  const enriched = await enrichEvents(uniqueNames, anthropic)
+
+  const enrichedEvents = events
+    .filter(e => enriched.get(e.title)?.category !== 'skip')
+    .map(e => {
+      const entry = enriched.get(e.title)
+      return { ...e, title: entry?.title ?? e.title, description: entry?.description ?? e.description }
+    })
+
+  log(`  ${enrichedEvents.length} upcoming`, enrichedEvents.length > 0 ? 'success' : 'muted')
+  return { events: enrichedEvents, trucks: [] }
 }

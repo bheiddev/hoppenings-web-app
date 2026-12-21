@@ -54,6 +54,19 @@ const BREWERY_CRAWLERS: Record<string, SourceConfig> = {
     type: 'wix-ssr',
     pageUrl: 'https://www.risingriverbrewing.com/event-list',
   },
+  // Yergey Brewing
+  '885d8e85-396e-4efd-88f3-5bc28fbd085a': {
+    type: 'google-calendar',
+    calendarIds: [
+      'e7e14hv2fitunn4ohnv4b3hr9k@group.calendar.google.com',
+      'c_8135d10f85cf50f1019b797128930f0ec64acab83aa0d76cbed729fd667ad62a@group.calendar.google.com',
+    ],
+  },
+  // Wishful Thinking Brewing Company
+  '66975176-4d83-482c-83dd-3ffa976d79f5': {
+    type: 'html-page',
+    pageUrl: 'https://www.wishfulthinkingbeer.com/events',
+  },
 }
 
 /** Squarespace config for Goat Patch Brewing (all locations share one collection). */

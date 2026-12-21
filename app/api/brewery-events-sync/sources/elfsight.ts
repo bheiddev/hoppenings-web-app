@@ -1,5 +1,7 @@
+import Anthropic from '@anthropic-ai/sdk'
 import { stripHtml } from '@/lib/crawlerUtils'
 import type { SourceConfig, SourceResult, LogFn } from '@/lib/crawlerTypes'
+import { enrichEvents } from './_enrich'
 
 const HEADERS = { 'User-Agent': 'Mozilla/5.0 (compatible; HoppeningsBot/1.0)' }
 
@@ -88,6 +90,7 @@ export async function fetchElfsight(
   config: Extract<SourceConfig, { type: 'elfsight' }>,
   today: string,
   log: LogFn,
+  anthropic: Anthropic | null,
 ): Promise<SourceResult> {
   const { widgetId, pageUrl } = config
   const bootUrl =
@@ -112,6 +115,32 @@ export async function fetchElfsight(
   }
   expanded.sort((a, b) => a.date.localeCompare(b.date))
   log(`  ${expanded.length} upcoming occurrence(s) after expansion`, 'muted')
+
+  if (expanded.length === 0) return { events: [], trucks: [] }
+
+  // Enrich: normalize titles (Live Music: <Artist>) and fill descriptions
+  if (anthropic) {
+    const uniqueNames = [...new Set(expanded.map(e => e.title))]
+    log(`Enriching ${uniqueNames.length} unique event name(s) with Claude…`)
+    const enriched = await enrichEvents(uniqueNames, anthropic)
+
+    const events = expanded
+      .filter(e => enriched.get(e.title)?.category !== 'skip')
+      .map(e => {
+        const entry = enriched.get(e.title)
+        return {
+          title: entry?.title ?? e.title,
+          date: e.date,
+          start_time: e.start_time,
+          end_time: e.end_time,
+          description: entry?.description ?? e.description,
+          cost: 0,
+        }
+      })
+
+    log(`  ${events.length} event(s) ready to sync`, events.length > 0 ? 'success' : 'muted')
+    return { events, trucks: [] }
+  }
 
   const events = expanded.map(e => ({
     title: e.title,

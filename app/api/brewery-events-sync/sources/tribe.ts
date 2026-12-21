@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { SourceConfig, SourceResult, LogFn, ParsedEvent } from '@/lib/crawlerTypes'
+import { enrichEvents } from './_enrich'
 
 const HEADERS = { 'User-Agent': 'Mozilla/5.0 (compatible; HoppeningsBot/1.0)' }
 
@@ -122,34 +123,56 @@ export async function fetchTribe(
   log(`Trying Tribe Events API at ${siteOrigin}/wp-json/tribe/events/v1/events…`)
   const tribeEvents = await tryTribeApi(siteOrigin, today)
 
+  let rawEvents: ParsedEvent[] = []
+
   if (tribeEvents !== null) {
     log(`  Tribe API returned ${tribeEvents.length} event(s)`, tribeEvents.length > 0 ? 'success' : 'muted')
     if (tribeEvents.length > 0) {
-      return { events: tribeEvents, trucks: [] }
+      rawEvents = tribeEvents
+    } else {
+      log('  no upcoming events via Tribe API, falling back to HTML parse…', 'muted')
     }
-    log('  no upcoming events via Tribe API, falling back to HTML parse…', 'muted')
   } else {
     log('  Tribe API unavailable, falling back to HTML parse…', 'muted')
   }
 
-  if (!anthropic) {
-    log('  no Anthropic client — skipping HTML fallback', 'muted')
-    return { events: [], trucks: [] }
+  if (rawEvents.length === 0) {
+    if (!anthropic) {
+      log('  no Anthropic client — skipping HTML fallback', 'muted')
+      return { events: [], trucks: [] }
+    }
+
+    log(`Fetching ${pageUrl}…`)
+    const res = await fetch(pageUrl, {
+      headers: HEADERS,
+      signal: AbortSignal.timeout(20_000),
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status} fetching page`)
+    const html = await res.text()
+    log(`  got ${html.length.toLocaleString()} chars`, 'muted')
+
+    log('Extracting events with Claude…')
+    rawEvents = await extractEventsWithClaude(html, pageUrl, today, anthropic,
+      msg => log(msg, 'muted'))
+    log(`  found ${rawEvents.length} upcoming event(s)`, rawEvents.length > 0 ? 'success' : 'muted')
   }
 
-  log(`Fetching ${pageUrl}…`)
-  const res = await fetch(pageUrl, {
-    headers: HEADERS,
-    signal: AbortSignal.timeout(20_000),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status} fetching page`)
-  const html = await res.text()
-  log(`  got ${html.length.toLocaleString()} chars`, 'muted')
+  if (rawEvents.length === 0 || !anthropic) return { events: rawEvents, trucks: [] }
 
-  log('Extracting events with Claude…')
-  const events = await extractEventsWithClaude(html, pageUrl, today, anthropic,
-    msg => log(msg, 'muted'))
-  log(`  found ${events.length} upcoming event(s)`, events.length > 0 ? 'success' : 'muted')
+  // Enrich: normalize titles (Live Music: <Artist>) and fill descriptions
+  const uniqueNames = [...new Set(rawEvents.map(e => e.title))]
+  log(`Enriching ${uniqueNames.length} unique event name(s) with Claude…`)
+  const enriched = await enrichEvents(uniqueNames, anthropic)
 
+  const events = rawEvents.map(e => {
+    const entry = enriched.get(e.title)
+    return {
+      ...e,
+      title: entry?.title ?? e.title,
+      description: entry?.description ?? e.description,
+    }
+  }).filter((e, i) => enriched.get(rawEvents[i].title)?.category !== 'skip')
+
+  log(`  ${events.length} event(s) ready to sync`, events.length > 0 ? 'success' : 'muted')
   return { events, trucks: [] }
 }

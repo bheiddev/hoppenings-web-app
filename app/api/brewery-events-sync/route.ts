@@ -17,10 +17,11 @@ import { fetchTribe } from './sources/tribe'
 import { fetchWixSsr } from './sources/wix-ssr'
 import { fetchSquarespace } from './sources/squarespace'
 import { fetchHtmlPage } from './sources/html-page'
+import { fetchGoogleCalendar } from './sources/google-calendar'
 
 export const maxDuration = 120
 
-const ANTHROPIC_TYPES = new Set<SourceConfig['type']>(['ical', 'tribe', 'html-page'])
+const ANTHROPIC_TYPES = new Set<SourceConfig['type']>(['ical', 'tribe', 'html-page', 'google-calendar', 'elfsight', 'wix-ssr'])
 
 export async function POST(req: NextRequest) {
   const token = req.headers.get('authorization')?.split(' ')[1]
@@ -57,19 +58,22 @@ export async function POST(req: NextRequest) {
         result = await fetchIcal(config, today, log, anthropic)
         break
       case 'elfsight':
-        result = await fetchElfsight(config, today, log)
+        result = await fetchElfsight(config, today, log, anthropic)
         break
       case 'tribe':
         result = await fetchTribe(config, today, log, anthropic)
         break
       case 'wix-ssr':
-        result = await fetchWixSsr(config.pageUrl, today, log)
+        result = await fetchWixSsr(config.pageUrl, today, log, anthropic)
         break
       case 'squarespace':
         result = await fetchSquarespace(config, today, log)
         break
       case 'html-page':
         result = await fetchHtmlPage(config, today, log, anthropic!)
+        break
+      case 'google-calendar':
+        result = await fetchGoogleCalendar(config, today, log, anthropic!)
         break
       default:
         throw new Error(`Unknown source type: ${(config as SourceConfig).type}`)

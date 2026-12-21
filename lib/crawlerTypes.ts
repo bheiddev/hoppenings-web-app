@@ -71,6 +71,11 @@ export type SourceConfig =
       pageUrl: string
     }
   | {
+      type: 'google-calendar'
+      /** Public Google Calendar IDs to fetch (each has a /public/basic.ics feed). */
+      calendarIds: string[]
+    }
+  | {
       type: 'squarespace'
       /** Base URL of the Squarespace site (e.g. https://www.example.com). */
       siteBase: string
