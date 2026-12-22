@@ -71,14 +71,12 @@ const BREWERY_CRAWLERS: Record<string, SourceConfig> = {
     pageUrl: 'https://www.wishfulthinkingbeer.com/events',
   },
   // Bristol Brewing Company (Colorado Springs)
-  // TODO: replace with the actual UUID from the breweries table
-  'TODO-bristol-brewing-uuid': {
+  '3d0bd190-4af7-48c7-8609-f63b9e08abe8': {
     type: 'tribe-rss',
     siteBase: 'https://www.bristolbrewing.com',
   },
   // Voodoo Brewing Co. – Colorado Springs
-  // TODO: replace with the actual UUID from the breweries table
-  'TODO-voodoo-brewing-cs-uuid': {
+  '7da27d75-842c-4990-9085-3fdb4faaea41': {
     type: 'popmenu',
     siteBase: 'https://coloradosprings.voodoobrewery.com',
     sectionId: 4311150,
