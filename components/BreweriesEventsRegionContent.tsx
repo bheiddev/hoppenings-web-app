@@ -1,3 +1,4 @@
+import React from 'react'
 import { Colors } from '@/lib/colors'
 import { BreweryWithData, breweryAnchorId } from '@/lib/breweriesEventsRegions'
 import { formatInstagramHref, formatInstagramLabel } from '@/lib/breweryUtils'
@@ -118,6 +119,44 @@ export function BreweriesEventsRegionContent({
     a.brewery.name.localeCompare(b.brewery.name)
   )
 
+  // Collect all crawler controls for this region up front
+  const regionCrawlers = sorted.flatMap(({ brewery }) => {
+    const items: React.ReactNode[] = []
+    const crawlerConfig = BREWERY_CRAWLERS[brewery.id]
+    const isGoatPatch = brewery.name.toLowerCase().includes('goat patch')
+    const goatPatchLocationHint = isGoatPatch
+      ? (brewery.name.match(/\(([^)]+)\)/)?.[1] ?? brewery.location ?? brewery.name)
+      : null
+    const isGoatPatchLincoln = isGoatPatch && brewery.name.toLowerCase().includes('lincoln')
+
+    if (crawlerConfig) {
+      items.push(
+        <EventSyncControl
+          key={`crawler-${brewery.id}`}
+          breweryId={brewery.id}
+          config={crawlerConfig}
+          title={`Sync ${brewery.name} Events`}
+          description={`Fetches upcoming events from the ${crawlerConfig.type} source and adds new ones. Already-added events are skipped.`}
+        />
+      )
+    }
+    if (isGoatPatch && goatPatchLocationHint) {
+      items.push(
+        <EventSyncControl
+          key={`goatpatch-${brewery.id}`}
+          breweryId={brewery.id}
+          config={goatPatchConfig(goatPatchLocationHint)}
+          title={`Sync Goat Patch Events & Trucks`}
+          description={`Fetches events and food trucks from Squarespace for ${goatPatchLocationHint}. Already-added entries are skipped.`}
+        />
+      )
+    }
+    if (isGoatPatchLincoln) {
+      items.push(<GoatPatchOnTapControl key={`goatpatch-tap-${brewery.id}`} breweryId={brewery.id} />)
+    }
+    return items
+  })
+
   return (
     <div className="space-y-10">
       {!hideTechnicalIds ? (
@@ -130,6 +169,20 @@ export function BreweriesEventsRegionContent({
       ) : null}
 
       {hideAddBrewery ? null : <AddBreweryControl regionLabel={regionLabel} />}
+
+      {!hideTechnicalIds && regionCrawlers.length > 0 && (
+        <div className="space-y-3">
+          <h3
+            className="text-sm font-semibold uppercase tracking-widest"
+            style={{ color: Colors.textSecondary, fontFamily: 'var(--font-be-vietnam-pro)' }}
+          >
+            Website Crawlers
+          </h3>
+          <div className="flex flex-wrap gap-3">
+            {regionCrawlers}
+          </div>
+        </div>
+      )}
 
       {sorted.length === 0 ? (
         <p className="text-sm" style={{ color: Colors.textSecondary }}>
@@ -149,13 +202,6 @@ export function BreweriesEventsRegionContent({
             foodTrucks,
             happyHourDeals,
           }) => {
-            const crawlerConfig = BREWERY_CRAWLERS[brewery.id]
-            const isGoatPatch = brewery.name.toLowerCase().includes('goat patch')
-            const isGoatPatchLincoln = isGoatPatch && brewery.name.toLowerCase().includes('lincoln')
-            const goatPatchLocationHint = isGoatPatch
-              ? (brewery.name.match(/\(([^)]+)\)/)?.[1] ?? brewery.location ?? brewery.name)
-              : null
-
             return (
               <div
                 key={brewery.id}
@@ -204,28 +250,6 @@ export function BreweriesEventsRegionContent({
                     </p>
                   </div>
                 ) : null}
-
-                {!hideTechnicalIds && crawlerConfig && (
-                  <EventSyncControl
-                    breweryId={brewery.id}
-                    config={crawlerConfig}
-                    title={`Sync ${brewery.name} Events`}
-                    description={`Fetches upcoming events from the ${crawlerConfig.type} source and adds new ones. Already-added events are skipped.`}
-                  />
-                )}
-
-                {!hideTechnicalIds && isGoatPatch && goatPatchLocationHint && (
-                  <EventSyncControl
-                    breweryId={brewery.id}
-                    config={goatPatchConfig(goatPatchLocationHint)}
-                    title={`Sync Goat Patch Events & Trucks`}
-                    description={`Fetches events and food trucks from Squarespace for ${goatPatchLocationHint}. Already-added entries are skipped.`}
-                  />
-                )}
-
-                {!hideTechnicalIds && isGoatPatchLincoln && (
-                  <GoatPatchOnTapControl breweryId={brewery.id} />
-                )}
 
                 <BreweryAdminDetails
                   brewery={brewery}
