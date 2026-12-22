@@ -126,8 +126,8 @@ export default async function Home() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(siteJsonLd) }}
       />
 
-      {/* Full-screen map */}
-      <div className="absolute inset-0">
+      {/* Map — slightly inset so it doesn't bleed to every edge */}
+      <div className="absolute inset-[5%]">
         <RegionMapClient pins={regionPins} className="h-full w-full" />
       </div>
 

@@ -205,12 +205,6 @@ export function BreweriesEventsRegionContent({
                   </div>
                 ) : null}
 
-                <BreweryAdminDetails
-                  brewery={brewery}
-                  hours={hours}
-                  customerFacing={hideTechnicalIds}
-                />
-
                 {!hideTechnicalIds && crawlerConfig && (
                   <EventSyncControl
                     breweryId={brewery.id}
@@ -232,6 +226,12 @@ export function BreweriesEventsRegionContent({
                 {!hideTechnicalIds && isGoatPatchLincoln && (
                   <GoatPatchOnTapControl breweryId={brewery.id} />
                 )}
+
+                <BreweryAdminDetails
+                  brewery={brewery}
+                  hours={hours}
+                  customerFacing={hideTechnicalIds}
+                />
 
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start overflow-x-hidden">
                   <div className="min-w-0">
