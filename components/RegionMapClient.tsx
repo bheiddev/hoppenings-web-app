@@ -19,6 +19,60 @@ export type RegionPin = {
   lng: number
   breweryCount: number
   eventCount: number
+  happyHourCount: number
+  topRelease?: { beerName: string; breweryName: string }
+}
+
+/** Truncate a string to maxLen chars, adding ellipsis if cut. */
+function trunc(s: string, maxLen: number): string {
+  return s.length <= maxLen ? s : s.slice(0, maxLen - 1) + '…'
+}
+
+/**
+ * Build the lines shown inside the hover tooltip.
+ * Returns an array of { text, fill, fontSize, fontFamily, letterSpacing }.
+ */
+function buildTooltipLines(pin: RegionPin) {
+  type Line = { text: string; fill: string; fontSize: number; fontFamily: string; letterSpacing: string }
+  const lines: Line[] = []
+
+  // Line 1 — region name
+  lines.push({
+    text: pin.name.toUpperCase(),
+    fill: '#ffffff',
+    fontSize: 10,
+    fontFamily: 'var(--font-fjalla-one), sans-serif',
+    letterSpacing: '0.08em',
+  })
+
+  // Line 2 — activity summary
+  const activityParts: string[] = []
+  if (pin.eventCount > 0) activityParts.push(`${pin.eventCount} ${pin.eventCount === 1 ? 'event' : 'events'}`)
+  if (pin.happyHourCount > 0) activityParts.push(`${pin.happyHourCount} happy ${pin.happyHourCount === 1 ? 'hour' : 'hours'}`)
+  if (activityParts.length > 0) {
+    lines.push({
+      text: activityParts.join(' & ') + ' tonight',
+      fill: Colors.accent,
+      fontSize: 7.5,
+      fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
+      letterSpacing: '0.02em',
+    })
+  }
+
+  // Line 3 — beer release highlight
+  if (pin.topRelease) {
+    const beer = trunc(pin.topRelease.beerName, 22)
+    const brewery = trunc(pin.topRelease.breweryName, 20)
+    lines.push({
+      text: `${beer} hits taps at ${brewery}`,
+      fill: 'rgba(249,247,242,0.65)',
+      fontSize: 7,
+      fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
+      letterSpacing: '0.01em',
+    })
+  }
+
+  return lines
 }
 
 function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
@@ -109,80 +163,72 @@ function PinLayer({
         const isHovered = pin.slug === hoveredSlug
         const isLoading = pin.slug === loadingSlug
 
-        // Tooltip sizing
-        const label = pin.name.toUpperCase()
-        const subtitle =
-          pin.breweryCount > 0
-            ? `${pin.breweryCount} breweries${pin.eventCount > 0 ? ` · ${pin.eventCount} tonight` : ''}`
-            : ''
-        const tooltipW = Math.max(
-          label.length * 7.2 + 24,
-          subtitle.length * 5.4 + 24,
-          140,
-        )
-        // Taller when there's a subtitle line
-        const tooltipH = subtitle ? 40 : 22
-        const tooltipTop = y - tooltipH - 18  // 18px gap above pin top (r=7 + 11px)
+        // Build tooltip content
+        const lines = buildTooltipLines(pin)
+
+        // Estimate tooltip width from the longest line
+        // (rough px-per-char at the given fontSize, plus horizontal padding)
+        const estimatedWidths = lines.map(({ text, fontSize }) => text.length * fontSize * 0.62 + 28)
+        const tooltipW = Math.max(140, ...estimatedWidths)
+
+        // Height: top padding (10) + lines (each 13px) + bottom padding (8)
+        const tooltipH = 18 + lines.length * 13
+        const tooltipTop = y - tooltipH - 18 // 18px gap above pin top (r=7 + 11px)
 
         return (
           <g key={pin.slug}>
             {/* Hover tooltip */}
             {isHovered && !isLoading && (
               <g style={{ pointerEvents: 'none' }}>
+                {/* Card background */}
                 <rect
                   x={x - tooltipW / 2}
                   y={tooltipTop}
                   width={tooltipW}
                   height={tooltipH}
-                  rx={4}
-                  fill="rgba(26,10,10,0.95)"
+                  rx={5}
+                  fill="rgba(22,8,8,0.96)"
                   stroke={Colors.accent}
                   strokeWidth={0.75}
+                />
+                {/* Thin accent bar along the top */}
+                <rect
+                  x={x - tooltipW / 2}
+                  y={tooltipTop}
+                  width={tooltipW}
+                  height={3}
+                  rx={4}
+                  fill={Colors.accent}
+                  fillOpacity={0.7}
                 />
                 {/* Downward-pointing triangle connector */}
                 <polygon
                   points={`${x - 5},${tooltipTop + tooltipH} ${x + 5},${tooltipTop + tooltipH} ${x},${tooltipTop + tooltipH + 7}`}
-                  fill="rgba(26,10,10,0.95)"
+                  fill="rgba(22,8,8,0.96)"
                 />
-                {/* Region name */}
-                <text
-                  x={x}
-                  y={tooltipTop + (subtitle ? 14 : 15)}
-                  textAnchor="middle"
-                  fill="white"
-                  fontSize={9.5}
-                  fontFamily="var(--font-fjalla-one), sans-serif"
-                  letterSpacing="0.08em"
-                >
-                  {label}
-                </text>
-                {/* Brewery + event counts */}
-                {subtitle && (
+
+                {/* Text lines */}
+                {lines.map((line, i) => (
                   <text
+                    key={i}
                     x={x}
-                    y={tooltipTop + 29}
+                    y={tooltipTop + 10 + (i + 1) * 13}
                     textAnchor="middle"
-                    fill={Colors.accent}
-                    fontSize={7.5}
-                    fontFamily="var(--font-be-vietnam-pro), sans-serif"
-                    letterSpacing="0.03em"
+                    fill={line.fill}
+                    fontSize={line.fontSize}
+                    fontFamily={line.fontFamily}
+                    letterSpacing={line.letterSpacing}
                   >
-                    {subtitle}
+                    {line.text}
                   </text>
-                )}
+                ))}
               </g>
             )}
 
-            {/* Loading pinwheel — replaces the pin circle while navigating */}
+            {/* Loading pinwheel */}
             {isLoading ? (
               <g style={{ pointerEvents: 'none' }}>
-                {/* Dim background disc */}
-                <circle
-                  cx={x} cy={y} r={10}
-                  fill={Colors.primaryDark}
-                  fillOpacity={0.55}
-                />
-                {/* Spinning arc */}
+                <circle cx={x} cy={y} r={10} fill={Colors.primaryDark} fillOpacity={0.55} />
                 <circle
                   cx={x} cy={y} r={7}
                   fill="none"
@@ -201,7 +247,6 @@ function PinLayer({
                 </circle>
               </g>
             ) : (
-              /* Normal pin circle */
               <circle
                 cx={x}
                 cy={y}
