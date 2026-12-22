@@ -154,112 +154,114 @@ function PinLayer({
 }) {
   const { projection } = useMapContext()
 
+  // Project all pins up front so both passes can use the coords
+  const projected = pins.flatMap((pin) => {
+    const coords = projection([pin.lng, pin.lat])
+    if (!coords) return []
+    return [{ pin, x: coords[0], y: coords[1] }]
+  })
+
   return (
     <g>
-      {pins.map((pin) => {
-        const coords = projection([pin.lng, pin.lat])
-        if (!coords) return null
-        const [x, y] = coords
+      {/* Pass 1 — circles (painted first, so tooltips render on top) */}
+      {projected.map(({ pin, x, y }) => {
         const isHovered = pin.slug === hoveredSlug
         const isLoading = pin.slug === loadingSlug
 
-        // Build tooltip content
-        const lines = buildTooltipLines(pin)
-
-        // Estimate tooltip width from the longest line
-        // (rough px-per-char at the given fontSize, plus horizontal padding)
-        const estimatedWidths = lines.map(({ text, fontSize }) => text.length * fontSize * 0.62 + 28)
-        const tooltipW = Math.max(140, ...estimatedWidths)
-
-        // Height: top padding (10) + lines (each 13px) + bottom padding (8)
-        const tooltipH = 18 + lines.length * 13
-        const tooltipTop = y - tooltipH - 18 // 18px gap above pin top (r=7 + 11px)
+        if (isLoading) {
+          return (
+            <g key={pin.slug} style={{ pointerEvents: 'none' }}>
+              <circle cx={x} cy={y} r={10} fill={Colors.primaryDark} fillOpacity={0.55} />
+              <circle
+                cx={x} cy={y} r={7}
+                fill="none"
+                stroke={Colors.accent}
+                strokeWidth={2.5}
+                strokeDasharray="21 23"
+                strokeLinecap="round"
+              >
+                <animateTransform
+                  attributeName="transform"
+                  type="rotate"
+                  values={`0 ${x} ${y};360 ${x} ${y}`}
+                  dur="0.65s"
+                  repeatCount="indefinite"
+                />
+              </circle>
+            </g>
+          )
+        }
 
         return (
-          <g key={pin.slug}>
-            {/* Hover tooltip */}
-            {isHovered && !isLoading && (
-              <g style={{ pointerEvents: 'none' }}>
-                {/* Card background */}
-                <rect
-                  x={x - tooltipW / 2}
-                  y={tooltipTop}
-                  width={tooltipW}
-                  height={tooltipH}
-                  rx={5}
-                  fill="rgba(22,8,8,0.96)"
-                  stroke={Colors.accent}
-                  strokeWidth={0.75}
-                />
-                {/* Thin accent bar along the top */}
-                <rect
-                  x={x - tooltipW / 2}
-                  y={tooltipTop}
-                  width={tooltipW}
-                  height={3}
-                  rx={4}
-                  fill={Colors.accent}
-                  fillOpacity={0.7}
-                />
-                {/* Downward-pointing triangle connector */}
-                <polygon
-                  points={`${x - 5},${tooltipTop + tooltipH} ${x + 5},${tooltipTop + tooltipH} ${x},${tooltipTop + tooltipH + 7}`}
-                  fill="rgba(22,8,8,0.96)"
-                />
+          <circle
+            key={pin.slug}
+            cx={x}
+            cy={y}
+            r={isHovered ? 7 : 4.5}
+            fill={Colors.accent}
+            stroke={isHovered ? '#fff' : 'rgba(255,255,255,0.55)'}
+            strokeWidth={isHovered ? 2 : 1.5}
+            style={{ cursor: 'pointer', transition: 'r 0.15s ease, stroke-width 0.15s ease' }}
+            onMouseEnter={() => onHover(pin.slug)}
+            onMouseLeave={() => onHover(null)}
+            onClick={() => onNavigate(pin.slug)}
+          />
+        )
+      })}
 
-                {/* Text lines */}
-                {lines.map((line, i) => (
-                  <text
-                    key={i}
-                    x={x}
-                    y={tooltipTop + 10 + (i + 1) * 13}
-                    textAnchor="middle"
-                    fill={line.fill}
-                    fontSize={line.fontSize}
-                    fontFamily={line.fontFamily}
-                    letterSpacing={line.letterSpacing}
-                  >
-                    {line.text}
-                  </text>
-                ))}
-              </g>
-            )}
+      {/* Pass 2 — tooltips (painted last, always on top of every circle) */}
+      {projected.map(({ pin, x, y }) => {
+        if (pin.slug !== hoveredSlug || pin.slug === loadingSlug) return null
 
-            {/* Loading pinwheel */}
-            {isLoading ? (
-              <g style={{ pointerEvents: 'none' }}>
-                <circle cx={x} cy={y} r={10} fill={Colors.primaryDark} fillOpacity={0.55} />
-                <circle
-                  cx={x} cy={y} r={7}
-                  fill="none"
-                  stroke={Colors.accent}
-                  strokeWidth={2.5}
-                  strokeDasharray="21 23"
-                  strokeLinecap="round"
-                >
-                  <animateTransform
-                    attributeName="transform"
-                    type="rotate"
-                    values={`0 ${x} ${y};360 ${x} ${y}`}
-                    dur="0.65s"
-                    repeatCount="indefinite"
-                  />
-                </circle>
-              </g>
-            ) : (
-              <circle
-                cx={x}
-                cy={y}
-                r={isHovered ? 7 : 4.5}
-                fill={Colors.accent}
-                stroke={isHovered ? '#fff' : 'rgba(255,255,255,0.55)'}
-                strokeWidth={isHovered ? 2 : 1.5}
-                style={{ cursor: 'pointer', transition: 'r 0.15s ease, stroke-width 0.15s ease' }}
-                onMouseEnter={() => onHover(pin.slug)}
-                onMouseLeave={() => onHover(null)}
-                onClick={() => onNavigate(pin.slug)}
-              />
-            )}
+        const lines = buildTooltipLines(pin)
+        const estimatedWidths = lines.map(({ text, fontSize }) => text.length * fontSize * 0.62 + 28)
+        const tooltipW = Math.max(140, ...estimatedWidths)
+        const tooltipH = 18 + lines.length * 13
+        const tooltipTop = y - tooltipH - 18
+
+        return (
+          <g key={`tooltip-${pin.slug}`} style={{ pointerEvents: 'none' }}>
+            {/* Card background */}
+            <rect
+              x={x - tooltipW / 2}
+              y={tooltipTop}
+              width={tooltipW}
+              height={tooltipH}
+              rx={5}
+              fill="rgba(22,8,8,0.96)"
+              stroke={Colors.accent}
+              strokeWidth={0.75}
+            />
+            {/* Thin accent bar along the top */}
+            <rect
+              x={x - tooltipW / 2}
+              y={tooltipTop}
+              width={tooltipW}
+              height={3}
+              rx={4}
+              fill={Colors.accent}
+              fillOpacity={0.7}
+            />
+            {/* Downward-pointing triangle connector */}
+            <polygon
+              points={`${x - 5},${tooltipTop + tooltipH} ${x + 5},${tooltipTop + tooltipH} ${x},${tooltipTop + tooltipH + 7}`}
+              fill="rgba(22,8,8,0.96)"
+            />
+            {/* Text lines */}
+            {lines.map((line, i) => (
+              <text
+                key={i}
+                x={x}
+                y={tooltipTop + 10 + (i + 1) * 13}
+                textAnchor="middle"
+                fill={line.fill}
+                fontSize={line.fontSize}
+                fontFamily={line.fontFamily}
+                letterSpacing={line.letterSpacing}
+              >
+                {line.text}
+              </text>
+            ))}
           </g>
         )
       })}
