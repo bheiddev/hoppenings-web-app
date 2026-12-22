@@ -151,7 +151,7 @@ export function PoshLanding({
         </div>
 
         {hasVisual ? (
-          <div className="hop-home-fade hop-home-delay-2 relative hidden min-h-[min(70vh,640px)] lg:block">
+          <div className="hop-home-fade hop-home-delay-2 relative hidden lg:block lg:h-full" style={{ minHeight: 'min(70vh, 640px)' }}>
             {rightVisual ?? <PoshBreweryCarousel images={breweryImages} />}
           </div>
         ) : null}

@@ -1,6 +1,5 @@
 import type { Metadata } from 'next'
 import { PoshLanding } from '@/components/PoshLanding'
-import { LiveClock } from '@/components/LiveClock'
 import { RegionMapClient } from '@/components/RegionMapClient'
 import {
   CITY_CONFIG,
@@ -79,10 +78,9 @@ export default async function Home() {
         </span>
       }
       subtitle="Select a region to explore tonight's taprooms, events, and releases."
-      aboveLinks={<LiveClock />}
       links={regionLinks}
       linksAriaLabel="Choose a region"
-      rightVisual={<RegionMapClient pins={regionPins} className="h-full w-full" />}
+      rightVisual={<RegionMapClient pins={regionPins} />}
     >
       <script
         type="application/ld+json"
