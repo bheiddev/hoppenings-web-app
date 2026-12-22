@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useRef, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   ComposableMap,
@@ -75,18 +75,98 @@ function buildTooltipLines(pin: RegionPin) {
   return lines
 }
 
+const MIN_ZOOM = 0.6
+const MAX_ZOOM = 6
+const ZOOM_STEP = 0.12
+
 function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
   const [hoveredSlug, setHoveredSlug] = useState<string | null>(null)
   const [loadingSlug, setLoadingSlug] = useState<string | null>(null)
+  const [zoom, setZoom] = useState(1)
+  // Pan offset as percentage of container dimensions
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const containerRef = useRef<HTMLDivElement>(null)
+  const isPanning = useRef(false)
+  const lastPointer = useRef({ x: 0, y: 0 })
+  // For pinch-to-zoom tracking
+  const lastPinchDist = useRef<number | null>(null)
   const router = useRouter()
+
+  // Intercept wheel events to zoom the map, not the page
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const delta = e.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP
+      setZoom(z => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z + delta * z)))
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+
+  const onPointerDown = useCallback((e: React.PointerEvent) => {
+    if (e.button !== 0) return
+    isPanning.current = true
+    lastPointer.current = { x: e.clientX, y: e.clientY }
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+  }, [])
+
+  const onPointerMove = useCallback((e: React.PointerEvent) => {
+    if (!isPanning.current) return
+    const rect = containerRef.current?.getBoundingClientRect()
+    if (!rect) return
+    const dx = ((e.clientX - lastPointer.current.x) / rect.width) * 100
+    const dy = ((e.clientY - lastPointer.current.y) / rect.height) * 100
+    lastPointer.current = { x: e.clientX, y: e.clientY }
+    setPan(p => ({ x: p.x + dx, y: p.y + dy }))
+  }, [])
+
+  const onPointerUp = useCallback(() => { isPanning.current = false }, [])
+
+  // Touch pinch-to-zoom
+  const onTouchMove = useCallback((e: React.TouchEvent) => {
+    if (e.touches.length !== 2) { lastPinchDist.current = null; return }
+    e.preventDefault()
+    const [a, b] = [e.touches[0], e.touches[1]]
+    const dist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY)
+    if (lastPinchDist.current !== null) {
+      const ratio = dist / lastPinchDist.current
+      setZoom(z => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z * ratio)))
+    }
+    lastPinchDist.current = dist
+  }, [])
+
+  const onTouchEnd = useCallback(() => { lastPinchDist.current = null }, [])
 
   function handleNavigate(slug: string) {
     setLoadingSlug(slug)
     router.push(`/${slug}`)
   }
 
+  const isZoomed = zoom < 0.95 || zoom > 1.05 || pan.x !== 0 || pan.y !== 0
+
   return (
-    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+    <div
+      ref={containerRef}
+      style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', cursor: isPanning.current ? 'grabbing' : 'grab' }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
+    >
+      {/* Map content — scaled within container */}
+      <div style={{
+        width: '100%', height: '100%',
+        transform: `scale(${zoom}) translate(${pan.x}%, ${pan.y}%)`,
+        transformOrigin: 'center center',
+        transition: isPanning.current ? 'none' : 'transform 0.08s ease-out',
+        willChange: 'transform',
+        pointerEvents: 'none',
+      }}>
+        <div style={{ width: '100%', height: '100%', pointerEvents: 'all' }}>
       <ComposableMap
         projection="geoAlbersUsa"
         style={{ width: '100%', height: '100%' }}
@@ -135,6 +215,28 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
           onNavigate={handleNavigate}
         />
       </ComposableMap>
+        </div>
+      </div>
+
+      {/* Reset zoom button */}
+      {isZoomed && (
+        <button
+          type="button"
+          onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }) }}
+          style={{
+            position: 'absolute', bottom: 12, right: 12,
+            padding: '4px 10px',
+            fontSize: 11, fontFamily: 'var(--font-be-vietnam-pro)', fontWeight: 600,
+            letterSpacing: '0.08em', textTransform: 'uppercase',
+            color: Colors.primaryDark, backgroundColor: Colors.accent,
+            border: 'none', borderRadius: 3, cursor: 'pointer', opacity: 0.9,
+            pointerEvents: 'all',
+          }}
+          aria-label="Reset map zoom"
+        >
+          Reset
+        </button>
+      )}
     </div>
   )
 }
