@@ -76,8 +76,8 @@ function buildTooltipLines(pin: RegionPin) {
 }
 
 const MIN_ZOOM = 0.6
-const MAX_ZOOM = 6
-const ZOOM_STEP = 0.12
+const MAX_ZOOM = 4
+const ZOOM_STEP = 0.06   // per wheel tick — was 0.12
 
 function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
   const [hoveredSlug, setHoveredSlug] = useState<string | null>(null)
@@ -116,8 +116,8 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
     if (!isPanning.current) return
     const rect = containerRef.current?.getBoundingClientRect()
     if (!rect) return
-    const dx = ((e.clientX - lastPointer.current.x) / rect.width) * 100
-    const dy = ((e.clientY - lastPointer.current.y) / rect.height) * 100
+    const dx = ((e.clientX - lastPointer.current.x) / rect.width) * 55   // dampened from 100
+    const dy = ((e.clientY - lastPointer.current.y) / rect.height) * 55
     lastPointer.current = { x: e.clientX, y: e.clientY }
     setPan(p => ({ x: p.x + dx, y: p.y + dy }))
   }, [])
@@ -132,7 +132,9 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
     const dist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY)
     if (lastPinchDist.current !== null) {
       const ratio = dist / lastPinchDist.current
-      setZoom(z => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z * ratio)))
+      // Dampen pinch: lerp toward ratio instead of applying it directly
+      const dampened = 1 + (ratio - 1) * 0.5
+      setZoom(z => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z * dampened)))
     }
     lastPinchDist.current = dist
   }, [])

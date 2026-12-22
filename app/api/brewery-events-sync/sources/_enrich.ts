@@ -17,23 +17,31 @@ export async function enrichEvents(names: string[], anthropic: Anthropic): Promi
     messages: [{
       role: 'user',
       content:
-        `These are event calendar entries from a brewery that hosts food trucks, live music acts, and special events.\n\n` +
-        `For each entry:\n` +
-        `1. category — one of: food_truck, event, or skip\n` +
-        `   - food_truck: a food truck or food vendor (BBQ, pizza, catering, etc.)\n` +
-        `   - event: live music, trivia, bingo, happy hour, themed night, or any hosted activity\n` +
-        `   - skip: holidays, closures, internal notes, or anything not a real customer-facing event\n` +
-        `2. title — a clean display title following these rules:\n` +
-        `   - If the entry is a musician, solo artist, or band name (e.g. "Neil Grover", "Cubbage - Full Band", "Ricky Bobby Duo"), format as: "Live Music: [name]"\n` +
-        `   - If the entry is blank or "(empty)", use: "Live Music"\n` +
-        `   - For food trucks, trivia nights, and other non-music events, use the entry name as-is (cleaned up)\n` +
-        `3. description — 1–2 sentences for a brewery event listing.\n` +
-        `   - For live music: mention the artist/band name and keep it inviting\n` +
-        `   - For food trucks: describe the cuisine style\n` +
-        `   - For other events: describe what attendees can expect\n` +
-        `   - Null for skip\n\n` +
+        `These are calendar entries from a brewery. Categorize each one.\n\n` +
+        `CATEGORY RULES — apply strictly in this order:\n\n` +
+        `1. food_truck — the entry is clearly a food vendor, food truck, pop-up kitchen, or catering company.\n` +
+        `   Strong signals: words like Kitchen, BBQ, Grill, Eats, Bites, Burger, Taco, Pizza, Wings, Smokehouse,\n` +
+        `   Food Truck, Catering, Cuisine, Chef, Restaurant, Market, Deli, Noodle, Ramen, Fusion, Latin, Soul Food.\n\n` +
+        `2. event — ONLY if the entry is UNAMBIGUOUSLY a live performance or hosted activity:\n` +
+        `   - Live music: a musician name, band name, or DJ (e.g. "Neil Grover", "Ricky Bobby Duo", "DJ Spinz")\n` +
+        `   - Named activity: Trivia Night, Bingo, Yoga, Run Club, Comedy Night, Open Mic\n` +
+        `   IMPORTANT: Do NOT classify as event if the entry could plausibly be a food vendor.\n` +
+        `   When in doubt between food_truck and event, choose food_truck.\n\n` +
+        `3. skip — use this for ANYTHING that doesn't clearly fit food_truck or event:\n` +
+        `   - Holidays, brewery closures, specials, tap releases, store hours\n` +
+        `   - Ambiguous entries (e.g. a name that could be a food truck OR a band)\n` +
+        `   - Entries with no meaningful content\n\n` +
+        `TITLE RULES:\n` +
+        `   - event (live music): format as "Live Music: [name]". If blank, use "Live Music".\n` +
+        `   - event (activity): use the entry name cleaned up (e.g. "Trivia Night")\n` +
+        `   - food_truck: use the vendor name cleaned up\n` +
+        `   - skip: null\n\n` +
+        `DESCRIPTION RULES:\n` +
+        `   - event: 1–2 inviting sentences. For music, mention the artist; for activities, describe what to expect.\n` +
+        `   - food_truck: 1 sentence describing the cuisine style\n` +
+        `   - skip: null\n\n` +
         `Return ONLY a JSON object keyed by entry number, e.g.:\n` +
-        `{"1":{"category":"event","title":"Live Music: Neil Grover","description":"Join us for a live performance by Neil Grover."}}\n\n` +
+        `{"1":{"category":"event","title":"Live Music: Neil Grover","description":"Catch a live set..."}}\n\n` +
         `Entries:\n${numbered}`,
     }],
   })
