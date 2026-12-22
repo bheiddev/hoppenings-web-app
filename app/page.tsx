@@ -2,10 +2,13 @@ import type { Metadata } from 'next'
 import { RegionMapClient } from '@/components/RegionMapClient'
 import { AuthNavActions } from '@/components/AuthNavActions'
 import { Colors } from '@/lib/colors'
+import { supabase } from '@/lib/supabase'
+import { getAllBreweriesWithSlugs } from '@/lib/breweries'
 import {
   CITY_CONFIG,
   displayNameForRegionSlug,
   listPublicRegionBuckets,
+  regionSlugFromRegionField,
 } from '@/lib/seoCities'
 
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://hoppeningsco.com'
@@ -27,7 +30,39 @@ export const metadata: Metadata = {
 }
 
 export default async function Home() {
-  const regionBuckets = await listPublicRegionBuckets()
+  const today = new Date().toISOString().slice(0, 10)
+
+  // Fetch in parallel: region buckets, all breweries (for counts), today's events
+  const [regionBuckets, allBreweries, eventRows] = await Promise.all([
+    listPublicRegionBuckets(),
+    getAllBreweriesWithSlugs({ refreshImages: false }),
+    supabase
+      .from('events_base')
+      .select('brewery_id')
+      .eq('event_date', today)
+      .then(({ data }) => data ?? []),
+  ])
+
+  // Brewery count per region slug
+  const breweryCountBySlug = new Map<string, number>()
+  for (const brewery of allBreweries) {
+    const slug = regionSlugFromRegionField(brewery.Region)
+    if (!slug) continue
+    breweryCountBySlug.set(slug, (breweryCountBySlug.get(slug) ?? 0) + 1)
+  }
+
+  // Event count per region slug (for today)
+  const breweryIdToSlug = new Map<string, string>()
+  for (const brewery of allBreweries) {
+    const slug = regionSlugFromRegionField(brewery.Region)
+    if (slug) breweryIdToSlug.set(brewery.id, slug)
+  }
+  const eventCountBySlug = new Map<string, number>()
+  for (const row of eventRows) {
+    const slug = breweryIdToSlug.get(row.brewery_id)
+    if (!slug) continue
+    eventCountBySlug.set(slug, (eventCountBySlug.get(slug) ?? 0) + 1)
+  }
 
   const regionPins = regionBuckets.flatMap((bucket) => {
     const cfg = CITY_CONFIG[bucket.slug]
@@ -37,6 +72,8 @@ export default async function Home() {
       name: displayNameForRegionSlug(bucket.slug, bucket.displayLabel),
       lat: cfg.lat,
       lng: cfg.lng,
+      breweryCount: breweryCountBySlug.get(bucket.slug) ?? 0,
+      eventCount: eventCountBySlug.get(bucket.slug) ?? 0,
     }]
   })
 
@@ -80,27 +117,29 @@ export default async function Home() {
         }}
       />
 
-      {/* Auth header */}
+      {/* Header — title on the left, auth on the right */}
       <header className="absolute inset-x-0 top-0 z-20">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-end px-6 sm:px-10 lg:px-12">
+        <div className="flex h-16 items-center justify-between px-6 sm:px-10 lg:px-12">
+          <div className="flex items-baseline gap-3">
+            <p
+              className="text-[10px] font-semibold uppercase tracking-[0.35em] hidden sm:block"
+              style={{ color: Colors.accent, fontFamily: 'var(--font-be-vietnam-pro)' }}
+            >
+              Colorado craft
+            </p>
+            <h1
+              className="font-bold uppercase leading-none tracking-wide text-[clamp(1.5rem,4vw,2.5rem)]"
+              style={{ color: Colors.textOnDark, fontFamily: 'var(--font-fjalla-one)' }}
+            >
+              Hoppenings
+            </h1>
+          </div>
           <AuthNavActions />
         </div>
       </header>
 
-      {/* Title overlay — bottom-left */}
-      <div className="absolute bottom-10 left-6 z-10 sm:left-10 lg:left-12">
-        <p
-          className="mb-3 text-[11px] font-semibold uppercase tracking-[0.35em]"
-          style={{ color: Colors.accent, fontFamily: 'var(--font-be-vietnam-pro)' }}
-        >
-          Colorado craft
-        </p>
-        <h1
-          className="mb-3 font-bold uppercase leading-[0.9] tracking-wide text-[clamp(2.5rem,7vw,5rem)]"
-          style={{ color: Colors.textOnDark, fontFamily: 'var(--font-fjalla-one)' }}
-        >
-          Hoppenings
-        </h1>
+      {/* Subtitle overlay — bottom-left */}
+      <div className="absolute bottom-10 left-6 z-10 sm:left-10 lg:px-12">
         <p
           className="max-w-xs text-sm leading-relaxed sm:text-base"
           style={{ color: 'rgba(249,247,242,0.72)', fontFamily: 'var(--font-be-vietnam-pro)' }}
