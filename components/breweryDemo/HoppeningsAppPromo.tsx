@@ -36,7 +36,7 @@ export function HoppeningsAppPromo({ region }: { region: string }) {
   }, [expanded])
 
   return (
-    <section className="mb-10 border-t border-white/10 pt-12">
+    <section className="mb-10 border-t border-white/10 pt-12 flex flex-col items-end">
       <p
         className="mb-3 text-[11px] font-semibold uppercase tracking-[0.28em] sm:text-xs"
         style={{ color: Colors.accent, fontFamily: 'var(--font-be-vietnam-pro)' }}

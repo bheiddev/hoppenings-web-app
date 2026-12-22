@@ -165,7 +165,7 @@ export async function getBreweriesForNearbyMap(): Promise<BreweryMapPoint[]> {
  */
 export async function getBreweryHours(breweryId: string): Promise<BreweryHours | null> {
   try {
-    const { data, error } = await supabase
+    const { data, error } = await getAdminReadClient()
       .from('brewery_hours')
       .select('*')
       .eq('brewery_id', breweryId)
@@ -194,7 +194,7 @@ export async function getBreweryHoursByBreweryIds(
   if (breweryIds.length === 0) return map
 
   try {
-    const { data, error } = await supabase
+    const { data, error } = await getAdminReadClient()
       .from('brewery_hours')
       .select('*')
       .in('brewery_id', breweryIds)
