@@ -31,15 +31,18 @@ export const metadata: Metadata = {
 
 export default async function Home() {
   const today = new Date().toISOString().slice(0, 10)
+  const in30Days = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
 
   // Fetch everything in parallel
-  const [regionBuckets, allBreweries, eventRows, happyHourRows, releaseRows] = await Promise.all([
+  const [regionBuckets, allBreweries, upcomingEventRows, happyHourRows, upcomingReleaseRows] = await Promise.all([
     listPublicRegionBuckets(),
     getAllBreweriesWithSlugs({ refreshImages: false }),
+    // Upcoming events in next 30 days (richer than today-only)
     supabase
       .from('events_base')
       .select('brewery_id')
-      .eq('event_date', today)
+      .gte('event_date', today)
+      .lte('event_date', in30Days)
       .then(({ data }) => data ?? []),
     supabase
       .from('happy_hour_deals')
@@ -49,7 +52,8 @@ export default async function Home() {
     supabase
       .from('beer_releases_base')
       .select('beer_name, brewery_id, breweries!beer_releases_brewery_id_fkey ( name )')
-      .eq('release_date', today)
+      .gte('release_date', today)
+      .lte('release_date', in30Days)
       .then(({ data }) => (data ?? []) as unknown as Array<{ beer_name: string; brewery_id: string; breweries: Array<{ name: string }> }>),
   ])
 
@@ -63,15 +67,15 @@ export default async function Home() {
     breweryCountBySlug.set(slug, (breweryCountBySlug.get(slug) ?? 0) + 1)
   }
 
-  // Event counts
+  // Upcoming event counts (next 30 days)
   const eventCountBySlug = new Map<string, number>()
-  for (const row of eventRows) {
+  for (const row of upcomingEventRows) {
     const slug = breweryIdToSlug.get(row.brewery_id)
     if (!slug) continue
     eventCountBySlug.set(slug, (eventCountBySlug.get(slug) ?? 0) + 1)
   }
 
-  // Happy hour counts (today by date, fallback to day-of-week already filtered server-side)
+  // Happy hour counts for today
   const happyHourCountBySlug = new Map<string, number>()
   for (const row of happyHourRows) {
     const slug = breweryIdToSlug.get(row.brewery_id)
@@ -79,14 +83,19 @@ export default async function Home() {
     happyHourCountBySlug.set(slug, (happyHourCountBySlug.get(slug) ?? 0) + 1)
   }
 
-  // First beer release per region (for highlight)
+  // Upcoming release counts + first release highlight
+  const releaseCountBySlug = new Map<string, number>()
   const topReleaseBySlug = new Map<string, { beerName: string; breweryName: string }>()
-  for (const row of releaseRows) {
+  for (const row of upcomingReleaseRows) {
     const slug = breweryIdToSlug.get(row.brewery_id)
-    if (!slug || topReleaseBySlug.has(slug)) continue
-    const breweryName = Array.isArray(row.breweries) ? (row.breweries[0]?.name ?? null) : null
-    if (!row.beer_name || !breweryName) continue
-    topReleaseBySlug.set(slug, { beerName: row.beer_name, breweryName })
+    if (!slug) continue
+    releaseCountBySlug.set(slug, (releaseCountBySlug.get(slug) ?? 0) + 1)
+    if (!topReleaseBySlug.has(slug)) {
+      const breweryName = Array.isArray(row.breweries) ? (row.breweries[0]?.name ?? null) : null
+      if (row.beer_name && breweryName) {
+        topReleaseBySlug.set(slug, { beerName: row.beer_name, breweryName })
+      }
+    }
   }
 
   const regionPins = regionBuckets.flatMap((bucket) => {
@@ -97,9 +106,11 @@ export default async function Home() {
       name: displayNameForRegionSlug(bucket.slug, bucket.displayLabel),
       lat: cfg.lat,
       lng: cfg.lng,
+      timezone: cfg.timezone ?? 'America/Denver',
       breweryCount: breweryCountBySlug.get(bucket.slug) ?? 0,
       eventCount: eventCountBySlug.get(bucket.slug) ?? 0,
       happyHourCount: happyHourCountBySlug.get(bucket.slug) ?? 0,
+      releaseCount: releaseCountBySlug.get(bucket.slug) ?? 0,
       topRelease: topReleaseBySlug.get(bucket.slug),
     }]
   })

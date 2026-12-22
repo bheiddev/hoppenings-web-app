@@ -17,15 +17,28 @@ export type RegionPin = {
   name: string
   lat: number
   lng: number
+  timezone: string
   breweryCount: number
   eventCount: number
   happyHourCount: number
+  releaseCount: number
   topRelease?: { beerName: string; breweryName: string }
 }
 
 /** Truncate a string to maxLen chars, adding ellipsis if cut. */
 function trunc(s: string, maxLen: number): string {
   return s.length <= maxLen ? s : s.slice(0, maxLen - 1) + '…'
+}
+
+/** Format current time in a given IANA timezone, e.g. "2:45 PM MT" */
+function localTimeStr(timezone: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone,
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+    timeZoneName: 'short',
+  }).format(new Date())
 }
 
 /**
@@ -45,31 +58,66 @@ function buildTooltipLines(pin: RegionPin) {
     letterSpacing: '0.08em',
   })
 
-  // Line 2 — activity summary
-  const activityParts: string[] = []
-  if (pin.eventCount > 0) activityParts.push(`${pin.eventCount} ${pin.eventCount === 1 ? 'event' : 'events'}`)
-  if (pin.happyHourCount > 0) activityParts.push(`${pin.happyHourCount} happy ${pin.happyHourCount === 1 ? 'hour' : 'hours'}`)
-  if (activityParts.length > 0) {
+  // Line 2 — local time
+  lines.push({
+    text: localTimeStr(pin.timezone),
+    fill: 'rgba(249,247,242,0.55)',
+    fontSize: 7,
+    fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
+    letterSpacing: '0.04em',
+  })
+
+  // Line 3 — brewery count
+  const bCount = pin.breweryCount
+  lines.push({
+    text: `${bCount} ${bCount === 1 ? 'brewery' : 'breweries'}`,
+    fill: Colors.accent,
+    fontSize: 8,
+    fontFamily: 'var(--font-fjalla-one), sans-serif',
+    letterSpacing: '0.05em',
+  })
+
+  const hasActivity = pin.eventCount > 0 || pin.happyHourCount > 0 || pin.releaseCount > 0
+
+  if (!hasActivity) {
+    // Coming soon state
     lines.push({
-      text: activityParts.join(' & ') + ' tonight',
-      fill: Colors.accent,
+      text: 'Coming soon!',
+      fill: 'rgba(249,247,242,0.5)',
       fontSize: 7.5,
       fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
       letterSpacing: '0.02em',
     })
-  }
+  } else {
+    // Line 4 — events + happy hours
+    const activityParts: string[] = []
+    if (pin.eventCount > 0) activityParts.push(`${pin.eventCount} ${pin.eventCount === 1 ? 'event' : 'events'}`)
+    if (pin.happyHourCount > 0) activityParts.push(`${pin.happyHourCount} happy ${pin.happyHourCount === 1 ? 'hour' : 'hours'}`)
+    if (activityParts.length > 0) {
+      lines.push({
+        text: activityParts.join(' · '),
+        fill: 'rgba(249,247,242,0.75)',
+        fontSize: 7.5,
+        fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
+        letterSpacing: '0.02em',
+      })
+    }
 
-  // Line 3 — beer release highlight
-  if (pin.topRelease) {
-    const beer = trunc(pin.topRelease.beerName, 22)
-    const brewery = trunc(pin.topRelease.breweryName, 20)
-    lines.push({
-      text: `${beer} hits taps at ${brewery}`,
-      fill: 'rgba(249,247,242,0.65)',
-      fontSize: 7,
-      fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
-      letterSpacing: '0.01em',
-    })
+    // Line 5 — releases
+    if (pin.releaseCount > 0) {
+      const releaseText = pin.topRelease
+        ? `${trunc(pin.topRelease.beerName, 20)} + ${pin.releaseCount - 1 > 0 ? `${pin.releaseCount - 1} more` : 'more'} on tap`
+        : `${pin.releaseCount} beer ${pin.releaseCount === 1 ? 'release' : 'releases'} coming`
+      lines.push({
+        text: pin.releaseCount === 1 && pin.topRelease
+          ? `${trunc(pin.topRelease.beerName, 22)} hits taps`
+          : releaseText,
+        fill: 'rgba(249,247,242,0.55)',
+        fontSize: 7,
+        fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
+        letterSpacing: '0.01em',
+      })
+    }
   }
 
   return lines
@@ -77,18 +125,20 @@ function buildTooltipLines(pin: RegionPin) {
 
 const MIN_ZOOM = 0.6
 const MAX_ZOOM = 4
-const ZOOM_STEP = 0.06   // per wheel tick — was 0.12
+const ZOOM_STEP = 0.06
+// Min pointer movement (px) before a press becomes a drag — keeps pin clicks working
+const DRAG_THRESHOLD = 5
 
 function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
   const [hoveredSlug, setHoveredSlug] = useState<string | null>(null)
   const [loadingSlug, setLoadingSlug] = useState<string | null>(null)
   const [zoom, setZoom] = useState(1)
-  // Pan offset as percentage of container dimensions
   const [pan, setPan] = useState({ x: 0, y: 0 })
+  const [isDragging, setIsDragging] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
-  const isPanning = useRef(false)
+  const dragActive = useRef(false)         // true once DRAG_THRESHOLD is exceeded
+  const pointerDownAt = useRef({ x: 0, y: 0 })
   const lastPointer = useRef({ x: 0, y: 0 })
-  // For pinch-to-zoom tracking
   const lastPinchDist = useRef<number | null>(null)
   const router = useRouter()
 
@@ -107,22 +157,35 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
 
   const onPointerDown = useCallback((e: React.PointerEvent) => {
     if (e.button !== 0) return
-    isPanning.current = true
+    dragActive.current = false
+    pointerDownAt.current = { x: e.clientX, y: e.clientY }
     lastPointer.current = { x: e.clientX, y: e.clientY }
-    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   }, [])
 
   const onPointerMove = useCallback((e: React.PointerEvent) => {
-    if (!isPanning.current) return
+    // Only activate drag once pointer has moved past the threshold
+    if (!dragActive.current) {
+      const dist = Math.hypot(
+        e.clientX - pointerDownAt.current.x,
+        e.clientY - pointerDownAt.current.y,
+      )
+      if (dist < DRAG_THRESHOLD) return
+      dragActive.current = true
+      setIsDragging(true)
+    }
+
     const rect = containerRef.current?.getBoundingClientRect()
     if (!rect) return
-    const dx = ((e.clientX - lastPointer.current.x) / rect.width) * 55   // dampened from 100
+    const dx = ((e.clientX - lastPointer.current.x) / rect.width) * 55
     const dy = ((e.clientY - lastPointer.current.y) / rect.height) * 55
     lastPointer.current = { x: e.clientX, y: e.clientY }
     setPan(p => ({ x: p.x + dx, y: p.y + dy }))
   }, [])
 
-  const onPointerUp = useCallback(() => { isPanning.current = false }, [])
+  const onPointerUp = useCallback(() => {
+    dragActive.current = false
+    setIsDragging(false)
+  }, [])
 
   // Touch pinch-to-zoom
   const onTouchMove = useCallback((e: React.TouchEvent) => {
@@ -132,7 +195,6 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
     const dist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY)
     if (lastPinchDist.current !== null) {
       const ratio = dist / lastPinchDist.current
-      // Dampen pinch: lerp toward ratio instead of applying it directly
       const dampened = 1 + (ratio - 1) * 0.5
       setZoom(z => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z * dampened)))
     }
@@ -151,7 +213,7 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
   return (
     <div
       ref={containerRef}
-      style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', cursor: isPanning.current ? 'grabbing' : 'grab' }}
+      style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', cursor: isDragging ? 'grabbing' : 'grab' }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -164,59 +226,60 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
         width: '100%', height: '100%',
         transform: `scale(${zoom}) translate(${pan.x}%, ${pan.y}%)`,
         transformOrigin: 'center center',
-        transition: isPanning.current ? 'none' : 'transform 0.08s ease-out',
+        transition: isDragging ? 'none' : 'transform 0.08s ease-out',
         willChange: 'transform',
         pointerEvents: 'none',
       }}>
         <div style={{ width: '100%', height: '100%', pointerEvents: 'all' }}>
-      <ComposableMap
-        projection="geoAlbersUsa"
-        style={{ width: '100%', height: '100%' }}
-      >
-        <Geographies geography={GEO_URL}>
-          {({ geographies, outline, borders }) => (
-            <>
-              {geographies.map((geo) => (
-                <Geography
-                  key={geo.rsmKey}
-                  geography={geo}
-                  fill="rgba(93, 37, 37, 0.4)"
-                  stroke="none"
-                  style={{ outline: 'none' }}
-                />
-              ))}
+          <ComposableMap
+            projection="geoAlbersUsa"
+            style={{ width: '100%', height: '100%' }}
+          >
+            <Geographies geography={GEO_URL}>
+              {({ geographies, outline, borders }) => (
+                <>
+                  {geographies.map((geo) => (
+                    <Geography
+                      key={geo.rsmKey}
+                      geography={geo}
+                      fill="rgba(93, 37, 37, 0.4)"
+                      stroke="none"
+                      style={{ outline: 'none' }}
+                    />
+                  ))}
 
-              {borders?.svgPath && (
-                <path
-                  d={borders.svgPath}
-                  fill="none"
-                  stroke="rgba(255,255,255,0.2)"
-                  strokeWidth={0.5}
-                  strokeLinejoin="round"
-                />
+                  {borders?.svgPath && (
+                    <path
+                      d={borders.svgPath}
+                      fill="none"
+                      stroke="rgba(255,255,255,0.2)"
+                      strokeWidth={0.5}
+                      strokeLinejoin="round"
+                    />
+                  )}
+
+                  {outline?.svgPath && (
+                    <path
+                      d={outline.svgPath}
+                      fill="none"
+                      stroke={Colors.accent}
+                      strokeWidth={1.5}
+                      strokeLinejoin="round"
+                    />
+                  )}
+                </>
               )}
+            </Geographies>
 
-              {outline?.svgPath && (
-                <path
-                  d={outline.svgPath}
-                  fill="none"
-                  stroke={Colors.accent}
-                  strokeWidth={1.5}
-                  strokeLinejoin="round"
-                />
-              )}
-            </>
-          )}
-        </Geographies>
-
-        <PinLayer
-          pins={pins}
-          hoveredSlug={hoveredSlug}
-          loadingSlug={loadingSlug}
-          onHover={setHoveredSlug}
-          onNavigate={handleNavigate}
-        />
-      </ComposableMap>
+            <PinLayer
+              pins={pins}
+              hoveredSlug={hoveredSlug}
+              loadingSlug={loadingSlug}
+              isDragging={isDragging}
+              onHover={setHoveredSlug}
+              onNavigate={handleNavigate}
+            />
+          </ComposableMap>
         </div>
       </div>
 
@@ -247,18 +310,19 @@ function PinLayer({
   pins,
   hoveredSlug,
   loadingSlug,
+  isDragging,
   onHover,
   onNavigate,
 }: {
   pins: RegionPin[]
   hoveredSlug: string | null
   loadingSlug: string | null
+  isDragging: boolean
   onHover: (slug: string | null) => void
   onNavigate: (slug: string) => void
 }) {
   const { projection } = useMapContext()
 
-  // Project all pins up front so both passes can use the coords
   const projected = pins.flatMap((pin) => {
     const coords = projection([pin.lng, pin.lat])
     if (!coords) return []
@@ -267,7 +331,7 @@ function PinLayer({
 
   return (
     <g>
-      {/* Pass 1 — circles (painted first, so tooltips render on top) */}
+      {/* Pass 1 — circles */}
       {projected.map(({ pin, x, y }) => {
         const isHovered = pin.slug === hoveredSlug
         const isLoading = pin.slug === loadingSlug
@@ -305,27 +369,26 @@ function PinLayer({
             fill={Colors.accent}
             stroke={isHovered ? '#fff' : 'rgba(255,255,255,0.55)'}
             strokeWidth={isHovered ? 2 : 1.5}
-            style={{ cursor: 'pointer', transition: 'r 0.15s ease, stroke-width 0.15s ease' }}
-            onMouseEnter={() => onHover(pin.slug)}
+            style={{ cursor: isDragging ? 'grabbing' : 'pointer', transition: 'r 0.15s ease, stroke-width 0.15s ease' }}
+            onMouseEnter={() => { if (!isDragging) onHover(pin.slug) }}
             onMouseLeave={() => onHover(null)}
-            onClick={() => onNavigate(pin.slug)}
+            onClick={() => { if (!isDragging) onNavigate(pin.slug) }}
           />
         )
       })}
 
-      {/* Pass 2 — tooltips (painted last, always on top of every circle) */}
+      {/* Pass 2 — tooltips (always on top) */}
       {projected.map(({ pin, x, y }) => {
         if (pin.slug !== hoveredSlug || pin.slug === loadingSlug) return null
 
         const lines = buildTooltipLines(pin)
-        const estimatedWidths = lines.map(({ text, fontSize }) => text.length * fontSize * 0.62 + 28)
-        const tooltipW = Math.max(140, ...estimatedWidths)
-        const tooltipH = 18 + lines.length * 13
+        const estimatedWidths = lines.map(({ text, fontSize }) => text.length * fontSize * 0.60 + 24)
+        const tooltipW = Math.max(150, ...estimatedWidths)
+        const tooltipH = 16 + lines.length * 13
         const tooltipTop = y - tooltipH - 18
 
         return (
           <g key={`tooltip-${pin.slug}`} style={{ pointerEvents: 'none' }}>
-            {/* Card background */}
             <rect
               x={x - tooltipW / 2}
               y={tooltipTop}
@@ -336,7 +399,6 @@ function PinLayer({
               stroke={Colors.accent}
               strokeWidth={0.75}
             />
-            {/* Thin accent bar along the top */}
             <rect
               x={x - tooltipW / 2}
               y={tooltipTop}
@@ -346,12 +408,10 @@ function PinLayer({
               fill={Colors.accent}
               fillOpacity={0.7}
             />
-            {/* Downward-pointing triangle connector */}
             <polygon
               points={`${x - 5},${tooltipTop + tooltipH} ${x + 5},${tooltipTop + tooltipH} ${x},${tooltipTop + tooltipH + 7}`}
               fill="rgba(22,8,8,0.96)"
             />
-            {/* Text lines */}
             {lines.map((line, i) => (
               <text
                 key={i}
