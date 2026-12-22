@@ -142,6 +142,20 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
   const lastPinchDist = useRef<number | null>(null)
   const router = useRouter()
 
+  // Release drag if pointer is lifted anywhere on the page
+  useEffect(() => {
+    const onUp = () => {
+      dragActive.current = false
+      setIsDragging(false)
+    }
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    return () => {
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+  }, [])
+
   // Intercept wheel events to zoom the map, not the page
   useEffect(() => {
     const el = containerRef.current
