@@ -1,6 +1,7 @@
 /** Shared Claude Haiku enrichment for iCal-style event entries. */
 
 import Anthropic from '@anthropic-ai/sdk'
+import type { ParsedEvent } from '@/lib/crawlerTypes'
 
 export type Category = 'food_truck' | 'event' | 'skip'
 export type EnrichedEntry = { category: Category; title: string; description: string | null }
@@ -55,4 +56,84 @@ export async function enrichEvents(names: string[], anthropic: Anthropic): Promi
   } catch {
     return new Map(names.map(n => [n, { category: 'event' as Category, title: n || 'Live Music', description: null }]))
   }
+}
+
+// ---------------------------------------------------------------------------
+// Fallback description generator
+// ---------------------------------------------------------------------------
+
+function fmt12h(time: string): string {
+  const [hhStr, mmStr] = time.split(':')
+  const hh = parseInt(hhStr, 10)
+  const mm = mmStr ?? '00'
+  const period = hh < 12 ? 'AM' : 'PM'
+  const h12 = hh % 12 === 0 ? 12 : hh % 12
+  return mm === '00' ? `${h12} ${period}` : `${h12}:${mm} ${period}`
+}
+
+function fmtDate(ymd: string): string {
+  const [y, m, d] = ymd.split('-').map(Number)
+  const months = ['January','February','March','April','May','June',
+                  'July','August','September','October','November','December']
+  return `${months[(m ?? 1) - 1]} ${d}, ${y}`
+}
+
+/**
+ * Post-enrichment pass: generates excited, user-friendly descriptions for any
+ * events that still have a null description. Batches all nulls into a single
+ * Claude Haiku call to keep latency low.
+ */
+export async function fillMissingDescriptions(
+  events: ParsedEvent[],
+  anthropic: Anthropic,
+  log: (msg: string) => void,
+): Promise<ParsedEvent[]> {
+  const nullIdxs = events.reduce<number[]>((acc, e, i) => {
+    if (!e.description?.trim()) acc.push(i)
+    return acc
+  }, [])
+
+  if (nullIdxs.length === 0) return events
+
+  log(`Generating descriptions for ${nullIdxs.length} event(s) with no description…`)
+
+  const lines = nullIdxs.map((i, pos) => {
+    const e = events[i]
+    const datePart = fmtDate(e.date)
+    const timePart = e.start_time ? ` at ${fmt12h(e.start_time)}` : ''
+    return `${pos + 1}. "${e.title}" — ${datePart}${timePart}`
+  })
+
+  const response = await anthropic.messages.create({
+    model: 'claude-haiku-4-5-20251001',
+    max_tokens: 2000,
+    messages: [{
+      role: 'user',
+      content:
+        `These are upcoming brewery events that need short descriptions for a brewery listing app.\n` +
+        `For each, write 1–2 sentences that are enthusiastic and welcoming — mention the event name and ` +
+        `when it's happening. If it looks like a food truck, describe the vibe of the cuisine. ` +
+        `If it's live music, hype it up. Keep it concise and fun.\n` +
+        `Return ONLY a JSON object keyed by number, e.g.: {"1":"Come enjoy live music...","2":"..."}\n\n` +
+        `Events:\n${lines.join('\n')}`,
+    }],
+  })
+
+  const raw = response.content[0]?.type === 'text' ? response.content[0].text.trim() : '{}'
+  const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()
+
+  const result = [...events]
+  try {
+    const parsed = JSON.parse(cleaned) as Record<string, string>
+    nullIdxs.forEach((eventIdx, pos) => {
+      const desc = parsed[String(pos + 1)]
+      if (desc?.trim()) {
+        result[eventIdx] = { ...result[eventIdx], description: desc.trim() }
+      }
+    })
+  } catch {
+    // best-effort — leave nulls if Claude response can't be parsed
+  }
+
+  return result
 }

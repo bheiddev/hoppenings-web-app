@@ -20,6 +20,7 @@ import { fetchHtmlPage } from './sources/html-page'
 import { fetchGoogleCalendar } from './sources/google-calendar'
 import { fetchTribeRss } from './sources/tribe-rss'
 import { fetchPopmenu } from './sources/popmenu'
+import { fillMissingDescriptions } from './sources/_enrich'
 
 export const maxDuration = 120
 
@@ -54,7 +55,7 @@ export async function POST(req: NextRequest) {
       ? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
       : null
 
-    let result
+    let result: Awaited<ReturnType<typeof fetchIcal>>
     switch (config.type) {
       case 'ical':
         result = await fetchIcal(config, today, log, anthropic)
@@ -85,6 +86,14 @@ export async function POST(req: NextRequest) {
         break
       default:
         throw new Error(`Unknown source type: ${(config as SourceConfig).type}`)
+    }
+
+    // Fill any null descriptions before inserting
+    if (anthropic && result.events.some(e => !e.description?.trim())) {
+      result = {
+        ...result,
+        events: await fillMissingDescriptions(result.events, anthropic, msg => log(msg, 'muted')),
+      }
     }
 
     const existingEvents = await loadExistingEvents(supabase, breweryId)
