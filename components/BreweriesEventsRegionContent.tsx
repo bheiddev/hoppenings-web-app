@@ -19,13 +19,15 @@ import type { SourceConfig } from '@/lib/crawlerTypes'
 const BREWERY_CRAWLERS: Record<string, SourceConfig> = {
   // Peaks N Pines – Fountain
   'ecb3a9b9-2371-4898-9c21-aba95b9f522f': {
-    type: 'tribe',
-    pageUrl: 'https://peaksnpinesbrewery.com/fountain',
+    type: 'tribe-rss',
+    siteBase: 'https://peaksnpinesbrewery.com',
+    venueSlug: 'fountain',
   },
-  // Peaks N Pines – Colorado Springs
+  // Peaks N Pines – Colorado Springs (Tutt Blvd)
   'bc2190af-9eeb-4b0a-9f41-22f63e7fd346': {
-    type: 'tribe',
-    pageUrl: 'https://peaksnpinesbrewery.com/colorado-springs',
+    type: 'tribe-rss',
+    siteBase: 'https://peaksnpinesbrewery.com',
+    venueSlug: 'colorado-springs',
   },
   // Lost Tavern – Hellertown (calendar index 0)
   '261731fc-992c-4b62-b14f-d6b1c26a2457': {

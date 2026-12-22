@@ -85,7 +85,10 @@ export async function fetchTribeRss(
   log: LogFn,
   anthropic: Anthropic,
 ): Promise<SourceResult> {
-  const feedUrl = `${config.siteBase.replace(/\/$/, '')}/feed/?post_type=tribe_events`
+  const base = config.siteBase.replace(/\/$/, '')
+  const feedUrl = config.venueSlug
+    ? `${base}/feed/?post_type=tribe_events&venue=${encodeURIComponent(config.venueSlug)}`
+    : `${base}/feed/?post_type=tribe_events`
 
   log(`Fetching Tribe Events RSS feed: ${feedUrl}…`)
   const res = await fetch(feedUrl, { headers: HEADERS, signal: AbortSignal.timeout(15_000) })

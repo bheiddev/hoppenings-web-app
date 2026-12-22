@@ -96,6 +96,9 @@ export type SourceConfig =
        *  is fetched from {siteBase}/feed/?post_type=tribe_events. Useful for Tribe Events
        *  sites behind Cloudflare that block the JSON API and HTML scraping. */
       siteBase: string
+      /** Optional WordPress venue slug to scope the feed to one location.
+       *  Appended as &venue={venueSlug} — useful for multi-location sites. */
+      venueSlug?: string
     }
   | {
       type: 'popmenu'

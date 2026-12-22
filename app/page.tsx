@@ -148,12 +148,6 @@ export default async function Home() {
       <header className="absolute inset-x-0 top-0 z-20">
         <div className="flex h-16 items-center justify-between px-6 sm:px-10 lg:px-12">
           <div className="flex items-baseline gap-3">
-            <p
-              className="text-[10px] font-semibold uppercase tracking-[0.35em] hidden sm:block"
-              style={{ color: Colors.accent, fontFamily: 'var(--font-be-vietnam-pro)' }}
-            >
-              Colorado craft
-            </p>
             <h1
               className="font-bold uppercase leading-none tracking-wide text-[clamp(1.5rem,4vw,2.5rem)]"
               style={{ color: Colors.textOnDark, fontFamily: 'var(--font-fjalla-one)' }}

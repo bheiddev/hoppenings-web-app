@@ -6,9 +6,9 @@ import { PoshCta } from '@/components/PoshPageShell'
 import { Colors } from '@/lib/colors'
 
 const BENEFITS = [
-  { title: 'Collect Custom Brewery Taps', detail: 'Check in and collect stamps as you explore.' },
-  { title: 'New Beer Releases', detail: 'Know what’s pouring before you walk in.' },
-  { title: 'Tonight’s Hoppenings', detail: 'Events, food trucks, and live music near you.' },
+  { title: "Tonight’s Events", detail: "Live music, trivia, food trucks, and taproom happenings near you." },
+  { title: "New Beer Releases", detail: "Know what’s pouring before you walk in." },
+  { title: "The Full Brewery Experience", detail: "Happy hours, deals, and everything on tap." },
 ]
 
 const PHONE_SRC = '/HoppeningsIphoneBent.png'
