@@ -67,6 +67,20 @@ const BREWERY_CRAWLERS: Record<string, SourceConfig> = {
     type: 'html-page',
     pageUrl: 'https://www.wishfulthinkingbeer.com/events',
   },
+  // Bristol Brewing Company (Colorado Springs)
+  // TODO: replace with the actual UUID from the breweries table
+  'TODO-bristol-brewing-uuid': {
+    type: 'tribe-rss',
+    siteBase: 'https://www.bristolbrewing.com',
+  },
+  // Voodoo Brewing Co. – Colorado Springs
+  // TODO: replace with the actual UUID from the breweries table
+  'TODO-voodoo-brewing-cs-uuid': {
+    type: 'popmenu',
+    siteBase: 'https://coloradosprings.voodoobrewery.com',
+    sectionId: 4311150,
+    operationId: 'PopmenuClient/9988c0739c70da0a9146abf594cdacb3',
+  },
 }
 
 /** Squarespace config for Goat Patch Brewing (all locations share one collection). */

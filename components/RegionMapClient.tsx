@@ -20,10 +20,8 @@ export type RegionPin = {
 }
 
 function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
-  const [selectedSlug, setSelectedSlug] = useState<string | null>(null)
+  const [hoveredSlug, setHoveredSlug] = useState<string | null>(null)
   const router = useRouter()
-
-  const selected = pins.find((p) => p.slug === selectedSlug) ?? null
 
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%' }}>
@@ -34,7 +32,6 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
         <Geographies geography={GEO_URL}>
           {({ geographies, outline, borders }) => (
             <>
-              {/* State fills — dark maroon, subtle */}
               {geographies.map((geo) => (
                 <Geography
                   key={geo.rsmKey}
@@ -45,7 +42,6 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
                 />
               ))}
 
-              {/* State borders — white, fine */}
               {borders?.svgPath && (
                 <path
                   d={borders.svgPath}
@@ -56,7 +52,6 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
                 />
               )}
 
-              {/* Country outline — gold, clearly visible */}
               {outline?.svgPath && (
                 <path
                   d={outline.svgPath}
@@ -70,89 +65,27 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
           )}
         </Geographies>
 
-        {/* Region pins — rendered as SVG circles at projected coordinates */}
-        {/* We use a custom SVG approach via useMapContext to project lat/lng */}
-        <PinLayer pins={pins} selectedSlug={selectedSlug} onSelect={setSelectedSlug} />
+        <PinLayer
+          pins={pins}
+          hoveredSlug={hoveredSlug}
+          onHover={setHoveredSlug}
+          onNavigate={(slug) => router.push(`/${slug}`)}
+        />
       </ComposableMap>
-
-      {/* Info popup — HTML overlay, centered at bottom */}
-      {selected && (
-        <div
-          style={{
-            position: 'absolute',
-            bottom: 20,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            background: 'rgba(26, 10, 10, 0.95)',
-            border: `1px solid ${Colors.accent}`,
-            borderRadius: 8,
-            padding: '8px 14px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            zIndex: 10,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          <span
-            style={{
-              fontFamily: 'var(--font-fjalla-one)',
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              letterSpacing: '0.06em',
-              color: '#fff',
-              fontSize: 13,
-            }}
-          >
-            {selected.name}
-          </span>
-          <button
-            onClick={() => router.push(`/${selected.slug}`)}
-            style={{
-              padding: '3px 10px',
-              background: Colors.accent,
-              color: '#1a0a0a',
-              border: 'none',
-              borderRadius: 4,
-              fontSize: 11,
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              letterSpacing: '0.12em',
-              cursor: 'pointer',
-              fontFamily: 'var(--font-be-vietnam-pro)',
-            }}
-          >
-            Explore →
-          </button>
-          <button
-            onClick={() => setSelectedSlug(null)}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: 'rgba(255,255,255,0.45)',
-              cursor: 'pointer',
-              fontSize: 18,
-              lineHeight: 1,
-              padding: 0,
-            }}
-            aria-label="Close"
-          >
-            ×
-          </button>
-        </div>
-      )}
     </div>
   )
 }
 
 function PinLayer({
   pins,
-  selectedSlug,
-  onSelect,
+  hoveredSlug,
+  onHover,
+  onNavigate,
 }: {
   pins: RegionPin[]
-  selectedSlug: string | null
-  onSelect: (slug: string | null) => void
+  hoveredSlug: string | null
+  onHover: (slug: string | null) => void
+  onNavigate: (slug: string) => void
 }) {
   const { projection } = useMapContext()
 
@@ -162,19 +95,59 @@ function PinLayer({
         const coords = projection([pin.lng, pin.lat])
         if (!coords) return null
         const [x, y] = coords
-        const isSelected = pin.slug === selectedSlug
+        const isHovered = pin.slug === hoveredSlug
+        const label = pin.name.toUpperCase()
+        // Rough width estimate: ~6.5px per char at fontSize=9, plus 20px padding
+        const tooltipW = Math.max(64, label.length * 6.5 + 20)
+
         return (
-          <circle
-            key={pin.slug}
-            cx={x}
-            cy={y}
-            r={isSelected ? 6 : 4}
-            fill={Colors.accent}
-            stroke={isSelected ? '#fff' : 'rgba(255,255,255,0.6)'}
-            strokeWidth={1.5}
-            style={{ cursor: 'pointer', transition: 'r 0.15s ease' }}
-            onClick={() => onSelect(isSelected ? null : pin.slug)}
-          />
+          <g key={pin.slug}>
+            {/* Hover tooltip — appears above the pin */}
+            {isHovered && (
+              <g style={{ pointerEvents: 'none' }}>
+                <rect
+                  x={x - tooltipW / 2}
+                  y={y - 36}
+                  width={tooltipW}
+                  height={18}
+                  rx={3}
+                  fill="rgba(26,10,10,0.93)"
+                  stroke={Colors.accent}
+                  strokeWidth={0.75}
+                />
+                {/* Small downward-pointing triangle */}
+                <polygon
+                  points={`${x - 4},${y - 18} ${x + 4},${y - 18} ${x},${y - 12}`}
+                  fill="rgba(26,10,10,0.93)"
+                />
+                <text
+                  x={x}
+                  y={y - 22}
+                  textAnchor="middle"
+                  fill="white"
+                  fontSize={9}
+                  fontFamily="var(--font-fjalla-one), sans-serif"
+                  letterSpacing="0.09em"
+                >
+                  {label}
+                </text>
+              </g>
+            )}
+
+            {/* Pin circle */}
+            <circle
+              cx={x}
+              cy={y}
+              r={isHovered ? 7 : 4.5}
+              fill={isHovered ? Colors.accent : Colors.accent}
+              stroke={isHovered ? '#fff' : 'rgba(255,255,255,0.55)'}
+              strokeWidth={isHovered ? 2 : 1.5}
+              style={{ cursor: 'pointer', transition: 'r 0.15s ease, stroke-width 0.15s ease' }}
+              onMouseEnter={() => onHover(pin.slug)}
+              onMouseLeave={() => onHover(null)}
+              onClick={() => onNavigate(pin.slug)}
+            />
+          </g>
         )
       })}
     </g>

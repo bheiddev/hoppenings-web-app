@@ -18,10 +18,12 @@ import { fetchWixSsr } from './sources/wix-ssr'
 import { fetchSquarespace } from './sources/squarespace'
 import { fetchHtmlPage } from './sources/html-page'
 import { fetchGoogleCalendar } from './sources/google-calendar'
+import { fetchTribeRss } from './sources/tribe-rss'
+import { fetchPopmenu } from './sources/popmenu'
 
 export const maxDuration = 120
 
-const ANTHROPIC_TYPES = new Set<SourceConfig['type']>(['ical', 'tribe', 'html-page', 'google-calendar', 'elfsight', 'wix-ssr'])
+const ANTHROPIC_TYPES = new Set<SourceConfig['type']>(['ical', 'tribe', 'tribe-rss', 'html-page', 'google-calendar', 'elfsight', 'wix-ssr', 'popmenu'])
 
 export async function POST(req: NextRequest) {
   const token = req.headers.get('authorization')?.split(' ')[1]
@@ -74,6 +76,12 @@ export async function POST(req: NextRequest) {
         break
       case 'google-calendar':
         result = await fetchGoogleCalendar(config, today, log, anthropic!)
+        break
+      case 'tribe-rss':
+        result = await fetchTribeRss(config, today, log, anthropic!)
+        break
+      case 'popmenu':
+        result = await fetchPopmenu(config, today, log, anthropic!)
         break
       default:
         throw new Error(`Unknown source type: ${(config as SourceConfig).type}`)

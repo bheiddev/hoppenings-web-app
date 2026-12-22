@@ -90,3 +90,19 @@ export type SourceConfig =
       /** IANA timezone for timestamp conversion. Default: America/Denver. */
       timeZone?: string
     }
+  | {
+      type: 'tribe-rss'
+      /** Base URL of the WordPress site (e.g. https://www.example.com). The RSS feed
+       *  is fetched from {siteBase}/feed/?post_type=tribe_events. Useful for Tribe Events
+       *  sites behind Cloudflare that block the JSON API and HTML scraping. */
+      siteBase: string
+    }
+  | {
+      type: 'popmenu'
+      /** Base URL of the PopMenu-powered site (e.g. https://coloradosprings.voodoobrewery.com). */
+      siteBase: string
+      /** CustomPageSection ID for the events widget (found via network inspection). */
+      sectionId: number
+      /** PopMenu persisted-query operation ID (e.g. "PopmenuClient/abc123…"). */
+      operationId: string
+    }
