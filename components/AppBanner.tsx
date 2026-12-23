@@ -11,9 +11,9 @@ const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.brewer
 const PHONE_SRC = '/HoppeningsIphoneBent.png'
 
 const BENEFITS = [
-  { title: 'Collect Custom Brewery Taps', detail: 'Check in and collect stamps as you explore.' },
+  { title: "Tonight's Events", detail: 'Live music, trivia, food trucks, and taproom happenings near you.' },
   { title: 'New Beer Releases', detail: "Know what's pouring before you walk in." },
-  { title: "Tonight's Hoppenings", detail: 'Events, food trucks, and live music near you.' },
+  { title: 'The Full Brewery Experience', detail: 'Happy hours, deals, and everything on tap — all in one place.' },
 ]
 
 function StoreBadges() {

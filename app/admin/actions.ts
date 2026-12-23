@@ -1096,29 +1096,21 @@ export async function upsertBreweryHours(breweryId: string, hours: BreweryHoursP
     sunday_close: normalizeTimeValue(hours.sunday_close),
   }
 
-  const { data: existing, error: lookupError } = await admin!
+  // Delete all existing rows first (handles duplicates from prior syncs)
+  const { error: deleteErr } = await admin!
     .from('brewery_hours')
-    .select('id')
+    .delete()
     .eq('brewery_id', breweryId)
-    .maybeSingle()
 
-  if (lookupError && lookupError.code !== 'PGRST116') {
-    console.error('Error looking up brewery hours:', lookupError)
-    return { ok: false as const, error: lookupError.message }
+  if (deleteErr) {
+    console.error('Error deleting brewery hours:', deleteErr)
+    return { ok: false as const, error: deleteErr.message }
   }
 
-  if (existing?.id) {
-    const { error } = await admin!.from('brewery_hours').update(row).eq('id', existing.id)
-    if (error) {
-      console.error('Error updating brewery hours:', error)
-      return { ok: false as const, error: error.message }
-    }
-  } else {
-    const { error } = await admin!.from('brewery_hours').insert(row)
-    if (error) {
-      console.error('Error inserting brewery hours:', error)
-      return { ok: false as const, error: error.message }
-    }
+  const { error: insertErr } = await admin!.from('brewery_hours').insert(row)
+  if (insertErr) {
+    console.error('Error inserting brewery hours:', insertErr)
+    return { ok: false as const, error: insertErr.message }
   }
 
   revalidateBreweriesEvents()
