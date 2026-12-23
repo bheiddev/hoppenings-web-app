@@ -23,7 +23,7 @@ export const CITY_CONFIG: Record<string, { name: string; lat?: number; lng?: num
   // Colorado
   'colorado-springs': { name: 'Colorado Springs, CO', lat: 38.834, lng: -104.821, timezone: 'America/Denver' },
   'fort-collins': { name: 'Fort Collins, CO', lat: 40.585, lng: -105.084, timezone: 'America/Denver' },
-  'boulder-longmont': { name: 'Boulder & Longmont, CO', lat: 40.015, lng: -105.271, timezone: 'America/Denver' },
+  boulder: { name: 'Boulder, CO', lat: 40.015, lng: -105.271, timezone: 'America/Denver' },
   denver: { name: 'Denver, CO', lat: 39.739, lng: -104.990, timezone: 'America/Denver' },
   'castle-rock': { name: 'Castle Rock, CO', lat: 39.372, lng: -104.856, timezone: 'America/Denver' },
   // Pacific Northwest
@@ -73,7 +73,7 @@ export const REGION_LINK_ORDER: string[] = [
   // Colorado
   'colorado-springs',
   'fort-collins',
-  'boulder-longmont',
+  'boulder',
   'denver',
   'castle-rock',
   // Pacific Northwest
