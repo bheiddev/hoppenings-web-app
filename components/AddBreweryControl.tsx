@@ -9,7 +9,8 @@ import { BreweryAgentControl } from '@/components/admin/BreweryAgentControl'
 import { SocialFillControl } from '@/components/admin/SocialFillControl'
 
 /**
- * Region-scoped create panel — same entry pattern as brewery "Edit details & hours".
+ * Region-scoped create panel — three-column grid with Add brewery,
+ * AI Brewery Finder, and Fill Web & Instagram exposed directly.
  */
 export function AddBreweryControl({ regionLabel }: { regionLabel: string }) {
   const router = useRouter()
@@ -17,26 +18,35 @@ export function AddBreweryControl({ regionLabel }: { regionLabel: string }) {
 
   return (
     <>
-      <div
-        className="border rounded-lg p-4 flex flex-wrap items-start justify-between gap-3"
-        style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surface }}
-      >
-        <div className="min-w-0 max-w-xl space-y-1">
-          <h3
-            className="text-lg font-semibold"
-            style={{ color: Colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
-          >
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
+        {/* Col 1: Manual add */}
+        <div
+          className="border rounded-lg p-4 space-y-3"
+          style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surface }}
+        >
+          <div className="space-y-1">
+            <h3
+              className="text-lg font-semibold"
+              style={{ color: Colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
+            >
+              Add brewery
+            </h3>
+            <p className="text-sm leading-relaxed" style={{ color: Colors.textSecondary }}>
+              Create a new <span className="font-mono text-xs">breweries</span> row for{' '}
+              <strong style={{ color: Colors.textDark }}>{regionLabel}</strong>, set hours, and
+              upload brewery / tap images.
+            </p>
+          </div>
+          <AdminButton variant="add" onClick={() => setOpen(true)}>
             Add brewery
-          </h3>
-          <p className="text-sm leading-relaxed" style={{ color: Colors.textSecondary }}>
-            Create a new <span className="font-mono text-xs">breweries</span> row for{' '}
-            <strong style={{ color: Colors.textDark }}>{regionLabel}</strong>, set hours, and upload
-            brewery / tap images (same fields as Edit details &amp; hours).
-          </p>
+          </AdminButton>
         </div>
-        <AdminButton variant="add" onClick={() => setOpen(true)} className="shrink-0">
-          Add brewery
-        </AdminButton>
+
+        {/* Col 2: AI Brewery Finder */}
+        <BreweryAgentControl regionLabel={regionLabel} />
+
+        {/* Col 3: Fill Web & Instagram */}
+        <SocialFillControl regionLabel={regionLabel} />
       </div>
 
       {open ? (
@@ -49,9 +59,6 @@ export function AddBreweryControl({ regionLabel }: { regionLabel: string }) {
           }}
         />
       ) : null}
-
-      <BreweryAgentControl regionLabel={regionLabel} />
-      <SocialFillControl regionLabel={regionLabel} />
     </>
   )
 }

@@ -19,7 +19,6 @@ interface EventSyncControlProps {
 
 export function EventSyncControl({ breweryId, config, title, description }: EventSyncControlProps) {
   const router = useRouter()
-  const [open, setOpen] = useState(false)
   const [runState, setRunState] = useState<RunState>('idle')
   const [logs, setLogs] = useState<LogLine[]>([])
   const [eventsAdded, setEventsAdded] = useState(0)
@@ -104,8 +103,7 @@ export function EventSyncControl({ breweryId, config, title, description }: Even
     }
   }
 
-  function handleClose() {
-    setOpen(false)
+  function handleClear() {
     setLogs([])
     setRunState('idle')
     setEventsAdded(0)
@@ -118,81 +116,65 @@ export function EventSyncControl({ breweryId, config, title, description }: Even
       className="border rounded-lg p-4 space-y-3"
       style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surface }}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 max-w-xl space-y-1">
-          <h3
-            className="text-lg font-semibold"
-            style={{ color: Colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
-          >
-            {title}
-          </h3>
-          <p className="text-sm leading-relaxed" style={{ color: Colors.textSecondary }}>
-            {description}
-          </p>
-        </div>
-        <button
-          onClick={() => setOpen(o => !o)}
-          className="text-sm underline shrink-0"
-          style={{ color: Colors.primary }}
+      <div className="space-y-1">
+        <h3
+          className="text-base font-semibold"
+          style={{ color: Colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
         >
-          {open ? 'Hide' : 'Sync events'}
-        </button>
+          {title}
+        </h3>
+        <p className="text-sm leading-relaxed" style={{ color: Colors.textSecondary }}>
+          {description}
+        </p>
       </div>
 
-      {open && (
-        <>
-          <div
-            className="flex flex-wrap items-center gap-3 pt-1 pb-3 border-t"
-            style={{ borderColor: Colors.dividerLight }}
-          >
-            <AdminButton
-              variant="add"
-              loading={runState === 'running'}
-              disabled={runState === 'running'}
-              onClick={handleRun}
-            >
-              {runState === 'running' ? 'Syncing…' : runState === 'done' ? 'Sync again' : 'Sync now'}
-            </AdminButton>
+      <div className="flex flex-wrap items-center gap-2 pt-1 border-t" style={{ borderColor: Colors.dividerLight }}>
+        <AdminButton
+          variant="add"
+          loading={runState === 'running'}
+          disabled={runState === 'running'}
+          onClick={handleRun}
+        >
+          {runState === 'running' ? 'Syncing…' : runState === 'done' ? 'Sync again' : 'Sync now'}
+        </AdminButton>
 
-            {runState !== 'idle' && (
-              <AdminButton variant="cancel" onClick={handleClose}>
-                {runState === 'running' ? 'Cancel' : 'Clear'}
-              </AdminButton>
-            )}
-          </div>
+        {runState !== 'idle' && (
+          <AdminButton variant="cancel" onClick={handleClear}>
+            Clear
+          </AdminButton>
+        )}
+      </div>
 
-          {logs.length > 0 && (
-            <div
-              ref={logContainerRef}
-              className="rounded border overflow-y-auto text-xs font-mono"
-              style={{
-                borderColor: Colors.dividerLight,
-                backgroundColor: '#1A1A1A',
-                maxHeight: 280,
-                padding: '10px 12px',
-              }}
-            >
-              {logs.map(line => (
-                <SyncLogLine key={line.id} event={line} />
-              ))}
+      {logs.length > 0 && (
+        <div
+          ref={logContainerRef}
+          className="rounded border overflow-y-auto text-xs font-mono"
+          style={{
+            borderColor: Colors.dividerLight,
+            backgroundColor: '#1A1A1A',
+            maxHeight: 280,
+            padding: '10px 12px',
+          }}
+        >
+          {logs.map(line => (
+            <SyncLogLine key={line.id} event={line} />
+          ))}
 
-              {runState === 'running' && (
-                <div className="flex items-center gap-2 mt-1" style={{ color: '#888' }}>
-                  <AdminSpinner className="h-3 w-3" />
-                  <span>working…</span>
-                </div>
-              )}
-
-              {runState === 'done' && (
-                <div className="mt-2 font-semibold" style={{ color: '#4ade80' }}>
-                  ✓ Done — {eventsAdded} event{eventsAdded !== 1 ? 's' : ''} added
-                  {trucksAdded > 0 ? `, ${trucksAdded} truck${trucksAdded !== 1 ? 's' : ''} added` : ''}
-                  {skipped > 0 ? `, ${skipped} skipped` : ''}
-                </div>
-              )}
+          {runState === 'running' && (
+            <div className="flex items-center gap-2 mt-1" style={{ color: '#888' }}>
+              <AdminSpinner className="h-3 w-3" />
+              <span>working…</span>
             </div>
           )}
-        </>
+
+          {runState === 'done' && (
+            <div className="mt-2 font-semibold" style={{ color: '#4ade80' }}>
+              ✓ Done — {eventsAdded} event{eventsAdded !== 1 ? 's' : ''} added
+              {trucksAdded > 0 ? `, ${trucksAdded} truck${trucksAdded !== 1 ? 's' : ''} added` : ''}
+              {skipped > 0 ? `, ${skipped} skipped` : ''}
+            </div>
+          )}
+        </div>
       )}
     </div>
   )

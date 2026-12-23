@@ -12,7 +12,6 @@ type RunState = 'idle' | 'running' | 'done' | 'error'
 
 export function SocialFillControl({ regionLabel }: { regionLabel: string }) {
   const router = useRouter()
-  const [open, setOpen] = useState(false)
   const [runState, setRunState] = useState<RunState>('idle')
   const [logs, setLogs] = useState<LogLine[]>([])
   const [updatedCount, setUpdatedCount] = useState(0)
@@ -91,8 +90,7 @@ export function SocialFillControl({ regionLabel }: { regionLabel: string }) {
     }
   }
 
-  function handleClose() {
-    setOpen(false)
+  function handleClear() {
     setLogs([])
     setRunState('idle')
     setUpdatedCount(0)
@@ -103,83 +101,65 @@ export function SocialFillControl({ regionLabel }: { regionLabel: string }) {
       className="border rounded-lg p-4 space-y-3"
       style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surface }}
     >
-      {/* Header row */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 max-w-xl space-y-1">
-          <h3
-            className="text-lg font-semibold"
-            style={{ color: Colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
-          >
-            Fill Website &amp; Instagram
-          </h3>
-          <p className="text-sm leading-relaxed" style={{ color: Colors.textSecondary }}>
-            Finds breweries in{' '}
-            <strong style={{ color: Colors.textDark }}>{regionLabel}</strong> with missing website
-            or Instagram, looks them up on Google Maps, and fills in the blanks.
-          </p>
-        </div>
-        <button
-          onClick={() => setOpen(o => !o)}
-          className="text-sm underline shrink-0"
-          style={{ color: Colors.primary }}
+      <div className="space-y-1">
+        <h3
+          className="text-lg font-semibold"
+          style={{ color: Colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
         >
-          {open ? 'Hide' : 'Run'}
-        </button>
+          Fill Website &amp; Instagram
+        </h3>
+        <p className="text-sm leading-relaxed" style={{ color: Colors.textSecondary }}>
+          Finds breweries in{' '}
+          <strong style={{ color: Colors.textDark }}>{regionLabel}</strong> with missing website or
+          Instagram, looks them up on Google Maps, and fills in the blanks.
+        </p>
       </div>
 
-      {open && (
-        <>
-          <div
-            className="flex flex-wrap items-center gap-3 pt-1 pb-3 border-t"
-            style={{ borderColor: Colors.dividerLight }}
-          >
-            <AdminButton
-              variant="add"
-              loading={runState === 'running'}
-              disabled={runState === 'running'}
-              onClick={handleRun}
-            >
-              {runState === 'running' ? 'Running…' : runState === 'done' ? 'Run again' : 'Fill missing'}
-            </AdminButton>
+      <div className="flex flex-wrap items-center gap-2 pt-1 border-t" style={{ borderColor: Colors.dividerLight }}>
+        <AdminButton
+          variant="add"
+          loading={runState === 'running'}
+          disabled={runState === 'running'}
+          onClick={handleRun}
+        >
+          {runState === 'running' ? 'Running…' : runState === 'done' ? 'Run again' : 'Fill missing'}
+        </AdminButton>
 
-            {runState !== 'idle' && (
-              <AdminButton variant="cancel" onClick={handleClose}>
-                {runState === 'running' ? 'Cancel' : 'Clear'}
-              </AdminButton>
-            )}
-          </div>
+        {runState !== 'idle' && (
+          <AdminButton variant="cancel" onClick={handleClear}>
+            Clear
+          </AdminButton>
+        )}
+      </div>
 
-          {/* Log output */}
-          {logs.length > 0 && (
-            <div
-              ref={logContainerRef}
-              className="rounded border overflow-y-auto text-xs font-mono"
-              style={{
-                borderColor: Colors.dividerLight,
-                backgroundColor: '#1A1A1A',
-                maxHeight: 320,
-                padding: '10px 12px',
-              }}
-            >
-              {logs.map(line => (
-                <LogLine key={line.id} event={line} />
-              ))}
+      {logs.length > 0 && (
+        <div
+          ref={logContainerRef}
+          className="rounded border overflow-y-auto text-xs font-mono"
+          style={{
+            borderColor: Colors.dividerLight,
+            backgroundColor: '#1A1A1A',
+            maxHeight: 320,
+            padding: '10px 12px',
+          }}
+        >
+          {logs.map(line => (
+            <LogLine key={line.id} event={line} />
+          ))}
 
-              {runState === 'running' && (
-                <div className="flex items-center gap-2 mt-1" style={{ color: '#888' }}>
-                  <AdminSpinner className="h-3 w-3" />
-                  <span>working…</span>
-                </div>
-              )}
-
-              {runState === 'done' && (
-                <div className="mt-2 font-semibold" style={{ color: '#4ade80' }}>
-                  ✓ Done — {updatedCount} {updatedCount === 1 ? 'brewery' : 'breweries'} updated
-                </div>
-              )}
+          {runState === 'running' && (
+            <div className="flex items-center gap-2 mt-1" style={{ color: '#888' }}>
+              <AdminSpinner className="h-3 w-3" />
+              <span>working…</span>
             </div>
           )}
-        </>
+
+          {runState === 'done' && (
+            <div className="mt-2 font-semibold" style={{ color: '#4ade80' }}>
+              ✓ Done — {updatedCount} {updatedCount === 1 ? 'brewery' : 'breweries'} updated
+            </div>
+          )}
+        </div>
       )}
     </div>
   )
@@ -206,7 +186,6 @@ function LogLine({ event }: { event: SocialFillEvent }) {
     )
   }
 
-  // type === 'text'
   const level = event.level ?? 'normal'
   const color =
     level === 'muted' ? '#888' :
