@@ -27,9 +27,9 @@ export const CITY_CONFIG: Record<string, { name: string; lat?: number; lng?: num
   denver: { name: 'Denver, CO', lat: 39.739, lng: -104.990, timezone: 'America/Denver' },
   'castle-rock': { name: 'Castle Rock, CO', lat: 39.372, lng: -104.856, timezone: 'America/Denver' },
   // Pacific Northwest
-  'portland-or': { name: 'Portland, OR', lat: 45.505, lng: -122.675, timezone: 'America/Los_Angeles' },
+  portland: { name: 'Portland, OR', lat: 45.505, lng: -122.675, timezone: 'America/Los_Angeles' },
   seattle: { name: 'Seattle, WA', lat: 47.606, lng: -122.332, timezone: 'America/Los_Angeles' },
-  'bend-or': { name: 'Bend, OR', lat: 44.058, lng: -121.315, timezone: 'America/Los_Angeles' },
+  bend: { name: 'Bend, OR', lat: 44.058, lng: -121.315, timezone: 'America/Los_Angeles' },
   // California
   'san-diego': { name: 'San Diego, CA', lat: 32.716, lng: -117.161, timezone: 'America/Los_Angeles' },
   // Mountain West
@@ -47,7 +47,7 @@ export const CITY_CONFIG: Record<string, { name: string; lat?: number; lng?: num
   tampa: { name: 'Tampa, FL', lat: 27.951, lng: -82.457, timezone: 'America/New_York' },
   // Mid-Atlantic & Northeast
   philadelphia: { name: 'Philadelphia, PA', lat: 39.953, lng: -75.165, timezone: 'America/New_York' },
-  'baltimore-md': { name: 'Baltimore, MD', lat: 39.290, lng: -76.612, timezone: 'America/New_York' },
+  baltimore: { name: 'Baltimore, MD', lat: 39.290, lng: -76.612, timezone: 'America/New_York' },
   boston: { name: 'Boston, MA', lat: 42.360, lng: -71.059, timezone: 'America/New_York' },
   'burlington-vt': { name: 'Burlington, VT', lat: 44.476, lng: -73.212, timezone: 'America/New_York' },
   'mystic-ct': { name: 'Mystic, CT', lat: 41.354, lng: -71.967, timezone: 'America/New_York' },
@@ -77,9 +77,9 @@ export const REGION_LINK_ORDER: string[] = [
   'denver',
   'castle-rock',
   // Pacific Northwest
-  'portland-or',
+  'portland',
   'seattle',
-  'bend-or',
+  'bend',
   // California
   'san-diego',
   // Mountain West
@@ -97,7 +97,7 @@ export const REGION_LINK_ORDER: string[] = [
   'tampa',
   // Mid-Atlantic & Northeast
   'philadelphia',
-  'baltimore-md',
+  'baltimore',
   'boston',
   'burlington-vt',
   'mystic-ct',
