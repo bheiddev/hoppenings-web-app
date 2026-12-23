@@ -881,30 +881,6 @@ export function BreweryAdminDetails({
 
         <ImagePreview src={brewery.image_url} label="Brewery image" fullWidth />
 
-        {brewery.description ? (
-          <p className="text-sm leading-relaxed" style={{ color: Colors.textSecondary }}>
-            {brewery.description}
-          </p>
-        ) : null}
-
-        {amenities.length > 0 ? (
-          <div className="flex flex-wrap gap-2">
-            {amenities.map((a) => (
-              <span
-                key={a.key}
-                className="text-xs px-2 py-1 border"
-                style={{
-                  borderColor: Colors.dividerLight,
-                  color: Colors.textDark,
-                  backgroundColor: Colors.surfaceLight,
-                }}
-              >
-                {a.label}
-              </span>
-            ))}
-          </div>
-        ) : null}
-
         <div>
           <p
             className="text-xs font-semibold uppercase tracking-wide mb-1.5"
