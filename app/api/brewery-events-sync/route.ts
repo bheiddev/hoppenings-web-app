@@ -24,7 +24,7 @@ import { fillMissingDescriptions } from './sources/_enrich'
 
 export const maxDuration = 120
 
-const ANTHROPIC_TYPES = new Set<SourceConfig['type']>(['ical', 'tribe', 'tribe-rss', 'html-page', 'google-calendar', 'elfsight', 'wix-ssr', 'popmenu'])
+const ANTHROPIC_TYPES = new Set<SourceConfig['type']>(['ical', 'tribe', 'tribe-rss', 'html-page', 'google-calendar', 'elfsight', 'wix-ssr', 'popmenu', 'squarespace'])
 
 export async function POST(req: NextRequest) {
   const token = req.headers.get('authorization')?.split(' ')[1]
