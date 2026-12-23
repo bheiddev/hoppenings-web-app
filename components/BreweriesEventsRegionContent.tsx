@@ -106,16 +106,17 @@ export function BreweriesEventsRegionContent({
     a.brewery.name.localeCompare(b.brewery.name)
   )
 
-  // Collect all crawler controls for this region up front
-  const regionCrawlers = sorted.flatMap(({ brewery }) => {
-    const items: React.ReactNode[] = []
+  // Collect crawler controls split into Goat Patch and all others
+  const goatPatchCrawlers: React.ReactNode[] = []
+  const otherCrawlers: React.ReactNode[] = []
+  for (const { brewery } of sorted) {
     const crawlerConfig = BREWERY_CRAWLERS[brewery.id]
     const isGoatPatch = brewery.name.toLowerCase().includes('goat patch')
     const goatPatchLocationHint = isGoatPatch
       ? (brewery.name.match(/\(([^)]+)\)/)?.[1] ?? brewery.location ?? brewery.name)
       : null
     if (crawlerConfig) {
-      items.push(
+      const node = (
         <EventSyncControl
           key={`crawler-${brewery.id}`}
           breweryId={brewery.id}
@@ -124,9 +125,11 @@ export function BreweriesEventsRegionContent({
           description={`Fetches upcoming events from the ${crawlerConfig.type} source and adds new ones. Already-added events are skipped.`}
         />
       )
+      if (isGoatPatch) goatPatchCrawlers.push(node)
+      else otherCrawlers.push(node)
     }
     if (isGoatPatch && goatPatchLocationHint) {
-      items.push(
+      goatPatchCrawlers.push(
         <EventSyncControl
           key={`goatpatch-${brewery.id}`}
           breweryId={brewery.id}
@@ -136,8 +139,8 @@ export function BreweriesEventsRegionContent({
         />
       )
     }
-    return items
-  })
+  }
+  const hasCrawlers = goatPatchCrawlers.length > 0 || otherCrawlers.length > 0
 
   return (
     <div className="space-y-10">
@@ -152,7 +155,7 @@ export function BreweriesEventsRegionContent({
 
       {hideAddBrewery ? null : <AddBreweryControl regionLabel={regionLabel} />}
 
-      {!hideTechnicalIds && regionCrawlers.length > 0 && (
+      {!hideTechnicalIds && hasCrawlers && (
         <div className="space-y-3">
           <h3
             className="text-sm font-semibold uppercase tracking-widest"
@@ -160,9 +163,16 @@ export function BreweriesEventsRegionContent({
           >
             Website Crawlers
           </h3>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
-            {regionCrawlers}
-          </div>
+          {goatPatchCrawlers.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
+              {goatPatchCrawlers}
+            </div>
+          )}
+          {otherCrawlers.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
+              {otherCrawlers}
+            </div>
+          )}
         </div>
       )}
 
