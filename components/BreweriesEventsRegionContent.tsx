@@ -59,8 +59,8 @@ const BREWERY_CRAWLERS: Record<string, SourceConfig> = {
   },
   // Bristol Brewing Company (Colorado Springs)
   '3d0bd190-4af7-48c7-8609-f63b9e08abe8': {
-    type: 'tribe-rss',
-    siteBase: 'https://www.bristolbrewing.com',
+    type: 'tribe',
+    pageUrl: 'https://www.bristolbrewing.com/events/',
   },
   // Voodoo Brewing Co. – Colorado Springs
   '7da27d75-842c-4990-9085-3fdb4faaea41': {
