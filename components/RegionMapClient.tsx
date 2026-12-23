@@ -137,6 +137,7 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
   const [isDragging, setIsDragging] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const dragActive = useRef(false)         // true once DRAG_THRESHOLD is exceeded
+  const pointerIsDown = useRef(false)      // true only while left button is held on this element
   const pointerDownAt = useRef({ x: 0, y: 0 })
   const lastPointer = useRef({ x: 0, y: 0 })
   const lastPinchDist = useRef<number | null>(null)
@@ -145,6 +146,7 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
   // Release drag if pointer is lifted anywhere on the page
   useEffect(() => {
     const onUp = () => {
+      pointerIsDown.current = false
       dragActive.current = false
       setIsDragging(false)
     }
@@ -171,12 +173,15 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
 
   const onPointerDown = useCallback((e: React.PointerEvent) => {
     if (e.button !== 0) return
+    pointerIsDown.current = true
     dragActive.current = false
     pointerDownAt.current = { x: e.clientX, y: e.clientY }
     lastPointer.current = { x: e.clientX, y: e.clientY }
   }, [])
 
   const onPointerMove = useCallback((e: React.PointerEvent) => {
+    // Ignore movement unless a pointer-down on this element is active
+    if (!pointerIsDown.current) return
     // Only activate drag once pointer has moved past the threshold
     if (!dragActive.current) {
       const dist = Math.hypot(
@@ -197,6 +202,7 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
   }, [])
 
   const onPointerUp = useCallback(() => {
+    pointerIsDown.current = false
     dragActive.current = false
     setIsDragging(false)
   }, [])
