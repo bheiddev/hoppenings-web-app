@@ -281,7 +281,12 @@ export function BreweriesEventsRegionContent({
                   {!hideProposed ? (
                     <div className="min-w-0">
                       <ProposedBeerReleasesTable
-                        proposed={proposedBeerReleases}
+                        proposed={proposedBeerReleases.filter((p) => {
+                          if (!p.release_date) return true
+                          const cutoff = new Date()
+                          cutoff.setDate(cutoff.getDate() - 7)
+                          return new Date(p.release_date) >= cutoff
+                        })}
                         title="Proposed beers (proposed_beer_releases)"
                       />
                     </div>
