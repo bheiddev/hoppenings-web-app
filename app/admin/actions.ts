@@ -1132,10 +1132,11 @@ export async function upsertBreweryHours(breweryId: string, hours: BreweryHoursP
  * Deletion order (child tables first, to satisfy FK constraints):
  *   1. brewery_hours          — no cascade defined
  *   2. events_base            — no cascade defined (brewery_id NOT NULL)
- *   3. beer_releases_base     — no cascade defined (brewery_id NOT NULL)
- *   4. food_trucks            — no cascade defined
- *   5. profile_staff_breweries — many-to-many join; cascade unclear
- *   6. profiles.staff_brewery_id — nullify staff link
+ *   3. proposed_events        — no cascade defined (brewery_id NOT NULL)
+ *   4. beer_releases_base     — no cascade defined (brewery_id NOT NULL)
+ *   5. food_trucks            — no cascade defined
+ *   6. profile_staff_breweries — many-to-many join; cascade unclear
+ *   7. profiles.staff_brewery_id — nullify staff link
  *   8. breweries              — Postgres CASCADE handles the rest:
  *                                push_notification_requests, brewery_admin_branding,
  *                                happy_hour_deals, social_posts.owner_brewery_id (SET NULL),
@@ -1160,21 +1161,28 @@ export async function deleteBrewery(breweryId: string) {
     .eq('brewery_id', breweryId)
   if (eventsErr) return { ok: false as const, error: `events_base: ${eventsErr.message}` }
 
-  // 3. beer_releases_base (primary brewery only; brewery_id2/3 are nullable and left intact)
+  // 3. proposed_events
+  const { error: proposedEventsErr } = await admin!
+    .from('proposed_events')
+    .delete()
+    .eq('brewery_id', breweryId)
+  if (proposedEventsErr) return { ok: false as const, error: `proposed_events: ${proposedEventsErr.message}` }
+
+  // 4. beer_releases_base (primary brewery only; brewery_id2/3 are nullable and left intact)
   const { error: releasesErr } = await admin!
     .from('beer_releases_base')
     .delete()
     .eq('brewery_id', breweryId)
   if (releasesErr) return { ok: false as const, error: `beer_releases_base: ${releasesErr.message}` }
 
-  // 4. food_trucks
+  // 5. food_trucks
   const { error: foodTrucksErr } = await admin!
     .from('food_trucks')
     .delete()
     .eq('brewery_id', breweryId)
   if (foodTrucksErr) return { ok: false as const, error: `food_trucks: ${foodTrucksErr.message}` }
 
-  // 5. profile_staff_breweries (many-to-many)
+  // 6. profile_staff_breweries (many-to-many)
   const { error: staffBreweriesErr } = await admin!
     .from('profile_staff_breweries')
     .delete()
@@ -1188,7 +1196,7 @@ export async function deleteBrewery(breweryId: string) {
     .eq('staff_brewery_id', breweryId)
   if (profilesErr) return { ok: false as const, error: `profiles: ${profilesErr.message}` }
 
-  // 8. Delete the brewery (Postgres CASCADE handles push_notification_requests,
+  // 8. Delete the brewery (Postgres CASCADE handles the rest) (Postgres CASCADE handles push_notification_requests,
   //    brewery_admin_branding, happy_hour_deals; SET NULL handles social_posts,
   //    proposed_beer_releases)
   const { error: breweryErr } = await admin!

@@ -11,7 +11,6 @@ import { ProposedBeerReleasesTable } from '@/components/ProposedBeerReleasesTabl
 import { BeerReleasesTableWithActions } from '@/components/BeerReleasesTableWithActions'
 import { FoodTrucksTableWithActions } from '@/components/FoodTrucksTableWithActions'
 import { HappyHourDealsTableWithActions } from '@/components/HappyHourDealsTableWithActions'
-import { GoatPatchOnTapControl } from '@/components/admin/GoatPatchOnTapControl'
 import { EventSyncControl } from '@/components/admin/EventSyncControl'
 import type { SourceConfig } from '@/lib/crawlerTypes'
 
@@ -127,8 +126,6 @@ export function BreweriesEventsRegionContent({
     const goatPatchLocationHint = isGoatPatch
       ? (brewery.name.match(/\(([^)]+)\)/)?.[1] ?? brewery.location ?? brewery.name)
       : null
-    const isGoatPatchLincoln = isGoatPatch && brewery.name.toLowerCase().includes('lincoln')
-
     if (crawlerConfig) {
       items.push(
         <EventSyncControl
@@ -150,9 +147,6 @@ export function BreweriesEventsRegionContent({
           description={`Fetches events and food trucks from Squarespace for ${goatPatchLocationHint}. Already-added entries are skipped.`}
         />
       )
-    }
-    if (isGoatPatchLincoln) {
-      items.push(<GoatPatchOnTapControl key={`goatpatch-tap-${brewery.id}`} breweryId={brewery.id} />)
     }
     return items
   })
