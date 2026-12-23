@@ -37,6 +37,28 @@ function extractTruckName(title: string): string {
     || title.trim()
 }
 
+/**
+ * Clean up Squarespace event descriptions:
+ * - Ensure a space follows sentence-ending punctuation before the next word
+ * - If more than one sentence ends in "!", convert all but the last to "."
+ */
+function cleanDescription(text: string): string {
+  // Add missing space after .!? when immediately followed by a capital letter or digit
+  let cleaned = text.replace(/([.!?])([A-Z0-9])/g, '$1 $2')
+
+  // Count exclamation-point sentence endings
+  const exclamCount = (cleaned.match(/!/g) ?? []).length
+  if (exclamCount > 1) {
+    let seen = 0
+    cleaned = cleaned.replace(/!/g, (match) => {
+      seen++
+      return seen < exclamCount ? '.' : match
+    })
+  }
+
+  return cleaned
+}
+
 function extractCost(text: string): number | null {
   const m = text.match(/\$\s*(\d+(?:\.\d{2})?)/)
   return m ? parseFloat(m[1]) : null
@@ -108,7 +130,8 @@ async function fetchEventDetail(
     const item = (json?.item as Record<string, unknown> | undefined) ?? json
     const rawBody = typeof item?.body === 'string' ? item.body : ''
     const ticketUrl = extractTicketUrl(rawBody)
-    const description = stripHtml(rawBody) || null
+    const rawDescription = stripHtml(rawBody) || null
+    const description = rawDescription ? cleanDescription(rawDescription) : null
     const cost = description ? extractCost(description) : null
     return { description, cost, ticketUrl }
   } catch {

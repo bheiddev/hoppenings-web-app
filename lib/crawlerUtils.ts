@@ -180,7 +180,8 @@ export function stripHtml(html: string): string | null {
     html
       .replace(/<style[\s\S]*?<\/style>/gi, '')
       .replace(/<script[\s\S]*?<\/script>/gi, '')
-      .replace(/<br\s*\/?>/gi, ' ')
+      // Block-level and line-break elements → space so sentences don't merge
+      .replace(/<\/?(p|div|li|ul|ol|h[1-6]|section|article|blockquote|br)[^>]*>/gi, ' ')
       .replace(/<[^>]+>/g, '')
       .replace(/\s+/g, ' ')
       .trim()
