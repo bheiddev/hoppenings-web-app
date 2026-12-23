@@ -102,6 +102,12 @@ export type CouponsTapTrackersSummary = {
   /** Active trackers at 0–3 visits (not yet completed). */
   tapTrackersInProgress: number
   activeEnrollments: number
+  /** Unique users with at least one pour_contest_run (any status). */
+  uniqueUsersStarted: number
+  /** Active trackers with exactly 2 visits counted. */
+  trackersAt2Visits: number
+  /** Active trackers with exactly 3 visits counted. */
+  trackersAt3Visits: number
 }
 
 export type CouponsTapTrackersResult = {
@@ -181,6 +187,9 @@ const emptySummary = (): CouponsTapTrackersSummary => ({
   uniqueUsersTapTrackerCouponAwarded: 0,
   tapTrackersInProgress: 0,
   activeEnrollments: 0,
+  uniqueUsersStarted: 0,
+  trackersAt2Visits: 0,
+  trackersAt3Visits: 0,
 })
 
 function isOneDollarOfferLabel(label: string | null | undefined): boolean {
@@ -380,6 +389,13 @@ export function sliceCouponsTapTrackersResult(
       return r.visitsCounted >= 0 && r.visitsCounted <= 3
     }).length,
     activeEnrollments: enrollments.filter((e) => e.active).length,
+    uniqueUsersStarted: new Set(tapTrackers.map((r) => r.userId).filter(Boolean)).size,
+    trackersAt2Visits: tapTrackers.filter(
+      (r) => r.status === 'active' && r.visitsCounted === 2
+    ).length,
+    trackersAt3Visits: tapTrackers.filter(
+      (r) => r.status === 'active' && r.visitsCounted === 3
+    ).length,
   }
 
   const tapTrackerLast90Days = buildTapTrackerLast90Chart(
@@ -642,6 +658,16 @@ export async function getCouponsTapTrackersOverview(
       const visits = Number(r.visits_counted) || 0
       return visits >= 0 && visits <= 3
     }).length
+
+    summary.uniqueUsersStarted = new Set(
+      runs.map((r) => r.user_id as string).filter(Boolean)
+    ).size
+    summary.trackersAt2Visits = runs.filter(
+      (r) => (r.status as string) === 'active' && Number(r.visits_counted) === 2
+    ).length
+    summary.trackersAt3Visits = runs.filter(
+      (r) => (r.status as string) === 'active' && Number(r.visits_counted) === 3
+    ).length
 
     const userIdsWithCoupon = new Set<string>()
     const userIdsRedeemed = new Set<string>()

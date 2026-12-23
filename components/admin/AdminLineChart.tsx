@@ -13,11 +13,18 @@ type Props = {
 
 function niceMax(raw: number): number {
   if (raw <= 0) return 4
-  const padded = raw * 1.1
+  const padded = raw * 1.05
   const magnitude = 10 ** Math.floor(Math.log10(padded))
   const normalized = padded / magnitude
   const nice =
-    normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10
+    normalized <= 1 ? 1 :
+    normalized <= 2 ? 2 :
+    normalized <= 3 ? 3 :
+    normalized <= 4 ? 4 :
+    normalized <= 5 ? 5 :
+    normalized <= 6 ? 6 :
+    normalized <= 7 ? 7 :
+    normalized <= 8 ? 8 : 10
   return Math.max(4, Math.ceil(nice * magnitude))
 }
 

@@ -1021,6 +1021,21 @@ export function CouponsTapTrackersSection({
           value={summary.oneDollarCouponsRedeemed.toLocaleString()}
           hint="Starter $1-off redemptions"
         />
+        <StatCard
+          label="People started"
+          value={summary.uniqueUsersStarted.toLocaleString()}
+          hint="Unique users with any tap tracker"
+        />
+        <StatCard
+          label="At 2 visits"
+          value={summary.trackersAt2Visits.toLocaleString()}
+          hint="Active trackers with 2 visits"
+        />
+        <StatCard
+          label="At 3 visits"
+          value={summary.trackersAt3Visits.toLocaleString()}
+          hint="Active trackers with 3 visits"
+        />
       </div>
 
       <AdminLineChart
