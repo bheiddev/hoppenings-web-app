@@ -75,13 +75,7 @@ function LightReleaseRow({
           <span className="relative mt-0.5 h-20 w-32 shrink-0 overflow-hidden sm:h-24 sm:w-40">
             <Image src={imageUrl} alt="" fill className="object-cover" sizes="160px" />
           </span>
-        ) : (
-          <span
-            className="mt-0.5 h-20 w-32 shrink-0 sm:h-24 sm:w-40"
-            style={{ backgroundColor: Colors.surfaceLight }}
-            aria-hidden
-          />
-        )}
+        ) : null}
         <span className="min-w-0 flex-1">
           <span
             className="block text-lg font-bold uppercase tracking-wide sm:text-xl"

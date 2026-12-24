@@ -1,13 +1,13 @@
 'use client'
 
 import Image from 'next/image'
+import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { PoshCta } from '@/components/PoshPageShell'
 import { Colors } from '@/lib/colors'
 
 const BENEFITS = [
-  { title: "Tonight’s Events", detail: "Live music, trivia, food trucks, and taproom happenings near you." },
-  { title: "New Beer Releases", detail: "Know what’s pouring before you walk in." },
+  { title: "Tonight's Events", detail: "Live music, trivia, food trucks, and taproom happenings near you." },
+  { title: "New Beer Releases", detail: "Know what's pouring before you walk in." },
   { title: "The Full Brewery Experience", detail: "Happy hours, deals, and everything on tap." },
 ]
 
@@ -36,7 +36,7 @@ export function HoppeningsAppPromo({ region }: { region: string }) {
   }, [expanded])
 
   return (
-    <section className="mb-10 border-t border-white/10 pt-12 flex flex-col items-end">
+    <section className="mb-10 border-t border-white/10 pt-12 flex flex-col items-start">
       <p
         className="mb-3 text-[11px] font-semibold uppercase tracking-[0.28em] sm:text-xs"
         style={{ color: Colors.accent, fontFamily: 'var(--font-be-vietnam-pro)' }}
@@ -47,13 +47,13 @@ export function HoppeningsAppPromo({ region }: { region: string }) {
         className="mb-4 max-w-2xl text-2xl font-bold uppercase tracking-wide sm:text-4xl"
         style={{ color: Colors.textOnDark, fontFamily: 'var(--font-fjalla-one)' }}
       >
-        Everything Hoppening across {region} in your pocket
+        Everything Hoppening in your pocket
       </h2>
       <p
         className="mb-10 max-w-xl text-base leading-relaxed"
         style={{ color: 'rgba(249, 247, 242, 0.75)', fontFamily: 'var(--font-be-vietnam-pro)' }}
       >
-        Download Hoppenings for taproom events, beer releases, and what’s on tonight — powered by the
+        Download Hoppenings for taproom events, beer releases, and what&apos;s on tonight — powered by the
         same data you see here.
       </p>
 
@@ -78,13 +78,27 @@ export function HoppeningsAppPromo({ region }: { region: string }) {
             ))}
           </ul>
 
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <PoshCta href={APP_STORE_URL} external>
-              App Store
-            </PoshCta>
-            <PoshCta href={PLAY_STORE_URL} external>
-              Google Play
-            </PoshCta>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Link href={APP_STORE_URL} target="_blank" rel="noopener noreferrer" className="hover:opacity-80 transition-opacity">
+              <Image
+                src="/AppleAppStore.png"
+                alt="Download on the App Store"
+                width={120}
+                height={40}
+                className="h-8 w-auto"
+                unoptimized
+              />
+            </Link>
+            <Link href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer" className="hover:opacity-80 transition-opacity">
+              <Image
+                src="/googleplaytan.png"
+                alt="Get it on Google Play"
+                width={135}
+                height={40}
+                className="h-8 w-auto"
+                unoptimized
+              />
+            </Link>
           </div>
         </div>
 

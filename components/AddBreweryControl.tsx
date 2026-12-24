@@ -8,6 +8,7 @@ import { BreweryFormModal } from '@/components/BreweryFormModal'
 import { BreweryAgentControl } from '@/components/admin/BreweryAgentControl'
 import { SocialFillControl } from '@/components/admin/SocialFillControl'
 import { NormalizeLocationsControl } from '@/components/admin/NormalizeLocationsControl'
+import { BulkHoursSyncControl } from '@/components/admin/BulkHoursSyncControl'
 
 /**
  * Region-scoped create panel — three-column grid with Add brewery,
@@ -19,7 +20,7 @@ export function AddBreweryControl({ regionLabel }: { regionLabel: string }) {
 
   return (
     <>
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4 items-start">
         {/* Col 1: Manual add */}
         <div
           className="border rounded-lg p-4 space-y-3"
@@ -51,6 +52,9 @@ export function AddBreweryControl({ regionLabel }: { regionLabel: string }) {
 
         {/* Col 4: Normalize location labels */}
         <NormalizeLocationsControl regionLabel={regionLabel} />
+
+        {/* Col 5: Bulk sync hours from Google */}
+        <BulkHoursSyncControl regionLabel={regionLabel} />
       </div>
 
       {open ? (

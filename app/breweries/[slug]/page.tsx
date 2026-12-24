@@ -474,7 +474,7 @@ export default async function BreweryDetailPage({ params }: { params: Promise<{ 
                 className="mb-6 text-2xl font-bold uppercase tracking-wide sm:text-3xl"
                 style={{ color: Colors.primary, fontFamily: 'var(--font-fjalla-one)' }}
               >
-                New Beer Releases
+                Seasonal Beer Releases
               </h2>
               <ReleaseSectionsList
                 releases={releases}
