@@ -14,10 +14,7 @@ import { EventSyncControl } from '@/components/admin/EventSyncControl'
 import { CrawlerDiscoveryControl } from '@/components/admin/CrawlerDiscoveryControl'
 import { BeerReleaseDiscoveryControl } from '@/components/admin/BeerReleaseDiscoveryControl'
 import type { SourceConfig } from '@/lib/crawlerTypes'
-
-/** UUID → crawler source config for breweries with known crawlers. */
-const BREWERY_CRAWLERS: Record<string, SourceConfig> = {
-}
+import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
 
 /** Squarespace config for Goat Patch Brewing (all locations share one collection). */
 function goatPatchConfig(locationHint: string): SourceConfig {
@@ -42,7 +39,7 @@ interface BreweriesEventsRegionContentProps {
   hideProposed?: boolean
 }
 
-export function BreweriesEventsRegionContent({
+export async function BreweriesEventsRegionContent({
   regionBreweries,
   sectionHeading,
   regionLabel,
@@ -54,11 +51,29 @@ export function BreweriesEventsRegionContent({
     a.brewery.name.localeCompare(b.brewery.name)
   )
 
+  // Load saved crawler configs from DB (skip for staff views — not needed)
+  const crawlerConfigs: Record<string, SourceConfig> = {}
+  if (!hideTechnicalIds && sorted.length > 0) {
+    const db = getSupabaseAdmin()
+    if (db) {
+      const breweryIds = sorted.map(r => r.brewery.id)
+      const { data } = await db
+        .from('brewery_crawler_configs')
+        .select('brewery_id, config')
+        .in('brewery_id', breweryIds)
+        .eq('config_type', 'events')
+        .eq('enabled', true)
+      for (const row of data ?? []) {
+        crawlerConfigs[row.brewery_id as string] = row.config as SourceConfig
+      }
+    }
+  }
+
   // Collect crawler controls split into Goat Patch and all others
   const goatPatchCrawlers: React.ReactNode[] = []
   const otherCrawlers: React.ReactNode[] = []
   for (const { brewery } of sorted) {
-    const crawlerConfig = BREWERY_CRAWLERS[brewery.id]
+    const crawlerConfig = crawlerConfigs[brewery.id]
     const isGoatPatch = brewery.name.toLowerCase().includes('goat patch')
     const goatPatchLocationHint = isGoatPatch
       ? (brewery.name.match(/\(([^)]+)\)/)?.[1] ?? brewery.location ?? brewery.name)
@@ -142,6 +157,10 @@ export function BreweriesEventsRegionContent({
             foodTrucks,
             happyHourDeals,
           }) => {
+            const crawlerConfig = crawlerConfigs[brewery.id]
+            const isGoatPatch = brewery.name.toLowerCase().includes('goat patch')
+            const hasSavedConfig = Boolean(crawlerConfig) || isGoatPatch
+
             return (
               <div
                 key={brewery.id}
@@ -165,7 +184,7 @@ export function BreweriesEventsRegionContent({
 
                 {!hideTechnicalIds && brewery.website && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-2xl">
-                    {!BREWERY_CRAWLERS[brewery.id] && !brewery.name.toLowerCase().includes('goat patch') && (
+                    {!hasSavedConfig && (
                       <CrawlerDiscoveryControl
                         breweryId={brewery.id}
                         breweryName={brewery.name}

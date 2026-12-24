@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { Colors } from '@/lib/colors'
 import { AdminButton, AdminSpinner } from '@/components/breweriesEventsAdminButtons'
 import { supabase } from '@/lib/supabase'
@@ -32,11 +33,14 @@ interface Props {
 }
 
 export function BeerReleaseDiscoveryControl({ breweryId, breweryName, websiteUrl }: Props) {
+  const router = useRouter()
   const [runState, setRunState] = useState<RunState>('idle')
   const [logs, setLogs] = useState<LogLine[]>([])
   const [result, setResult] = useState<ConfigFound | null>(null)
   const [failureMsg, setFailureMsg] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [saveError, setSaveError] = useState<string | null>(null)
   const logContainerRef = useRef<HTMLDivElement>(null)
   const nextId = useRef(0)
 
@@ -125,6 +129,45 @@ export function BeerReleaseDiscoveryControl({ breweryId, breweryName, websiteUrl
     setFailureMsg(null)
     setRunState('idle')
     setCopied(false)
+    setSaveState('idle')
+    setSaveError(null)
+  }
+
+  async function handleSave() {
+    if (!result) return
+    setSaveState('saving')
+    setSaveError(null)
+
+    const { data: { session } } = await supabase.auth.getSession()
+    if (!session?.access_token) {
+      setSaveState('error')
+      setSaveError('Not authenticated. Please sign in.')
+      return
+    }
+
+    try {
+      const res = await fetch('/api/brewery-crawler-configs', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ breweryId, configType: 'releases', config: result.config }),
+      })
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
+        setSaveState('error')
+        setSaveError(err.error ?? `HTTP ${res.status}`)
+        return
+      }
+
+      setSaveState('saved')
+      router.refresh()
+    } catch (err) {
+      setSaveState('error')
+      setSaveError(String(err))
+    }
   }
 
   function configSnippet(): string {
@@ -217,25 +260,12 @@ export function BeerReleaseDiscoveryControl({ breweryId, breweryName, websiteUrl
         </div>
       )}
 
-      {/* Success: show config to copy + sample beers */}
+      {/* Success: save or copy config */}
       {runState === 'success' && result && (
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold" style={{ color: Colors.success }}>
-              ✓ Config found — {result.beersFound} beer{result.beersFound !== 1 ? 's' : ''} confirmed
-            </p>
-            <button
-              onClick={handleCopy}
-              className="text-xs px-2 py-1 rounded border font-mono"
-              style={{
-                borderColor: Colors.dividerLight,
-                color: copied ? Colors.success : Colors.textSecondary,
-                backgroundColor: Colors.surfaceLight,
-              }}
-            >
-              {copied ? 'Copied!' : 'Copy'}
-            </button>
-          </div>
+          <p className="text-xs font-semibold" style={{ color: Colors.success }}>
+            ✓ Config found — {result.beersFound} beer{result.beersFound !== 1 ? 's' : ''} confirmed
+          </p>
           {result.sampleBeers.length > 0 && (
             <ul className="text-xs space-y-0.5" style={{ color: Colors.textSecondary }}>
               {result.sampleBeers.map((b, i) => (
@@ -247,28 +277,50 @@ export function BeerReleaseDiscoveryControl({ breweryId, breweryName, websiteUrl
               ))}
             </ul>
           )}
-          <pre
-            className="text-xs font-mono rounded border overflow-x-auto"
-            style={{
-              borderColor: Colors.dividerLight,
-              backgroundColor: '#1A1A1A',
-              color: '#d4d4d4',
-              padding: '10px 12px',
-              whiteSpace: 'pre-wrap',
-              wordBreak: 'break-all',
-            }}
-          >
-            {configSnippet()}
-          </pre>
+          <div className="flex flex-wrap items-center gap-2">
+            <AdminButton
+              variant="add"
+              loading={saveState === 'saving'}
+              disabled={saveState === 'saving' || saveState === 'saved'}
+              onClick={handleSave}
+            >
+              {saveState === 'saved' ? '✓ Saved' : saveState === 'saving' ? 'Saving…' : 'Save & Activate'}
+            </AdminButton>
+            <button
+              onClick={handleCopy}
+              className="text-xs px-2 py-1 rounded border font-mono"
+              style={{
+                borderColor: Colors.dividerLight,
+                color: copied ? Colors.success : Colors.textSecondary,
+                backgroundColor: Colors.surfaceLight,
+              }}
+            >
+              {copied ? 'Copied!' : 'Copy snippet'}
+            </button>
+          </div>
+          {saveError && (
+            <p className="text-xs" style={{ color: Colors.error }}>{saveError}</p>
+          )}
+          {saveState !== 'saved' && (
+            <pre
+              className="text-xs font-mono rounded border overflow-x-auto"
+              style={{
+                borderColor: Colors.dividerLight,
+                backgroundColor: '#1A1A1A',
+                color: '#d4d4d4',
+                padding: '10px 12px',
+                whiteSpace: 'pre-wrap',
+                wordBreak: 'break-all',
+              }}
+            >
+              {configSnippet()}
+            </pre>
+          )}
           {result.notes && (
             <p className="text-xs" style={{ color: Colors.textMuted }}>
               {result.notes}
             </p>
           )}
-          <p className="text-xs" style={{ color: Colors.textMuted }}>
-            Copy the snippet above and paste it into{' '}
-            <span className="font-mono">BREWERY_RELEASE_CRAWLERS</span>.
-          </p>
         </div>
       )}
 

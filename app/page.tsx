@@ -140,7 +140,6 @@ export default async function Home() {
       {/* Map — slightly inset so it doesn't bleed to every edge */}
       <div
         className="absolute inset-[5%] overflow-hidden rounded-lg"
-        style={{ backgroundColor: Colors.background }}
       >
         <RegionMapClient pins={regionPins} className="h-full w-full" />
       </div>

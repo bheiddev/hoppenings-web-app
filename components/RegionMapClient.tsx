@@ -262,7 +262,7 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
                     <Geography
                       key={geo.rsmKey}
                       geography={geo}
-                      fill="rgba(58, 21, 21, 0.06)"
+                      fill={Colors.background}
                       stroke="none"
                       style={{ outline: 'none' }}
                     />
