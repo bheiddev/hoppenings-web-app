@@ -40,9 +40,14 @@ async function toolFetchUrl(url: string, asJson: boolean) {
       return { url, status: res.status, contentType, body: full.slice(0, 20_000) }
     }
 
-    // Always include the page header (navigation links live here), then the
-    // most event-rich region if it's deeper in the document.
-    const header = full.slice(0, 3_000)
+    // If the page is HTML, prefer content after <body> to avoid CSS-heavy <head> blocks
+    // consuming the entire window (common on GoDaddy/website-builder sites).
+    const lower = full.toLowerCase()
+    const bodyTagIdx = lower.indexOf('<body')
+    const contentStart = bodyTagIdx > 0 ? bodyTagIdx : 0
+    const content = full.slice(contentStart)
+
+    const header = full.slice(0, 2_000) // keep a small nav header for link discovery
     const eventKeywords = [
       'tribe-events', 'tribe_events', 'events-list', 'eventlist', 'event-title',
       'upcoming-events', 'calendar', 'live-music', 'squarespace', 'wixsite',
@@ -50,12 +55,12 @@ async function toolFetchUrl(url: string, asJson: boolean) {
     ]
     let eventStart = -1
     for (const kw of eventKeywords) {
-      const idx = full.toLowerCase().indexOf(kw)
+      const idx = content.toLowerCase().indexOf(kw)
       if (idx !== -1) { eventStart = Math.max(0, idx - 2_000); break }
     }
-    const body = eventStart > 3_000
-      ? header + '\n<!-- ... -->\n' + full.slice(eventStart, eventStart + 12_000)
-      : full.slice(0, 15_000)
+    const body = eventStart > 0
+      ? header + '\n<!-- ... -->\n' + content.slice(eventStart, eventStart + 12_000)
+      : header + '\n<!-- ... -->\n' + content.slice(0, 13_000)
     return { url, status: res.status, contentType, body }
   } catch (err) {
     return { url, status: -1, contentType: '', body: '', error: String(err) }

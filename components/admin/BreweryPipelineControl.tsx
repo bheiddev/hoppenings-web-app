@@ -254,7 +254,8 @@ function PipelineRow({
       const reader = res.body!.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
-      let succeeded = false
+      // Tri-state: null = not yet determined, true = success, false = failed
+      let terminalResult: boolean | null = null
 
       while (true) {
         const { done, value } = await reader.read()
@@ -269,15 +270,16 @@ function PipelineRow({
             if (event.type === 'config_found') {
               setDiscoveredConfig(event.config)
               autoSave(event.config)
-              succeeded = true
+              terminalResult = true
             } else if (event.type === 'discovery_failed') {
               addLog({ type: 'error', message: event.reason })
-              setStageStatus(s => ({ ...s, [stage]: 'error' }))
+              terminalResult = false
             } else if (event.type === 'done') {
-              succeeded = true
+              // For non-discover stages, done = success
+              if (terminalResult === null) terminalResult = true
             } else if (event.type === 'error') {
               addLog(event)
-              setStageStatus(s => ({ ...s, [stage]: 'error' }))
+              terminalResult = false
             } else {
               addLog(event as SyncEvent)
             }
@@ -285,9 +287,15 @@ function PipelineRow({
         }
       }
 
-      if (succeeded) {
+      if (terminalResult === true) {
         setStageStatus(s => ({ ...s, [stage]: 'success' }))
         await refreshConfig()
+      } else {
+        // false = explicit failure, null = stream ended without terminal event (timeout/disconnect)
+        setStageStatus(s => ({ ...s, [stage]: 'error' }))
+        if (terminalResult === null) {
+          addLog({ type: 'error', message: 'Stream ended without a result — the request may have timed out.' })
+        }
       }
     } catch (err) {
       addLog({ type: 'error', message: String(err) })
