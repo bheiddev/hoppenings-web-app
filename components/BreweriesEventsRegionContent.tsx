@@ -57,6 +57,16 @@ const BREWERY_CRAWLERS: Record<string, SourceConfig> = {
     type: 'html-page',
     pageUrl: 'https://www.wishfulthinkingbeer.com/events',
   },
+  // Peaks N Pines – Tutt (Colorado Springs)
+  'bc2190af-9eeb-4b0a-9f41-22f63e7fd346': {
+    type: 'html-page',
+    pageUrl: 'https://peaksnpinesbrewery.com/colorado-springs',
+  },
+  // Peaks N Pines – Fountain
+  'ecb3a9b9-2371-4898-9c21-aba95b9f522f': {
+    type: 'html-page',
+    pageUrl: 'https://peaksnpinesbrewery.com/fountain',
+  },
   // Bristol Brewing Company (Colorado Springs)
   '3d0bd190-4af7-48c7-8609-f63b9e08abe8': {
     type: 'tribe',
