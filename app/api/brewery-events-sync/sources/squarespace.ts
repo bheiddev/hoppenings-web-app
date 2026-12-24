@@ -64,20 +64,28 @@ function extractCost(text: string): number | null {
   return m ? parseFloat(m[1]) : null
 }
 
-function extractTicketUrl(html: string): string | null {
-  const pattern = /<a\s[^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/gi
-  let match: RegExpExecArray | null
-  while ((match = pattern.exec(html)) !== null) {
-    const href = match[1]
-    const label = match[2].toLowerCase()
-    if (
-      /ticket|register|rsvp|buy|eventbrite|eventfarm|universe\.com/i.test(href) ||
-      /ticket|register|rsvp|buy now|get tickets/i.test(label)
-    ) {
-      return decodeEntities(href)
+/**
+ * Before stripping HTML, replace ticket/registration anchor tags with inline
+ * "TEXT: URL" so the link survives into the plain-text description.
+ * Non-ticket links have their tag removed but text kept.
+ * Returns the modified HTML and the first ticket URL found (for cost extraction).
+ */
+function inlineTicketLinks(html: string): { html: string; ticketUrl: string | null } {
+  let ticketUrl: string | null = null
+  const inlined = html.replace(
+    /<a\s[^>]*?href=(["'])([^"'\s>]+)\1[^>]*>([\s\S]*?)<\/a>/gi,
+    (_match, _q, href, inner) => {
+      const text = inner.replace(/<[^>]+>/g, '').trim()
+      const isTicket =
+        /ticket|register|rsvp|buy|eventbrite|eventfarm|universe\.com/i.test(href) ||
+        /ticket|register|rsvp|buy now|get tickets|ticket here|tickets here/i.test(text)
+      if (!isTicket) return text
+      const cleanHref = decodeEntities(href)
+      if (!ticketUrl) ticketUrl = cleanHref
+      return text ? `${text}: ${cleanHref}` : cleanHref
     }
-  }
-  return null
+  )
+  return { html: inlined, ticketUrl }
 }
 
 async function fetchCrumb(crumbPage: string): Promise<string | null> {
@@ -129,8 +137,8 @@ async function fetchEventDetail(
     const json = await res.json() as Record<string, unknown>
     const item = (json?.item as Record<string, unknown> | undefined) ?? json
     const rawBody = typeof item?.body === 'string' ? item.body : ''
-    const ticketUrl = extractTicketUrl(rawBody)
-    const rawDescription = stripHtml(rawBody) || null
+    const { html: inlinedBody, ticketUrl } = inlineTicketLinks(rawBody)
+    const rawDescription = stripHtml(inlinedBody) || null
     const description = rawDescription ? cleanDescription(rawDescription) : null
     const cost = description ? extractCost(description) : null
     return { description, cost, ticketUrl }
@@ -224,17 +232,14 @@ export async function fetchSquarespace(
   )
 
   const events: ParsedEvent[] = eventCandidates.map((c, i) => {
-    const { description, cost, ticketUrl } = details[i]
-    const fullDescription = ticketUrl
-      ? `Tickets: ${ticketUrl}${description ? `\n\n${description}` : ''}`
-      : description
+    const { description, cost } = details[i]
     return {
       title: c.title,
       date: c.date,
       start_time: c.start_time,
       end_time: c.end_time,
       cost: cost ?? 0,
-      description: fullDescription,
+      description,
     }
   })
 
