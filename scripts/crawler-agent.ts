@@ -396,6 +396,18 @@ Each type maps to an existing fetcher. Choose the most specific that fits.
    Detection: "wixstatic.com" in HTML AND extract_events finds events directly in the page
    If wixstatic.com is detected but extract_events finds nothing, try the Wix→iCal variant above
 
+8c. ical (JetEngine + WordPress → Google Calendar variant)
+   When: WordPress site where Tribe REST returns 404 AND "jet-engine" or "JetEngine" in page HTML
+   JetEngine renders events dynamically via Elementor — HTML scraping will NOT work. Strategy:
+   1. Fetch pages list: GET {origin}/wp-json/wp/v2/pages?per_page=20&_fields=id,slug,title,link
+   2. Find pages with "app", "events", or "food-truck" in the slug
+   3. Fetch each one's RENDERED content via REST: GET {origin}/wp-json/wp/v2/pages/{id}?_fields=content,title
+      (this returns server-rendered HTML even for dynamic Elementor pages)
+   4. Search that content for "calendar.google.com/calendar/embed?src=" — URL-decode the src param
+   5. Build iCal: https://calendar.google.com/calendar/ical/{encodeURIComponent(calendarId)}/public/basic.ics
+   6. Use type: ical, pageUrl = the app/events page URL, calendarIndex = 0
+   Multi-location chains may have one app page per location — fetch ALL of them and report each brewery separately.
+
 9. popmenu         { type, siteBase, sectionId, operationId }
    When: PopMenu-powered brewery site
    Detection: "popmenu.com" in scripts
@@ -418,9 +430,11 @@ The starting URL may be a homepage. Navigate to find the events page:
 5. For squarespace: search for "collectionId" in the HTML
 6. For google-calendar: collect ALL "calendar.google.com/calendar/embed?src=" occurrences — a brewery may embed multiple calendars; put all calendar IDs into the calendarIds array
 7. For wix sites: try extract_events first; if events are SSR-rendered use wix-ssr; if not, try the Wix→iCal pattern
-8. For elfsight: search for "elfsight" in scripts/classes
-8. Always call extract_events to verify before report_success
-9. Max 3 fetch attempts at different URLs before concluding inaccessible`
+8. For JetEngine/WordPress (Tribe 404): immediately fetch the pages list via REST API, find app/event pages,
+   fetch their CONTENT via REST (not HTML), and look for Google Calendar embeds.
+   Do NOT waste iterations scraping HTML on JetEngine sites — content is always dynamically rendered.
+9. Always call extract_events to verify before report_success (for ical: verify .ics URL returns data instead)
+10. Max 3 HTML fetch attempts at different URLs before switching to REST API strategy`
 
 // ── Agent loop ────────────────────────────────────────────────────────────────
 

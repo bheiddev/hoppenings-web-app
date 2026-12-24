@@ -290,6 +290,24 @@ AVAILABLE SOURCE TYPES:
    7. Use ical type with pageUrl = the original Wix page, calendarIndex = 0 for first calendar, 1 for second, etc.
    Note: a single Wix page may embed multiple calendars (one per brewery location).
 
+8c. ical (JetEngine + WordPress → Google Calendar variant)
+   Detection: WordPress site (wp-json available) + no Tribe Events API (tribe REST returns 404)
+   + "jet-engine" or "JetEngine" or "jet_engine" in page HTML.
+   JetEngine sites display events via dynamic Elementor listing grids that are not accessible
+   via HTML scraping or standard REST endpoints. Strategy:
+   1. Fetch the WordPress pages list: GET {origin}/wp-json/wp/v2/pages?per_page=20&_fields=id,slug,title,link
+   2. Find pages with "app", "events", or "food-truck" in the slug — these are mobile-friendly
+      event pages with simpler rendered content
+   3. For EACH promising page found, fetch its full rendered HTML via REST:
+      GET {origin}/wp-json/wp/v2/pages/{id}?_fields=content,title
+      This returns server-rendered HTML even for Elementor/JetEngine pages.
+   4. Search the rendered content for "calendar.google.com/calendar/embed?src=" — URL-decode
+      the src param to get the Google Calendar ID
+   5. Build the iCal URL: https://calendar.google.com/calendar/ical/{encodeURIComponent(id)}/public/basic.ics
+   6. Use ical type with pageUrl = the app/events page URL, calendarIndex = 0
+   Note: multi-location chains may have one app page per location, each with its own calendar.
+   Fetch ALL app/event pages to collect all calendar IDs; report each brewery separately.
+
 9. popmenu         { type, siteBase, sectionId, operationId }
    Detection: "popmenu.com" in scripts. Requires network inspection — report_failure with that suggestion.
 
@@ -309,8 +327,11 @@ CRAWLER STRATEGY (once on the events page):
 4. For tribe: always probe REST API endpoint first
 5. For google-calendar: collect ALL "calendar.google.com/calendar/embed?src=" occurrences — a brewery may embed multiple calendars; put all calendar IDs into the calendarIds array
 6. For wix sites: try extract_events first; if events are SSR-rendered use wix-ssr; if not, try the Wix→iCal pattern (see source type 8b above)
-7. Always extract_events to verify before report_success
-8. Max 3 fetch attempts at different URLs before concluding inaccessible
+7. For JetEngine/WordPress sites where Tribe returns 404: immediately fetch the pages list via REST API,
+   find app/event pages, fetch their CONTENT via REST (not HTML scrape), and look for Google Calendar embeds.
+   Do NOT waste iterations scraping HTML pages on JetEngine sites — the content is always dynamically rendered.
+8. Always extract_events to verify before report_success (skip if using ical — just verify the .ics URL returns data)
+9. Max 3 HTML fetch attempts at different URLs before switching to REST API strategy
 
 BREWERY UUID LOOKUP:
 The brewery UUID is provided in your initial message. If you need to find UUIDs for other locations of the same chain (e.g. a Parker location when you discovered the Lone Tree location), use lookup_brewery to search the database by name and optional region. Include the UUID in your report_success notes so it can be used in BREWERY_CRAWLERS.`
