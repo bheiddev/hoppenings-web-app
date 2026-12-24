@@ -3,12 +3,10 @@
 import { useEffect, useId, useMemo, useState } from 'react'
 import { Colors } from '@/lib/colors'
 import { BreweryWithData, breweryAnchorId } from '@/lib/breweriesEventsRegions'
-import { formatInstagramHref, formatInstagramLabel } from '@/lib/breweryUtils'
 import { adminVisibleEvents, shouldShowEventInAdmin } from '@/lib/utils'
 
 interface BreweriesEventsBreweryBreakdownProps {
   regionBreweries: BreweryWithData[]
-  /** Hide internal IDs (brewery staff / customer-facing admin). */
   hideIds?: boolean
   hideProposed?: boolean
 }
@@ -16,7 +14,6 @@ interface BreweriesEventsBreweryBreakdownProps {
 interface BreweryBreakdownRow {
   breweryId: string
   breweryName: string
-  instagram: string | null
   events: number
   proposed: number
   releases: number
@@ -24,99 +21,69 @@ interface BreweryBreakdownRow {
   deals: number
 }
 
+function Stat({ label, value, highlight = false }: { label: string; value: number; highlight?: boolean }) {
+  return (
+    <span className="flex items-baseline gap-0.5">
+      <span className="text-[10px] uppercase tracking-wide" style={{ color: Colors.textSecondary }}>
+        {label}
+      </span>
+      <span
+        className="text-sm font-semibold tabular-nums"
+        style={{ color: highlight ? Colors.primaryDark : Colors.textDark }}
+      >
+        {value}
+      </span>
+    </span>
+  )
+}
+
 function BreweryBreakdownEntry({
   row,
   onNavigate,
-  hideIds = false,
   hideProposed = false,
 }: {
   row: BreweryBreakdownRow
   onNavigate: () => void
-  hideIds?: boolean
   hideProposed?: boolean
 }) {
+  const needsReview = !hideProposed && (row.proposed > 0 || row.proposedBeers > 0)
+
   return (
     <div
-      className="border-b py-3 last:border-b-0"
-      style={{ borderColor: Colors.dividerLight }}
+      className="border-b py-2 last:border-b-0"
+      style={{
+        borderColor: Colors.dividerLight,
+        ...(needsReview ? { borderLeftWidth: 2, borderLeftColor: Colors.accent, paddingLeft: 8 } : {}),
+      }}
     >
-      <a
-        href={`#${breweryAnchorId(row.breweryId)}`}
-        onClick={onNavigate}
-        className="text-sm font-medium underline hover:opacity-80 leading-snug"
-        style={{ color: Colors.primaryDark }}
-      >
-        {row.breweryName}
-      </a>
-      {!hideIds ? (
-        <div
-          className="mt-0.5 truncate font-mono text-xs"
-          style={{ color: Colors.textSecondary }}
-          title="Brewery UUID"
+      <div className="flex items-center gap-1.5 leading-snug">
+        {needsReview && (
+          <span className="shrink-0 text-[8px] leading-none" style={{ color: Colors.accent }}>●</span>
+        )}
+        <a
+          href={`#${breweryAnchorId(row.breweryId)}`}
+          onClick={onNavigate}
+          className="text-sm font-medium underline hover:opacity-80"
+          style={{ color: Colors.primaryDark }}
         >
-          {row.breweryId}
-        </div>
-      ) : null}
-      <div className="mt-0.5 text-xs truncate" style={{ color: Colors.textSecondary }}>
-        {(() => {
-          const label = formatInstagramLabel(row.instagram)
-          const href = formatInstagramHref(row.instagram)
-          if (!label || !href) {
-            return <span style={{ color: Colors.textMuted }}>Instagram · Not set</span>
-          }
-          return (
-            <>
-              Instagram ·{' '}
-              <a
-                href={href}
-                target="_blank"
-                rel="noreferrer"
-                className="underline hover:opacity-80"
-                style={{ color: Colors.primaryDark }}
-                onClick={(e) => e.stopPropagation()}
-              >
-                {label}
-              </a>
-            </>
-          )
-        })()}
+          {row.breweryName}
+        </a>
       </div>
-      <div
-        className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs tabular-nums"
-        style={{ color: Colors.textDark }}
-      >
-        <span>
-          <span style={{ color: Colors.textSecondary }}>Events </span>
-          {row.events}
-        </span>
-        {!hideProposed ? (
-          <span
-            style={
-              row.proposed > 0 ? { color: Colors.primaryDark, fontWeight: 600 } : undefined
-            }
-          >
-            <span style={{ color: Colors.textSecondary, fontWeight: 400 }}>Proposed </span>
-            {row.proposed}
-          </span>
-        ) : null}
-        <span>
-          <span style={{ color: Colors.textSecondary }}>Releases </span>
-          {row.releases}
-        </span>
-        {!hideProposed ? (
-          <span
-            style={
-              row.proposedBeers > 0 ? { color: Colors.primaryDark, fontWeight: 600 } : undefined
-            }
-          >
-            <span style={{ color: Colors.textSecondary, fontWeight: 400 }}>Prop. beers </span>
-            {row.proposedBeers}
-          </span>
-        ) : null}
-        <span>
-          <span style={{ color: Colors.textSecondary }}>Deals </span>
-          {row.deals}
-        </span>
+
+      <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0">
+        {/* Live content */}
+        <Stat label="Ev" value={row.events} />
+        <Stat label="Rel" value={row.releases} />
+        <Stat label="Deals" value={row.deals} />
+
+        {/* Review items — only shown if present */}
+        {!hideProposed && (row.proposed > 0 || row.proposedBeers > 0) && (
+          <>
+            <span className="text-xs select-none" style={{ color: Colors.dividerLight }}>|</span>
+            {row.proposed > 0 && <Stat label="Prop" value={row.proposed} highlight />}
+            {row.proposedBeers > 0 && <Stat label="Beers" value={row.proposedBeers} highlight />}
+          </>
+        )}
       </div>
     </div>
   )
@@ -130,50 +97,54 @@ export function BreweriesEventsBreweryBreakdown({
   const [open, setOpen] = useState(false)
   const titleId = useId()
 
-  const rows: BreweryBreakdownRow[] = useMemo(
-    () =>
-      [...regionBreweries]
-        .sort((a, b) => a.brewery.name.localeCompare(b.brewery.name))
-        .map((row) => ({
-          breweryId: row.brewery.id,
-          breweryName: row.brewery.location?.trim()
-            ? `${row.brewery.name} · ${row.brewery.location.trim()}`
-            : row.brewery.name,
-          instagram: row.brewery.instagram ?? null,
-          events: adminVisibleEvents(row.events).length,
-          proposed: row.proposedEvents.filter((proposed) =>
-            proposed.event_date?.trim()
-              ? shouldShowEventInAdmin({
-                  event_date: proposed.event_date,
-                  is_recurring: Boolean(proposed.is_recurring),
-                  is_recurring_biweekly: Boolean(proposed.is_recurring_biweekly),
-                  is_recurring_monthly: Boolean(proposed.is_recurring_monthly),
-                })
-              : true
-          ).length,
-          releases: row.releases.length,
-          proposedBeers: row.proposedBeerReleases.filter((p) => {
-            if (!p.release_date) return true
-            const cutoff = new Date()
-            cutoff.setDate(cutoff.getDate() - 7)
-            return new Date(p.release_date) >= cutoff
-          }).length,
-          deals: row.happyHourDeals.length,
-        })),
-    [regionBreweries]
-  )
+  const rows: BreweryBreakdownRow[] = useMemo(() => {
+    const mapped = regionBreweries.map((row) => ({
+      breweryId: row.brewery.id,
+      breweryName: row.brewery.location?.trim()
+        ? `${row.brewery.name} · ${row.brewery.location.trim()}`
+        : row.brewery.name,
+      events: adminVisibleEvents(row.events).length,
+      proposed: row.proposedEvents.filter((proposed) =>
+        proposed.event_date?.trim()
+          ? shouldShowEventInAdmin({
+              event_date: proposed.event_date,
+              is_recurring: Boolean(proposed.is_recurring),
+              is_recurring_biweekly: Boolean(proposed.is_recurring_biweekly),
+              is_recurring_monthly: Boolean(proposed.is_recurring_monthly),
+            })
+          : true
+      ).length,
+      releases: row.releases.length,
+      proposedBeers: row.proposedBeerReleases.filter((p) => {
+        if (!p.release_date) return true
+        const cutoff = new Date()
+        cutoff.setDate(cutoff.getDate() - 7)
+        return new Date(p.release_date) >= cutoff
+      }).length,
+      deals: row.happyHourDeals.length,
+    }))
+
+    // Breweries needing review float to the top, then alphabetical within each group
+    return mapped.sort((a, b) => {
+      const aNeedsReview = !hideProposed && (a.proposed > 0 || a.proposedBeers > 0)
+      const bNeedsReview = !hideProposed && (b.proposed > 0 || b.proposedBeers > 0)
+      if (aNeedsReview !== bNeedsReview) return aNeedsReview ? -1 : 1
+      return a.breweryName.localeCompare(b.breweryName)
+    })
+  }, [regionBreweries, hideProposed])
+
+  const needsReviewCount = hideProposed
+    ? 0
+    : rows.filter((r) => r.proposed > 0 || r.proposedBeers > 0).length
 
   useEffect(() => {
     if (!open) return
-
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false)
     }
     document.addEventListener('keydown', onKeyDown)
-
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
-
     return () => {
       document.removeEventListener('keydown', onKeyDown)
       document.body.style.overflow = previousOverflow
@@ -199,6 +170,7 @@ export function BreweriesEventsBreweryBreakdown({
           style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
         >
           Breweries · {rows.length}
+          {needsReviewCount > 0 ? ` · ${needsReviewCount} to review` : ''}
         </span>
       </button>
 
@@ -219,7 +191,7 @@ export function BreweriesEventsBreweryBreakdown({
             aria-labelledby={titleId}
           >
             <div
-              className="flex items-start justify-between gap-3 border-b px-4 py-4"
+              className="flex items-start justify-between gap-3 border-b px-4 py-3"
               style={{ borderColor: Colors.dividerLight }}
             >
               <div className="min-w-0">
@@ -230,8 +202,10 @@ export function BreweriesEventsBreweryBreakdown({
                 >
                   Breweries
                 </p>
-                <p className="mt-1 text-xs" style={{ color: Colors.textSecondary }}>
-                  {hideProposed
+                <p className="mt-0.5 text-xs" style={{ color: Colors.textSecondary }}>
+                  {needsReviewCount > 0
+                    ? `${needsReviewCount} need${needsReviewCount === 1 ? 's' : ''} review · ${rows.length} total`
+                    : hideProposed
                     ? 'Jump to events & releases'
                     : 'Jump to events, proposed & releases'}
                 </p>
@@ -246,7 +220,7 @@ export function BreweriesEventsBreweryBreakdown({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-4 py-2">
+            <div className="flex-1 overflow-y-auto px-4 py-1">
               {rows.length === 0 ? (
                 <p className="py-6 text-sm" style={{ color: Colors.textSecondary }}>
                   No breweries in this region.
@@ -256,7 +230,6 @@ export function BreweriesEventsBreweryBreakdown({
                   <BreweryBreakdownEntry
                     key={row.breweryId}
                     row={row}
-                    hideIds={hideIds}
                     hideProposed={hideProposed}
                     onNavigate={() => setOpen(false)}
                   />
