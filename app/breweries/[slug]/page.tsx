@@ -7,6 +7,7 @@ import {
   getBreweryEvents,
   getBreweryFoodTrucks,
   getBreweryHappyHourDeals,
+  getBreweryHours,
   getBreweryReleases,
   getBreweryTonightFood,
 } from '@/lib/breweries'
@@ -18,7 +19,7 @@ import {
   isEventToday,
   normalizeEventDateToMountainTime,
 } from '@/lib/utils'
-import { getBreweryAmenities } from '@/lib/breweryUtils'
+import { getBreweryAmenities, groupHours, formatDays, formatTime } from '@/lib/breweryUtils'
 import { matchBreweryEventIcon, BREWERY_EVENT_ICON_SRC } from '@/lib/breweryCardStatus'
 import { generateEventSlug, generateReleaseSlug } from '@/lib/slug'
 import { resolveBrewerySlugRedirect } from '@/lib/slugRedirects'
@@ -111,6 +112,7 @@ export default async function BreweryDetailPage({ params }: { params: Promise<{ 
     tonightFood,
     happyHourDeals,
     foodTrucks,
+    breweryHours,
     siblingBrewery,
     siblingEvents,
     siblingHappyHourDeals,
@@ -120,6 +122,7 @@ export default async function BreweryDetailPage({ params }: { params: Promise<{ 
     getBreweryTonightFood(brewery.id, Boolean(brewery.has_food_trucks)),
     getBreweryHappyHourDeals(brewery.id),
     getBreweryFoodTrucks(brewery.id),
+    getBreweryHours(brewery.id),
     siblingBreweryId ? getBreweryById(siblingBreweryId) : Promise.resolve(null),
     siblingBreweryId ? getBreweryEvents(siblingBreweryId) : Promise.resolve([]),
     siblingBreweryId ? getBreweryHappyHourDeals(siblingBreweryId) : Promise.resolve([]),
@@ -364,6 +367,32 @@ export default async function BreweryDetailPage({ params }: { params: Promise<{ 
       />
 
       <div className="mx-auto max-w-4xl px-6 py-10 sm:px-10 lg:px-12 lg:py-14">
+        {breweryHours ? (
+          <section className="mb-12">
+            <h2
+              className="mb-4 text-xl font-bold uppercase tracking-wide"
+              style={{ color: Colors.textOnDark, fontFamily: 'var(--font-fjalla-one)' }}
+            >
+              Hours
+            </h2>
+            <ul className="space-y-2">
+              {groupHours(breweryHours).map((group, i) => (
+                <li key={i} className="flex items-baseline gap-4 text-sm">
+                  <span
+                    className="w-20 shrink-0 font-semibold uppercase tracking-wide"
+                    style={{ color: Colors.accent, fontFamily: 'var(--font-be-vietnam-pro)', fontSize: '0.75rem' }}
+                  >
+                    {formatDays(group.days)}
+                  </span>
+                  <span style={{ color: 'rgba(249,247,242,0.82)', fontFamily: 'var(--font-be-vietnam-pro)' }}>
+                    {group.open ? `${formatTime(group.open)} – ${formatTime(group.close)}` : 'Closed'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
         {amenities.length > 0 ? (
           <div className="mb-12 flex flex-wrap gap-6">
             {amenities.map((amenity) => (
