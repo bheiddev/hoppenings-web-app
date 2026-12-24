@@ -88,7 +88,7 @@ type FetchResult = {
   error?: string
 }
 
-/** Fetch a URL and return a smart excerpt (prioritizes event-dense regions). */
+/** Fetch a URL and return a smart excerpt. Always includes the page header (nav links). */
 async function implFetchUrl(url: string, asJson = false): Promise<FetchResult> {
   try {
     const res = await fetch(url, {
@@ -99,36 +99,64 @@ async function implFetchUrl(url: string, asJson = false): Promise<FetchResult> {
     const contentType = res.headers.get('content-type') ?? ''
     const full = await res.text()
 
-    // For JSON responses return the whole thing (truncated)
     if (contentType.includes('json') || asJson) {
       return { url, status: res.status, contentType, body: full.slice(0, 20_000) }
     }
 
-    // For HTML: find the most event-rich slice
-    const keywords = [
+    const header = full.slice(0, 3_000)
+    const eventKeywords = [
       'tribe-events', 'tribe_events', 'events-list', 'eventlist', 'event-title',
-      'upcoming-events', 'calendar', 'live-music', 'schedule', 'squarespace',
+      'upcoming-events', 'calendar', 'live-music', 'squarespace',
       'wixsite', 'elfsight', 'google.com/calendar', 'ical', '.ics',
     ]
-    let start = 0
-    for (const kw of keywords) {
+    let eventStart = -1
+    for (const kw of eventKeywords) {
       const idx = full.toLowerCase().indexOf(kw)
-      if (idx !== -1) {
-        start = Math.max(0, idx - 2_000)
-        break
-      }
+      if (idx !== -1) { eventStart = Math.max(0, idx - 2_000); break }
     }
-    const excerpt = full.slice(start, start + 15_000)
-    return { url, status: res.status, contentType, body: excerpt }
+    const body = eventStart > 3_000
+      ? header + '\n<!-- ... -->\n' + full.slice(eventStart, eventStart + 12_000)
+      : full.slice(0, 15_000)
+    return { url, status: res.status, contentType, body }
   } catch (err) {
-    return {
-      url,
-      status: -1,
-      contentType: '',
-      body: '',
-      error: String(err),
-    }
+    return { url, status: -1, contentType: '', body: '', error: String(err) }
   }
+}
+
+/** Extract and rank event-relevant links from HTML. */
+function implFindEventLinks(html: string, pageUrl: string) {
+  let base: URL
+  try { base = new URL(pageUrl) } catch { return { links: [] } }
+
+  const linkRe = /<a\s[^>]*?href=(["'])([^"'\s>]+)\1[^>]*>([\s\S]*?)<\/a>/gi
+  const EVENT_KEYWORDS = [
+    'event', 'calendar', 'schedule', 'entertainment', 'live', 'music',
+    'happenings', 'tap', 'taproom', 'upcoming', 'show', 'trivia', 'bingo',
+    'what', 'going-on', 'going on',
+  ]
+
+  const seen = new Set<string>()
+  const links: Array<{ url: string; text: string; score: number }> = []
+
+  let match: RegExpExecArray | null
+  while ((match = linkRe.exec(html)) !== null) {
+    const raw = match[2]
+    const text = match[3].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
+    let resolved: string
+    try {
+      const u = new URL(raw, base.origin + base.pathname)
+      if (u.hostname !== base.hostname) continue
+      resolved = u.href
+    } catch { continue }
+    if (seen.has(resolved)) continue
+    seen.add(resolved)
+    const haystack = (resolved + ' ' + text).toLowerCase()
+    const score = EVENT_KEYWORDS.reduce((s, kw) => s + (haystack.includes(kw) ? 1 : 0), 0)
+    if (score > 0 || text.length > 0) links.push({ url: resolved, text, score })
+  }
+
+  links.sort((a, b) => b.score - a.score || a.url.localeCompare(b.url))
+  return { links: links.slice(0, 15) }
 }
 
 type ExtractResult = {
@@ -212,6 +240,21 @@ const TOOLS: Anthropic.Tool[] = [
         },
       },
       required: ['url'],
+    },
+  },
+  {
+    name: 'find_event_links',
+    description:
+      'Scan HTML for links that might lead to an events, calendar, or schedule page. ' +
+      'Returns up to 15 candidate URLs ranked by event-relevance. ' +
+      'Use this when the starting URL is a homepage — navigate to the right page first.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        html: { type: 'string' },
+        page_url: { type: 'string', description: 'The URL that produced this HTML' },
+      },
+      required: ['html', 'page_url'],
     },
   },
   {
@@ -330,20 +373,25 @@ Each type maps to an existing fetcher. Choose the most specific that fits.
    Detection: "popmenu.com" in scripts
    Requires network inspection to get sectionId + operationId — if detected, report_failure with suggestion to inspect
 
-─── STRATEGY ──────────────────────────────────────────────────────────────────
-1. Fetch the events page
-2. If 403/blocked: try tribe-rss, then report_failure with reason
-3. Identify platform from HTML patterns (scripts, classes, meta tags)
-4. Try the most specific type first, then fall back to html-page
-5. For tribe: always probe the REST API endpoint first
-6. For squarespace: search for "collectionId" in the HTML
-7. For google-calendar: search for "calendar.google.com/calendar/embed"
-8. For elfsight: search for "elfsight" in scripts/classes
-9. Always call extract_events to verify before calling report_success
-10. If confidence=none after extract_events on what looks like a good page,
-    try fetching a different URL (e.g. /events, /calendar, /schedule)
+─── NAVIGATION ────────────────────────────────────────────────────────────────
+The starting URL may be a homepage. Navigate to find the events page:
+1. fetch_url the starting URL
+2. If the page clearly shows events → extract_events, then report_success
+3. If not, call find_event_links to get ranked candidate links from the navigation
+4. fetch_url the most promising candidate (highest score / most event-relevant text/href)
+5. Repeat until you find the events page or exhaust candidates
+6. As a last resort try: /events, /calendar, /schedule, /whats-on, /entertainment
 
-Be systematic and thorough. Try multiple URLs if needed. The goal is a working config.`
+─── CRAWLER STRATEGY (once on the events page) ────────────────────────────────
+1. If 403: try tribe-rss, then report_failure
+2. Identify platform from HTML patterns (scripts, classes, meta tags)
+3. Try most specific source type first, fall back to html-page
+4. For tribe: always probe the REST API first
+5. For squarespace: search for "collectionId" in the HTML
+6. For google-calendar: search for "calendar.google.com/calendar/embed"
+7. For elfsight: search for "elfsight" in scripts/classes
+8. Always call extract_events to verify before report_success
+9. Max 3 fetch attempts at different URLs before concluding inaccessible`
 
 // ── Agent loop ────────────────────────────────────────────────────────────────
 
@@ -413,6 +461,17 @@ async function runAgent(url: string, breweryName: string, breweryId: string) {
           body: r.body,
           error: r.error,
         }
+      }
+
+      // ── find_event_links ───────────────────────────────────────────────────
+      else if (name === 'find_event_links') {
+        process.stdout.write(`  → find_event_links on ${inp.page_url}… `)
+        const r = implFindEventLinks(inp.html as string, inp.page_url as string)
+        console.log(`${r.links.length} candidate(s)`)
+        r.links.slice(0, 5).forEach(l =>
+          console.log(`     [${l.score}] ${l.text || '(no text)'} → ${l.url}`)
+        )
+        resultPayload = r
       }
 
       // ── extract_events ─────────────────────────────────────────────────────

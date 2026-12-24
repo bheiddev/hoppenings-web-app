@@ -38,21 +38,72 @@ async function toolFetchUrl(url: string, asJson: boolean) {
       return { url, status: res.status, contentType, body: full.slice(0, 20_000) }
     }
 
-    // Focus on event-rich region of HTML
-    const keywords = [
+    // Always include the page header (navigation links live here), then the
+    // most event-rich region if it's deeper in the document.
+    const header = full.slice(0, 3_000)
+    const eventKeywords = [
       'tribe-events', 'tribe_events', 'events-list', 'eventlist', 'event-title',
       'upcoming-events', 'calendar', 'live-music', 'squarespace', 'wixsite',
       'elfsight', 'google.com/calendar', 'ical', '.ics',
     ]
-    let start = 0
-    for (const kw of keywords) {
+    let eventStart = -1
+    for (const kw of eventKeywords) {
       const idx = full.toLowerCase().indexOf(kw)
-      if (idx !== -1) { start = Math.max(0, idx - 2_000); break }
+      if (idx !== -1) { eventStart = Math.max(0, idx - 2_000); break }
     }
-    return { url, status: res.status, contentType, body: full.slice(start, start + 15_000) }
+    const body = eventStart > 3_000
+      ? header + '\n<!-- ... -->\n' + full.slice(eventStart, eventStart + 12_000)
+      : full.slice(0, 15_000)
+    return { url, status: res.status, contentType, body }
   } catch (err) {
     return { url, status: -1, contentType: '', body: '', error: String(err) }
   }
+}
+
+// ── Tool: find_event_links ────────────────────────────────────────────────────
+
+function toolFindEventLinks(html: string, pageUrl: string) {
+  let base: URL
+  try { base = new URL(pageUrl) } catch { return { links: [] } }
+
+  // Extract all <a href> tags with their link text
+  const linkRe = /<a\s[^>]*?href=(["'])([^"'\s>]+)\1[^>]*>([\s\S]*?)<\/a>/gi
+  const EVENT_KEYWORDS = [
+    'event', 'calendar', 'schedule', 'entertainment', 'live', 'music',
+    'happenings', 'tap', 'taproom', 'upcoming', 'show', 'trivia', 'bingo',
+    'what', 'going-on', 'going on',
+  ]
+
+  const seen = new Set<string>()
+  const links: Array<{ url: string; text: string; score: number }> = []
+
+  let match: RegExpExecArray | null
+  while ((match = linkRe.exec(html)) !== null) {
+    const raw = match[2]
+    const text = match[3].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
+
+    // Resolve to absolute URL, same origin only
+    let resolved: string
+    try {
+      const u = new URL(raw, base.origin + base.pathname)
+      if (u.hostname !== base.hostname) continue
+      resolved = u.href
+    } catch { continue }
+
+    if (seen.has(resolved)) continue
+    seen.add(resolved)
+
+    // Score by how event-relevant the href + text are
+    const haystack = (resolved + ' ' + text).toLowerCase()
+    const score = EVENT_KEYWORDS.reduce((s, kw) => s + (haystack.includes(kw) ? 1 : 0), 0)
+    if (score > 0 || text.length > 0) {
+      links.push({ url: resolved, text, score })
+    }
+  }
+
+  // Return top 15 by score, then alphabetically
+  links.sort((a, b) => b.score - a.score || a.url.localeCompare(b.url))
+  return { links: links.slice(0, 15) }
 }
 
 // ── Tool: extract_events ──────────────────────────────────────────────────────
@@ -114,6 +165,21 @@ const TOOLS: Anthropic.Tool[] = [
         as_json: { type: 'boolean', description: 'Set true for JSON API endpoints' },
       },
       required: ['url'],
+    },
+  },
+  {
+    name: 'find_event_links',
+    description:
+      'Scan HTML for links that might lead to an events, calendar, or schedule page. ' +
+      'Returns up to 15 candidate URLs ranked by event-relevance. ' +
+      'Use this when the starting URL is a homepage or non-events page — navigate to the right page before extracting.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        html: { type: 'string', description: 'HTML from fetch_url' },
+        page_url: { type: 'string', description: 'The URL that produced this HTML (used to resolve relative links)' },
+      },
+      required: ['html', 'page_url'],
     },
   },
   {
@@ -194,15 +260,22 @@ AVAILABLE SOURCE TYPES:
 9. popmenu         { type, siteBase, sectionId, operationId }
    Detection: "popmenu.com" in scripts. Requires network inspection — report_failure with that suggestion.
 
-STRATEGY:
-1. Fetch the events page
-2. If 403: try tribe-rss, then report_failure
-3. Identify platform from HTML patterns
-4. Try most specific type first, fall back to html-page
-5. For tribe: always probe REST API first
-6. Always extract_events to verify before report_success
-7. If 0 events on first URL, try /events, /calendar, /schedule
-8. Max 3 fetch attempts before concluding a site is inaccessible`
+NAVIGATION STRATEGY:
+The starting URL may be a homepage, not the events page. Navigate to find it:
+1. fetch_url the starting URL
+2. If the page clearly has events → extract_events to verify, then report_success
+3. If not, call find_event_links to get ranked candidate links from the navigation
+4. fetch_url the most promising candidate (highest score / most event-relevant text)
+5. Repeat until you find the events page or exhaust candidates
+6. As a last resort try common paths: /events, /calendar, /schedule, /whats-on, /entertainment
+
+CRAWLER STRATEGY (once on the events page):
+1. If 403: try tribe-rss, then report_failure
+2. Identify platform from HTML patterns
+3. Try most specific source type first, fall back to html-page
+4. For tribe: always probe REST API endpoint first
+5. Always extract_events to verify before report_success
+6. Max 3 fetch attempts at different URLs before concluding inaccessible`
 
 // ── Main agent loop ───────────────────────────────────────────────────────────
 
@@ -269,6 +342,19 @@ async function runDiscoveryAgent(
           log(`  Error: ${r.error}`, 'error')
         } else {
           log(`  ${r.status} · ${r.body.length} chars`, 'muted')
+        }
+        resultPayload = r
+
+      } else if (name === 'find_event_links') {
+        log(`Scanning links on ${inp.page_url}…`, 'muted')
+        const r = toolFindEventLinks(inp.html as string, inp.page_url as string)
+        if (r.links.length > 0) {
+          log(`  Found ${r.links.length} candidate link(s)`, 'muted')
+          r.links.slice(0, 5).forEach(l =>
+            log(`  [${l.score}] ${l.text || '(no text)'} → ${l.url}`, 'muted')
+          )
+        } else {
+          log(`  No event-related links found`, 'muted')
         }
         resultPayload = r
 
