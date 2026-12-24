@@ -101,31 +101,37 @@ export async function POST(req: NextRequest) {
 
         const anthropic = new Anthropic({ apiKey: anthropicKey })
 
+        const totalBreweries = breweries.length
+        // Target 6–12 locations, each with 4–20 breweries
+        const targetLocations = Math.min(12, Math.max(6, Math.round(totalBreweries / 6)))
+
         const message = await anthropic.messages.create({
           model: 'claude-sonnet-4-6',
-          max_tokens: 1024,
+          max_tokens: 2048,
           messages: [
             {
               role: 'user',
               content: `You are helping normalize brewery location labels for the "${region}" region of the Hoppenings craft beer app.
 
-The app uses location labels to:
-1. Group nearby breweries together for proximity-based recommendations
-2. Power neighborhood crawl challenges (users earn rewards visiting all breweries in a neighborhood)
+The app uses location labels to group breweries into neighborhoods for crawl challenges — users earn rewards by visiting all breweries in an area. The goal is a small set of broad, meaningful labels that naturally cluster breweries together.
 
-Here are the breweries with their addresses and coordinates:
+Here are all ${totalBreweries} breweries in this region with their addresses and coordinates:
 ${breweryList}
 
-Assign each brewery a short, consistent neighborhood or district label (e.g. "RiNo", "LoHi", "Downtown", "Capitol Hill", "Uptown", "South Broadway", "Westside", etc.) that reflects the actual neighborhood or district the brewery is in.
+TARGET: Produce between 6 and 12 distinct location labels for this region, with each label covering between 4 and 20 breweries. Currently there are ${totalBreweries} breweries.
 
-Rules:
-- Use well-known local neighborhood names, not street addresses
-- Breweries within walking distance of each other should share the same label
-- Keep labels short (1-3 words max)
-- Use title case
-- If a brewery is standalone / suburban, use the city or suburb name
-- Return ONLY valid JSON: an object mapping brewery index (1-based, as a string) to the label, e.g. {"1": "RiNo", "2": "LoHi", ...}
-- Include every brewery in the response`,
+LABELING STRATEGY (in priority order):
+1. Use well-known local neighborhood or district names when a cluster of 4+ breweries shares one (e.g. "RiNo", "LoDo", "Old Colorado City", "Manitou Springs", "Briargate").
+2. Broaden when needed — if a neighborhood has fewer than 4 breweries, merge it into an adjacent broader area or the nearest named district rather than creating a tiny group.
+3. Use cardinal + area for breweries in suburban/unclassified zones that share a general part of the city (e.g. "North Colorado Springs", "Southeast Denver", "West Side"). Prefer these over hyper-specific street-level names.
+4. Never leave a brewery as its own solo location unless the region has fewer than 20 total breweries and the brewery is genuinely isolated (e.g. a suburb 15+ miles away).
+5. Suburban satellite cities should use the city name alone (e.g. "Pueblo", "Fountain", "Monument") if they have enough breweries; otherwise merge into the nearest cardinal zone.
+
+FORMAT RULES:
+- Short labels, 1-3 words, title case
+- No street names, no "Brewery District" generic labels
+- Return ONLY valid JSON mapping 1-based index strings to labels
+- Include every brewery: {"1": "RiNo", "2": "Downtown", ...}`,
             },
           ],
         })
