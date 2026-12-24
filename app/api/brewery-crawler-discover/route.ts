@@ -1,0 +1,362 @@
+import { NextRequest } from 'next/server'
+import Anthropic from '@anthropic-ai/sdk'
+import { verifyAdmin, makeEventStream } from '@/lib/crawlerUtils'
+import type { SyncEvent } from '@/lib/crawlerTypes'
+
+export const maxDuration = 120
+
+// ── Shared browser headers ────────────────────────────────────────────────────
+
+const BROWSER_HEADERS: Record<string, string> = {
+  'User-Agent':
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+  'Accept-Language': 'en-US,en;q=0.9',
+  'Cache-Control': 'no-cache',
+  'Upgrade-Insecure-Requests': '1',
+  'Sec-Fetch-Dest': 'document',
+  'Sec-Fetch-Mode': 'navigate',
+  'Sec-Fetch-Site': 'none',
+}
+
+// ── Tool: fetch_url ───────────────────────────────────────────────────────────
+
+async function toolFetchUrl(url: string, asJson: boolean) {
+  try {
+    const headers = asJson
+      ? { ...BROWSER_HEADERS, Accept: 'application/json, */*;q=0.8' }
+      : BROWSER_HEADERS
+    const res = await fetch(url, {
+      headers,
+      redirect: 'follow',
+      signal: AbortSignal.timeout(15_000),
+    })
+    const contentType = res.headers.get('content-type') ?? ''
+    const full = await res.text()
+
+    if (contentType.includes('json') || asJson) {
+      return { url, status: res.status, contentType, body: full.slice(0, 20_000) }
+    }
+
+    // Focus on event-rich region of HTML
+    const keywords = [
+      'tribe-events', 'tribe_events', 'events-list', 'eventlist', 'event-title',
+      'upcoming-events', 'calendar', 'live-music', 'squarespace', 'wixsite',
+      'elfsight', 'google.com/calendar', 'ical', '.ics',
+    ]
+    let start = 0
+    for (const kw of keywords) {
+      const idx = full.toLowerCase().indexOf(kw)
+      if (idx !== -1) { start = Math.max(0, idx - 2_000); break }
+    }
+    return { url, status: res.status, contentType, body: full.slice(start, start + 15_000) }
+  } catch (err) {
+    return { url, status: -1, contentType: '', body: '', error: String(err) }
+  }
+}
+
+// ── Tool: extract_events ──────────────────────────────────────────────────────
+
+async function toolExtractEvents(html: string, url: string, anthropic: Anthropic) {
+  const keywords = ['event', 'calendar', 'upcoming', 'schedule', 'live music', 'trivia', 'bingo']
+  let excerpt = html
+  for (const kw of keywords) {
+    const idx = html.toLowerCase().indexOf(kw)
+    if (idx !== -1) {
+      const s = Math.max(0, idx - 500)
+      excerpt = html.slice(s, s + 20_000)
+      break
+    }
+  }
+
+  const today = new Date().toISOString().slice(0, 10)
+  const response = await anthropic.messages.create({
+    model: 'claude-haiku-4-5-20251001',
+    max_tokens: 1500,
+    messages: [{
+      role: 'user',
+      content:
+        `Extract upcoming events (on or after ${today}) from this HTML from ${url}.\n` +
+        `Return JSON: {"events":[{"title":"...","date":"YYYY-MM-DD"}],"confidence":"high|medium|low|none"}\n` +
+        `Use "none" if you cannot find real events. No markdown.\n\nHTML:\n${excerpt}`,
+    }],
+  })
+
+  const raw = response.content[0]?.type === 'text' ? response.content[0].text.trim() : '{}'
+  const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()
+  try {
+    const parsed = JSON.parse(cleaned) as {
+      events?: Array<{ title: string; date: string }>
+      confidence?: string
+    }
+    const events = Array.isArray(parsed.events) ? parsed.events : []
+    const confidence = (['high', 'medium', 'low', 'none'] as const).includes(parsed.confidence as never)
+      ? (parsed.confidence as 'high' | 'medium' | 'low' | 'none')
+      : events.length > 0 ? 'medium' : 'none'
+    return { eventsFound: events.length, sample: events.slice(0, 5), confidence }
+  } catch {
+    return { eventsFound: 0, sample: [], confidence: 'none' as const }
+  }
+}
+
+// ── Tool definitions ──────────────────────────────────────────────────────────
+
+const TOOLS: Anthropic.Tool[] = [
+  {
+    name: 'fetch_url',
+    description:
+      'Fetch any URL with browser-like headers. Returns HTTP status, content-type, and up to 15 KB of body ' +
+      '(focused on event-rich regions in HTML). Use to load event pages and probe API endpoints.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        url: { type: 'string' },
+        as_json: { type: 'boolean', description: 'Set true for JSON API endpoints' },
+      },
+      required: ['url'],
+    },
+  },
+  {
+    name: 'extract_events',
+    description:
+      'Use Claude Haiku to extract upcoming events from HTML. Returns count, sample, and confidence. ' +
+      'Always call this to verify events are present before reporting success.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        html: { type: 'string' },
+        url: { type: 'string' },
+      },
+      required: ['html', 'url'],
+    },
+  },
+  {
+    name: 'report_success',
+    description:
+      'Report a confirmed working SourceConfig. Only call after extract_events returned confidence=high or medium.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        config: { type: 'object' as const, description: 'Complete SourceConfig object' },
+        events_found: { type: 'number' },
+        sample_titles: { type: 'array', items: { type: 'string' } },
+        notes: { type: 'string' },
+      },
+      required: ['config', 'events_found'],
+    },
+  },
+  {
+    name: 'report_failure',
+    description: 'Report that no working config could be found.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        reason: { type: 'string' },
+        approaches_tried: { type: 'array', items: { type: 'string' } },
+        suggestion: { type: 'string' },
+      },
+      required: ['reason'],
+    },
+  },
+]
+
+// ── System prompt ─────────────────────────────────────────────────────────────
+
+const SYSTEM = `You are a web crawler discovery agent for Hoppenings, a brewery events platform.
+Find a working SourceConfig for a brewery website that enables automated event extraction.
+
+AVAILABLE SOURCE TYPES:
+1. html-page       { type, pageUrl }
+   GoDaddy, Shopify, basic SSR pages. Test: fetch + extract_events confirms events.
+
+2. tribe           { type, pageUrl }
+   WordPress + The Events Calendar plugin.
+   Always probe: GET {origin}/wp-json/tribe/events/v1/events?per_page=5 — if 200 + "events" array → use tribe.
+
+3. tribe-rss       { type, siteBase, venueSlug? }
+   For Tribe sites blocked by Cloudflare. Test: GET {siteBase}/feed/?post_type=tribe_events
+
+4. ical            { type, pageUrl, calendarIndex }
+   Look for <link type="text/calendar"> or .ics URLs. calendarIndex = 0 unless multiple found.
+
+5. squarespace     { type, siteBase, collectionId, crumbPage }
+   Detection: "squarespace.com" in scripts. collectionId is a hex string near "collectionId" in HTML.
+
+6. google-calendar { type, calendarIds: string[] }
+   Detection: "calendar.google.com/calendar/embed?src=" in HTML. Extract + URL-decode the src param.
+
+7. elfsight        { type, widgetId, pageUrl }
+   Detection: "elfsight-app" class with app-id UUID attribute.
+
+8. wix-ssr         { type, pageUrl }
+   Detection: "wixstatic.com" in HTML.
+
+9. popmenu         { type, siteBase, sectionId, operationId }
+   Detection: "popmenu.com" in scripts. Requires network inspection — report_failure with that suggestion.
+
+STRATEGY:
+1. Fetch the events page
+2. If 403: try tribe-rss, then report_failure
+3. Identify platform from HTML patterns
+4. Try most specific type first, fall back to html-page
+5. For tribe: always probe REST API first
+6. Always extract_events to verify before report_success
+7. If 0 events on first URL, try /events, /calendar, /schedule
+8. Max 3 fetch attempts before concluding a site is inaccessible`
+
+// ── Main agent loop ───────────────────────────────────────────────────────────
+
+type DiscoverEvent =
+  | SyncEvent
+  | { type: 'config_found'; config: unknown; eventsFound: number; sampleTitles: string[]; notes?: string }
+  | { type: 'discovery_failed'; reason: string; suggestion?: string }
+
+async function runDiscoveryAgent(
+  breweryId: string,
+  breweryName: string,
+  websiteUrl: string,
+  anthropic: Anthropic,
+  send: (e: DiscoverEvent) => void,
+) {
+  const log = (text: string, level?: 'normal' | 'muted' | 'success' | 'error') =>
+    send({ type: 'text', text, level })
+
+  const messages: Anthropic.MessageParam[] = [{
+    role: 'user',
+    content:
+      `Brewery: ${breweryName}\n` +
+      `UUID: ${breweryId}\n` +
+      `Website: ${websiteUrl}\n\n` +
+      `Discover a working SourceConfig. Probe the site, verify events are found, then call report_success.`,
+  }]
+
+  let done = false
+  let iterations = 0
+  const MAX_ITERATIONS = 12
+
+  while (!done && iterations < MAX_ITERATIONS) {
+    iterations++
+
+    const response = await anthropic.messages.create({
+      model: 'claude-sonnet-4-6',
+      max_tokens: 2000,
+      system: SYSTEM,
+      tools: TOOLS,
+      messages,
+    })
+
+    messages.push({ role: 'assistant', content: response.content })
+
+    const toolResults: Anthropic.ToolResultBlockParam[] = []
+
+    for (const block of response.content) {
+      if (block.type === 'text' && block.text.trim()) {
+        log(block.text.trim(), 'normal')
+      }
+
+      if (block.type !== 'tool_use') continue
+
+      const { name, id, input } = block
+      const inp = input as Record<string, unknown>
+      let resultPayload: unknown
+
+      if (name === 'fetch_url') {
+        const fetchUrl = inp.url as string
+        const asJson = Boolean(inp.as_json)
+        log(`Fetching ${fetchUrl}…`, 'muted')
+        const r = await toolFetchUrl(fetchUrl, asJson)
+        if (r.error) {
+          log(`  Error: ${r.error}`, 'error')
+        } else {
+          log(`  ${r.status} · ${r.body.length} chars`, 'muted')
+        }
+        resultPayload = r
+
+      } else if (name === 'extract_events') {
+        log(`Extracting events from ${inp.url}…`, 'muted')
+        const r = await toolExtractEvents(inp.html as string, inp.url as string, anthropic)
+        if (r.eventsFound > 0) {
+          log(`  Found ${r.eventsFound} event(s) · confidence=${r.confidence}`, 'success')
+          r.sample.forEach(e => log(`  • ${e.title} (${e.date})`, 'muted'))
+        } else {
+          log(`  No events found (confidence=${r.confidence})`, 'muted')
+        }
+        resultPayload = r
+
+      } else if (name === 'report_success') {
+        done = true
+        log(`Config found — ${inp.events_found} events confirmed`, 'success')
+        send({
+          type: 'config_found',
+          config: inp.config,
+          eventsFound: inp.events_found as number,
+          sampleTitles: (inp.sample_titles as string[] | undefined) ?? [],
+          notes: inp.notes as string | undefined,
+        })
+        resultPayload = { ok: true }
+
+      } else if (name === 'report_failure') {
+        done = true
+        log(inp.reason as string, 'error')
+        send({
+          type: 'discovery_failed',
+          reason: inp.reason as string,
+          suggestion: inp.suggestion as string | undefined,
+        })
+        resultPayload = { ok: true }
+
+      } else {
+        resultPayload = { error: `Unknown tool: ${name}` }
+      }
+
+      toolResults.push({
+        type: 'tool_result',
+        tool_use_id: id,
+        content: JSON.stringify(resultPayload),
+      })
+    }
+
+    if (toolResults.length > 0) {
+      messages.push({ role: 'user', content: toolResults })
+    } else if (response.stop_reason === 'end_turn') {
+      done = true
+    }
+  }
+
+  if (!done) {
+    send({ type: 'discovery_failed', reason: `Reached max iterations (${MAX_ITERATIONS}) without a result.` })
+  }
+}
+
+// ── Route handler ─────────────────────────────────────────────────────────────
+
+export async function POST(req: NextRequest) {
+  const token = req.headers.get('authorization')?.split(' ')[1]
+  if (!token) return Response.json({ error: 'Unauthorized' }, { status: 401 })
+
+  const isAdmin = await verifyAdmin(token)
+  if (!isAdmin) return Response.json({ error: 'Forbidden' }, { status: 403 })
+
+  if (!process.env.ANTHROPIC_API_KEY) {
+    return Response.json({ error: 'ANTHROPIC_API_KEY not configured' }, { status: 500 })
+  }
+
+  const { breweryId, breweryName, websiteUrl } =
+    (await req.json()) as { breweryId?: string; breweryName?: string; websiteUrl?: string }
+
+  if (!breweryId?.trim()) return Response.json({ error: 'breweryId required' }, { status: 400 })
+  if (!websiteUrl?.trim()) return Response.json({ error: 'websiteUrl required' }, { status: 400 })
+
+  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
+
+  return makeEventStream(async (send) => {
+    await runDiscoveryAgent(
+      breweryId,
+      breweryName ?? 'Unknown Brewery',
+      websiteUrl,
+      anthropic,
+      send as (e: DiscoverEvent) => void,
+    )
+    send({ type: 'done', eventsAdded: 0, trucksAdded: 0, skipped: 0 })
+  })
+}

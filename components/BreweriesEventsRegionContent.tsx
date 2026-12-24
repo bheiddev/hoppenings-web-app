@@ -12,6 +12,7 @@ import { BeerReleasesTableWithActions } from '@/components/BeerReleasesTableWith
 import { FoodTrucksTableWithActions } from '@/components/FoodTrucksTableWithActions'
 import { HappyHourDealsTableWithActions } from '@/components/HappyHourDealsTableWithActions'
 import { EventSyncControl } from '@/components/admin/EventSyncControl'
+import { CrawlerDiscoveryControl } from '@/components/admin/CrawlerDiscoveryControl'
 import type { SourceConfig } from '@/lib/crawlerTypes'
 
 /** UUID → crawler source config for breweries with known crawlers. */
@@ -258,6 +259,16 @@ export function BreweriesEventsRegionContent({
                   hours={hours}
                   customerFacing={hideTechnicalIds}
                 />
+
+                {!hideTechnicalIds && !BREWERY_CRAWLERS[brewery.id] && !brewery.name.toLowerCase().includes('goat patch') && brewery.website && (
+                  <div className="max-w-sm">
+                    <CrawlerDiscoveryControl
+                      breweryId={brewery.id}
+                      breweryName={brewery.name}
+                      websiteUrl={brewery.website}
+                    />
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start overflow-x-hidden">
                   <div className="min-w-0">
