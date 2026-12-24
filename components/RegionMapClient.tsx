@@ -262,7 +262,7 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
                     <Geography
                       key={geo.rsmKey}
                       geography={geo}
-                      fill="rgba(248, 244, 225, 0.12)"
+                      fill="rgba(58, 21, 21, 0.06)"
                       stroke="none"
                       style={{ outline: 'none' }}
                     />
@@ -272,8 +272,8 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
                     <path
                       d={borders.svgPath}
                       fill="none"
-                      stroke="rgba(248, 199, 1, 0.25)"
-                      strokeWidth={0.5}
+                      stroke="rgba(58, 21, 21, 0.2)"
+                      strokeWidth={0.6}
                       strokeLinejoin="round"
                     />
                   )}
@@ -282,8 +282,8 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
                     <path
                       d={outline.svgPath}
                       fill="none"
-                      stroke={Colors.accent}
-                      strokeWidth={1.5}
+                      stroke={Colors.primaryDark}
+                      strokeWidth={2}
                       strokeLinejoin="round"
                     />
                   )}
@@ -359,11 +359,11 @@ function PinLayer({
         if (isLoading) {
           return (
             <g key={pin.slug} style={{ pointerEvents: 'none' }}>
-              <circle cx={x} cy={y} r={10} fill={Colors.primaryDark} fillOpacity={0.55} />
+              <circle cx={x} cy={y} r={10} fill={Colors.primaryDark} fillOpacity={0.3} />
               <circle
                 cx={x} cy={y} r={7}
                 fill="none"
-                stroke={Colors.accent}
+                stroke={Colors.primaryDark}
                 strokeWidth={2.5}
                 strokeDasharray="21 23"
                 strokeLinecap="round"
@@ -385,10 +385,10 @@ function PinLayer({
             key={pin.slug}
             cx={x}
             cy={y}
-            r={isHovered ? 7 : 4.5}
-            fill={Colors.accent}
-            stroke={isHovered ? '#fff' : 'rgba(255,255,255,0.55)'}
-            strokeWidth={isHovered ? 2 : 1.5}
+            r={isHovered ? 7 : 5}
+            fill={Colors.primaryDark}
+            stroke={isHovered ? Colors.accent : 'rgba(58,21,21,0.3)'}
+            strokeWidth={isHovered ? 2.5 : 1.5}
             style={{ cursor: isDragging ? 'grabbing' : 'pointer', transition: 'r 0.15s ease, stroke-width 0.15s ease' }}
             onMouseEnter={() => { if (!isDragging) onHover(pin.slug) }}
             onMouseLeave={() => onHover(null)}
