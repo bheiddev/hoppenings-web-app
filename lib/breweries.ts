@@ -193,19 +193,23 @@ export async function getBreweryHoursByBreweryIds(
   const map = new Map<string, BreweryHours>()
   if (breweryIds.length === 0) return map
 
+  const CHUNK_SIZE = 80
   try {
-    const { data, error } = await getAdminReadClient()
-      .from('brewery_hours')
-      .select('*')
-      .in('brewery_id', breweryIds)
+    for (let i = 0; i < breweryIds.length; i += CHUNK_SIZE) {
+      const chunk = breweryIds.slice(i, i + CHUNK_SIZE)
+      const { data, error } = await getAdminReadClient()
+        .from('brewery_hours')
+        .select('*')
+        .in('brewery_id', chunk)
 
-    if (error) {
-      console.error('Error fetching brewery hours batch:', error)
-      return map
-    }
+      if (error) {
+        console.error('Error fetching brewery hours batch:', error)
+        continue
+      }
 
-    for (const row of data ?? []) {
-      if (row.brewery_id) map.set(row.brewery_id, row as BreweryHours)
+      for (const row of data ?? []) {
+        if (row.brewery_id) map.set(row.brewery_id, row as BreweryHours)
+      }
     }
   } catch (error) {
     console.error('Error fetching brewery hours batch:', error)

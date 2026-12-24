@@ -11,8 +11,7 @@ import { BeerReleasesTableWithActions } from '@/components/BeerReleasesTableWith
 import { FoodTrucksTableWithActions } from '@/components/FoodTrucksTableWithActions'
 import { HappyHourDealsTableWithActions } from '@/components/HappyHourDealsTableWithActions'
 import { EventSyncControl } from '@/components/admin/EventSyncControl'
-import { CrawlerDiscoveryControl } from '@/components/admin/CrawlerDiscoveryControl'
-import { BeerReleaseDiscoveryControl } from '@/components/admin/BeerReleaseDiscoveryControl'
+import { BreweryPipelineControl, type PipelineConfigMeta } from '@/components/admin/BreweryPipelineControl'
 import type { SourceConfig } from '@/lib/crawlerTypes'
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
 
@@ -53,18 +52,34 @@ export async function BreweriesEventsRegionContent({
 
   // Load saved crawler configs from DB (skip for staff views — not needed)
   const crawlerConfigs: Record<string, SourceConfig> = {}
+  const pipelineConfigs: Record<string, { events: PipelineConfigMeta | null; releases: PipelineConfigMeta | null }> = {}
   if (!hideTechnicalIds && sorted.length > 0) {
     const db = getSupabaseAdmin()
     if (db) {
       const breweryIds = sorted.map(r => r.brewery.id)
       const { data } = await db
         .from('brewery_crawler_configs')
-        .select('brewery_id, config')
+        .select('brewery_id, config_type, config, source_type, enabled, last_fetch_at, last_fetch_result, last_enrich_at, last_enrich_result, last_persist_at, last_persist_result, last_synced_at')
         .in('brewery_id', breweryIds)
-        .eq('config_type', 'events')
-        .eq('enabled', true)
       for (const row of data ?? []) {
-        crawlerConfigs[row.brewery_id as string] = row.config as SourceConfig
+        const id = row.brewery_id as string
+        if (row.config_type === 'events' && row.enabled) {
+          crawlerConfigs[id] = row.config as SourceConfig
+        }
+        if (!pipelineConfigs[id]) pipelineConfigs[id] = { events: null, releases: null }
+        const meta: PipelineConfigMeta = {
+          source_type: row.source_type as string,
+          enabled: row.enabled as boolean,
+          last_fetch_at: row.last_fetch_at as string | null,
+          last_fetch_result: row.last_fetch_result as Record<string, unknown> | null,
+          last_enrich_at: row.last_enrich_at as string | null,
+          last_enrich_result: row.last_enrich_result as Record<string, unknown> | null,
+          last_persist_at: row.last_persist_at as string | null,
+          last_persist_result: row.last_persist_result as Record<string, unknown> | null,
+          last_synced_at: row.last_synced_at as string | null,
+        }
+        if (row.config_type === 'events') pipelineConfigs[id].events = meta
+        if (row.config_type === 'releases') pipelineConfigs[id].releases = meta
       }
     }
   }
@@ -159,7 +174,6 @@ export async function BreweriesEventsRegionContent({
           }) => {
             const crawlerConfig = crawlerConfigs[brewery.id]
             const isGoatPatch = brewery.name.toLowerCase().includes('goat patch')
-            const hasSavedConfig = Boolean(crawlerConfig) || isGoatPatch
 
             return (
               <div
@@ -182,21 +196,14 @@ export async function BreweriesEventsRegionContent({
                   customerFacing={hideTechnicalIds}
                 />
 
-                {!hideTechnicalIds && brewery.website && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-2xl">
-                    {!hasSavedConfig && (
-                      <CrawlerDiscoveryControl
-                        breweryId={brewery.id}
-                        breweryName={brewery.name}
-                        websiteUrl={brewery.website}
-                      />
-                    )}
-                    <BeerReleaseDiscoveryControl
-                      breweryId={brewery.id}
-                      breweryName={brewery.name}
-                      websiteUrl={brewery.website}
-                    />
-                  </div>
+                {!hideTechnicalIds && !isGoatPatch && (
+                  <BreweryPipelineControl
+                    breweryId={brewery.id}
+                    breweryName={brewery.name}
+                    websiteUrl={brewery.website ?? null}
+                    initialEventsConfig={pipelineConfigs[brewery.id]?.events ?? null}
+                    initialReleasesConfig={pipelineConfigs[brewery.id]?.releases ?? null}
+                  />
                 )}
 
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start overflow-x-hidden">

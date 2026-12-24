@@ -4,6 +4,32 @@ import type { SourceConfig } from '@/lib/crawlerTypes'
 
 export const maxDuration = 30
 
+/** GET — fetch both pipeline config rows (events + releases) for a brewery. */
+export async function GET(req: NextRequest) {
+  const token = req.headers.get('authorization')?.split(' ')[1]
+  if (!token) return Response.json({ error: 'Unauthorized' }, { status: 401 })
+
+  const isAdmin = await verifyAdmin(token)
+  if (!isAdmin) return Response.json({ error: 'Forbidden' }, { status: 403 })
+
+  const breweryId = new URL(req.url).searchParams.get('breweryId')
+  if (!breweryId) return Response.json({ error: 'breweryId is required' }, { status: 400 })
+
+  const supabase = getServiceClient()
+  if (!supabase) return Response.json({ error: 'Missing server env vars' }, { status: 500 })
+
+  const { data, error } = await supabase
+    .from('brewery_crawler_configs')
+    .select('config_type, source_type, enabled, last_fetch_at, last_fetch_result, last_enrich_at, last_enrich_result, last_persist_at, last_persist_result, last_synced_at')
+    .eq('brewery_id', breweryId)
+
+  if (error) return Response.json({ error: error.message }, { status: 500 })
+
+  const events = data?.find(r => r.config_type === 'events') ?? null
+  const releases = data?.find(r => r.config_type === 'releases') ?? null
+  return Response.json({ events, releases })
+}
+
 /** POST — upsert a crawler config for a brewery. */
 export async function POST(req: NextRequest) {
   const token = req.headers.get('authorization')?.split(' ')[1]
