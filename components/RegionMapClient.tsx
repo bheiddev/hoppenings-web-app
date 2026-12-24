@@ -262,7 +262,7 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
                     <Geography
                       key={geo.rsmKey}
                       geography={geo}
-                      fill="rgba(93, 37, 37, 0.4)"
+                      fill="rgba(248, 244, 225, 0.12)"
                       stroke="none"
                       style={{ outline: 'none' }}
                     />
@@ -272,7 +272,7 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
                     <path
                       d={borders.svgPath}
                       fill="none"
-                      stroke="rgba(255,255,255,0.2)"
+                      stroke="rgba(248, 199, 1, 0.25)"
                       strokeWidth={0.5}
                       strokeLinejoin="round"
                     />
@@ -415,7 +415,7 @@ function PinLayer({
               width={tooltipW}
               height={tooltipH}
               rx={5}
-              fill="rgba(22,8,8,0.96)"
+              fill="rgba(78,31,0,0.97)"
               stroke={Colors.accent}
               strokeWidth={0.75}
             />
@@ -430,7 +430,7 @@ function PinLayer({
             />
             <polygon
               points={`${x - 5},${tooltipTop + tooltipH} ${x + 5},${tooltipTop + tooltipH} ${x},${tooltipTop + tooltipH + 7}`}
-              fill="rgba(22,8,8,0.96)"
+              fill="rgba(78,31,0,0.97)"
             />
             {lines.map((line, i) => (
               <text

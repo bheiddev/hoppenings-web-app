@@ -152,7 +152,12 @@ export function BreweriesEventsBreweryBreakdown({
               : true
           ).length,
           releases: row.releases.length,
-          proposedBeers: row.proposedBeerReleases.length,
+          proposedBeers: row.proposedBeerReleases.filter((p) => {
+            if (!p.release_date) return true
+            const cutoff = new Date()
+            cutoff.setDate(cutoff.getDate() - 7)
+            return new Date(p.release_date) >= cutoff
+          }).length,
           deals: row.happyHourDeals.length,
         })),
     [regionBreweries]

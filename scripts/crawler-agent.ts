@@ -23,6 +23,7 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import Anthropic from '@anthropic-ai/sdk'
+import { createClient } from '@supabase/supabase-js'
 
 // ── Load .env.local ───────────────────────────────────────────────────────────
 try {
@@ -301,6 +302,22 @@ const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'lookup_brewery',
+    description:
+      'Search the Hoppenings database for breweries by name and optional region. ' +
+      'Returns matching brewery rows with id, name, region, location, and website. ' +
+      'Use this to find the UUID of a brewery so you can include it in the config snippet, ' +
+      'or to discover other locations of the same brewery chain.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        name: { type: 'string', description: 'Brewery name or partial name to search for (case-insensitive)' },
+        region: { type: 'string', description: 'Optional region to narrow results (e.g. "Colorado Springs", "Denver")' },
+      },
+      required: ['name'],
+    },
+  },
+  {
     name: 'report_failure',
     description:
       'Report that no working config could be found after exhausting approaches.',
@@ -347,6 +364,16 @@ Each type maps to an existing fetcher. Choose the most specific that fits.
 4. ical            { type, pageUrl, calendarIndex }
    When: page has iCal embed (look for <link type="text/calendar"> or *.ics URLs)
    calendarIndex: 0-based index of which calendar iframe on the page
+   SPECIAL — Wix→Google Calendar variant:
+   Some Wix sites embed Google Calendars via iframe wrappers. The calendar ID is NOT in the page HTML.
+   1. Find: href="https://siteassets.parastorage.com/...thunderbolt-features..." id="features_..." (not masterPage)
+   2. Fetch that URL — it's a large JSON blob
+   3. Extract all "filesusr.com/html/..." wrapper URLs in order
+   4. Fetch each wrapper and find "calendar.google.com/calendar/embed?src=CALENDAR_ID"
+   5. URL-decode the src param — that's the Google Calendar ID
+   6. Build iCal URL: https://calendar.google.com/calendar/ical/{encodeURIComponent(calendarId)}/public/basic.ics
+   7. Use type: ical, pageUrl = original Wix page, calendarIndex = 0 for first, 1 for second, etc.
+   One Wix page can embed multiple calendars (one per brewery location) — each needs its own config entry.
 
 5. squarespace     { type, siteBase, collectionId, crumbPage, locationHint?, foodTrucks? }
    When: Squarespace site. Detection: "squarespace.com" in scripts
@@ -365,8 +392,9 @@ Each type maps to an existing fetcher. Choose the most specific that fits.
    widgetId: the UUID from the widget embed code
 
 8. wix-ssr         { type, pageUrl }
-   When: Wix website with SSR event list page
-   Detection: "wixstatic.com" in HTML
+   When: Wix website AND events are SSR-rendered in the page HTML
+   Detection: "wixstatic.com" in HTML AND extract_events finds events directly in the page
+   If wixstatic.com is detected but extract_events finds nothing, try the Wix→iCal variant above
 
 9. popmenu         { type, siteBase, sectionId, operationId }
    When: PopMenu-powered brewery site
@@ -388,12 +416,32 @@ The starting URL may be a homepage. Navigate to find the events page:
 3. Try most specific source type first, fall back to html-page
 4. For tribe: always probe the REST API first
 5. For squarespace: search for "collectionId" in the HTML
-6. For google-calendar: search for "calendar.google.com/calendar/embed"
-7. For elfsight: search for "elfsight" in scripts/classes
+6. For google-calendar: collect ALL "calendar.google.com/calendar/embed?src=" occurrences — a brewery may embed multiple calendars; put all calendar IDs into the calendarIds array
+7. For wix sites: try extract_events first; if events are SSR-rendered use wix-ssr; if not, try the Wix→iCal pattern
+8. For elfsight: search for "elfsight" in scripts/classes
 8. Always call extract_events to verify before report_success
 9. Max 3 fetch attempts at different URLs before concluding inaccessible`
 
 // ── Agent loop ────────────────────────────────────────────────────────────────
+
+type BreweryRow = { id: string; name: string; region: string | null; location: string | null; website: string | null }
+
+async function implLookupBrewery(name: string, region?: string): Promise<BreweryRow[]> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.service_role ?? process.env.SERVICE_ROLE
+  if (!url || !key) return []
+  const db = createClient(url, key)
+  let query = db.from('breweries').select('id, name, Region, location, website').ilike('name', `%${name}%`)
+  if (region) query = query.ilike('Region', `%${region}%`)
+  const { data } = await query.limit(10)
+  return (data ?? []).map((r: Record<string, unknown>) => ({
+    id: r.id as string,
+    name: r.name as string,
+    region: r.Region as string | null,
+    location: r.location as string | null,
+    website: r.website as string | null,
+  }))
+}
 
 async function runAgent(url: string, breweryName: string, breweryId: string) {
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
@@ -414,7 +462,7 @@ async function runAgent(url: string, breweryName: string, breweryId: string) {
 
   let done = false
   let iterations = 0
-  const MAX_ITERATIONS = 12
+  const MAX_ITERATIONS = 20
 
   while (!done && iterations < MAX_ITERATIONS) {
     iterations++
@@ -483,6 +531,17 @@ async function runAgent(url: string, breweryName: string, breweryId: string) {
           console.log(`     • ${e.title} (${e.date}${e.time ? ' ' + e.time : ''})`)
         }
         resultPayload = r
+      }
+
+      // ── lookup_brewery ─────────────────────────────────────────────────────
+      else if (name === 'lookup_brewery') {
+        const q = inp.name as string
+        const region = inp.region as string | undefined
+        process.stdout.write(`  → lookup_brewery "${q}"${region ? ` in ${region}` : ''}… `)
+        const rows = await implLookupBrewery(q, region)
+        console.log(`${rows.length} match(es)`)
+        rows.forEach(r => console.log(`     ${r.id} · ${r.name} · ${r.region ?? 'no region'}`))
+        resultPayload = { matches: rows }
       }
 
       // ── report_success ─────────────────────────────────────────────────────

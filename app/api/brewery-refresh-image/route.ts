@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
+import OpenAI, { toFile } from 'openai'
 import { createClient } from '@supabase/supabase-js'
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
 
@@ -34,6 +35,19 @@ export type BreweryRefreshImageEvent =
   | { type: 'done'; imageUrl: string }
   | { type: 'error'; message: string }
 
+function buildImagePrompt(breweryName: string, neighborhood: string, region: string): string {
+  return (
+    `Redraw this photo as a bold flat graphic illustration — like a vintage screen print or retro travel poster. ` +
+    `Preserve the building's exact architecture, proportions, layout, and any visible signage so the location is clearly recognizable. ` +
+    `Simplify details into clean flat color-blocked shapes with strong graphic edges. ` +
+    `Reduce the scene to 4–5 colors; deepen and saturate the palette while keeping it grounded in the original photo's tones. ` +
+    `People and foliage become bold simplified silhouettes. Sky becomes a solid or two-tone flat field. ` +
+    `Keep the same perspective and composition as the photo. ` +
+    `No soft brushwork, no watercolor texture, no painterly strokes. ` +
+    `Do not add fictional elements or replace any part of the scene with generic brewery imagery.`
+  )
+}
+
 /** Find Google Places ID for a brewery by name + address. */
 async function findPlaceId(name: string, address: string, apiKey: string): Promise<string | null> {
   const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
@@ -53,76 +67,92 @@ async function findPlaceId(name: string, address: string, apiKey: string): Promi
   return place.id
 }
 
-/** Fetch the photo resource names for a place (up to maxPhotos). */
-async function fetchPhotoNames(placeId: string, apiKey: string, maxPhotos: number): Promise<string[]> {
-  const res = await fetch(`https://places.googleapis.com/v1/places/${placeId}`, {
-    headers: {
-      'X-Goog-Api-Key': apiKey,
-      'X-Goog-FieldMask': 'photos',
-    },
+/** Download up to `count` Google Places photos as raw buffers. */
+async function fetchPlacePhotoBuffers(placeId: string, apiKey: string, count = 6): Promise<Buffer[]> {
+  const detailRes = await fetch(`https://places.googleapis.com/v1/places/${placeId}`, {
+    headers: { 'X-Goog-Api-Key': apiKey, 'X-Goog-FieldMask': 'photos' },
     signal: AbortSignal.timeout(10_000),
   })
-  if (!res.ok) throw new Error(`Place details HTTP ${res.status}`)
-  const data = await res.json() as { photos?: Array<{ name: string }> }
-  return (data.photos ?? []).slice(0, maxPhotos).map(p => p.name)
+  if (!detailRes.ok) return []
+
+  const detail = await detailRes.json() as { photos?: Array<{ name: string }> }
+  const photoNames = (detail.photos ?? []).slice(0, count).map(p => p.name)
+
+  const buffers: Buffer[] = []
+  for (const photoName of photoNames) {
+    try {
+      const photoRes = await fetch(
+        `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=1024&key=${apiKey}`,
+        { redirect: 'follow', signal: AbortSignal.timeout(15_000) },
+      )
+      if (!photoRes.ok) continue
+      buffers.push(Buffer.from(await photoRes.arrayBuffer()))
+    } catch { /* skip */ }
+  }
+  return buffers
 }
 
-/** Download a Google Places photo and return its bytes + mime type. */
-async function downloadPlacePhoto(
-  photoName: string,
-  apiKey: string,
-): Promise<{ buffer: Buffer; mimeType: string } | null> {
-  const url = `https://places.googleapis.com/v1/${photoName}/media?maxHeightPx=1600&maxWidthPx=1600&skipHttpRedirect=true&key=${apiKey}`
-  const res = await fetch(url, { signal: AbortSignal.timeout(15_000) })
-  if (!res.ok) return null
-  const json = await res.json() as { photoUri?: string }
-  if (!json.photoUri) return null
-
-  const imgRes = await fetch(json.photoUri, { signal: AbortSignal.timeout(15_000) })
-  if (!imgRes.ok) return null
-  const mimeType = imgRes.headers.get('content-type') ?? 'image/jpeg'
-  const buffer = Buffer.from(await imgRes.arrayBuffer())
-  return { buffer, mimeType }
+function detectMediaType(buf: Buffer): 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif' {
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png'
+  if (buf[0] === 0xff && buf[1] === 0xd8) return 'image/jpeg'
+  if (buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46) return 'image/webp'
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) return 'image/gif'
+  return 'image/jpeg'
 }
 
-/** Use Claude Vision to pick the index of the best brewery/taproom photo. */
-async function pickBestPhoto(
-  photos: Array<{ buffer: Buffer; mimeType: string }>,
+/** Use Claude Haiku Vision to pick the best photo. */
+async function selectBestPhoto(
+  buffers: Buffer[],
+  breweryName: string,
   anthropic: Anthropic,
+  onLog: (text: string) => void,
 ): Promise<number> {
-  if (photos.length === 1) return 0
+  const candidates = buffers.slice(0, 5)
+  if (candidates.length === 1) return 0
 
-  const imageBlocks: Anthropic.ImageBlockParam[] = photos.map(p => ({
-    type: 'image',
-    source: {
-      type: 'base64',
-      media_type: p.mimeType as 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif',
-      data: p.buffer.toString('base64'),
-    },
-  }))
+  const labeledContent: Anthropic.ContentBlockParam[] = []
+  for (let i = 0; i < candidates.length; i++) {
+    labeledContent.push({ type: 'text', text: `Photo ${i + 1}:` })
+    labeledContent.push({
+      type: 'image',
+      source: {
+        type: 'base64',
+        media_type: detectMediaType(candidates[i]),
+        data: candidates[i].toString('base64'),
+      },
+    })
+  }
 
-  const response = await anthropic.messages.create({
-    model: 'claude-sonnet-4-6',
-    max_tokens: 100,
-    messages: [{
-      role: 'user',
-      content: [
-        ...imageBlocks,
-        {
-          type: 'text',
-          text:
-            `You are choosing the best hero photo for a brewery website. These are ${photos.length} Google Places photos numbered 1 to ${photos.length}.\n` +
-            `Pick the single best one: prefer interior taproom shots or appealing exterior shots — good lighting, no people blocking the space, visually inviting. Avoid blurry, dark, or food-only shots.\n` +
-            `Reply with ONLY the number (1–${photos.length}). Nothing else.`,
-        },
-      ],
-    }],
-  })
-
-  const raw = response.content[0]?.type === 'text' ? response.content[0].text.trim() : '1'
-  const picked = parseInt(raw, 10)
-  if (Number.isNaN(picked) || picked < 1 || picked > photos.length) return 0
-  return picked - 1
+  try {
+    const response = await anthropic.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 200,
+      messages: [{
+        role: 'user',
+        content: [
+          ...labeledContent,
+          {
+            type: 'text',
+            text: `These ${candidates.length} images are labeled Photo 1 through Photo ${candidates.length} — Google Places photos for "${breweryName}".\n\n` +
+              `Pick the single most visually compelling photo using this priority:\n` +
+              `1. BEST: Exterior shot showing the full building facade — especially with interesting architecture, signage, murals, or character.\n` +
+              `2. GREAT: Interior bar shot showing the taproom, taps, bar counter, or the overall vibe.\n` +
+              `3. OK: Any interior shot that clearly shows the space.\n` +
+              `4. REJECT: food close-ups, beer glasses only, food trucks, logo/sign close-ups, menus, parking lots.\n\n` +
+              `Reply with ONLY: PHOTO: [number]`,
+          },
+        ],
+      }],
+    })
+    const text = response.content[0]?.type === 'text' ? response.content[0].text.trim() : ''
+    onLog(`  Claude selected: ${text}`)
+    const m = text.match(/PHOTO:\s*(\d+)/i)
+    const idx = m ? parseInt(m[1], 10) - 1 : 0
+    return idx >= 0 && idx < candidates.length ? idx : 0
+  } catch (err) {
+    onLog(`  photo selection failed: ${String(err)}`)
+    return 0
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -138,6 +168,7 @@ export async function POST(req: NextRequest) {
   const apiKey = process.env.GOOGLE_PLACES_API_KEY
   if (!apiKey) return Response.json({ error: 'GOOGLE_PLACES_API_KEY not set' }, { status: 500 })
   if (!process.env.ANTHROPIC_API_KEY) return Response.json({ error: 'ANTHROPIC_API_KEY not set' }, { status: 500 })
+  if (!process.env.OPENAI_API_KEY) return Response.json({ error: 'OPENAI_API_KEY not set' }, { status: 500 })
 
   const admin = getSupabaseAdmin()
   if (!admin) return Response.json({ error: 'Admin client unavailable' }, { status: 500 })
@@ -151,9 +182,14 @@ export async function POST(req: NextRequest) {
 
       try {
         const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
+        const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY!, timeout: 240_000 })
 
         // 1. Look up brewery
-        const { data: brewery } = await admin.from('breweries').select('name, address').eq('id', breweryId).single()
+        const { data: brewery } = await admin
+          .from('breweries')
+          .select('name, address, location, Region')
+          .eq('id', breweryId)
+          .single()
         if (!brewery) { send({ type: 'error', message: 'Brewery not found' }); return }
         send({ type: 'text', text: `Finding ${brewery.name} on Google Places…`, level: 'normal' })
 
@@ -162,36 +198,50 @@ export async function POST(req: NextRequest) {
         if (!placeId) { send({ type: 'error', message: 'No matching place found on Google Maps' }); return }
         send({ type: 'text', text: `  place ID: ${placeId}`, level: 'muted' })
 
-        // 3. Get photo references (up to 5)
-        send({ type: 'text', text: 'Fetching photo list…', level: 'normal' })
-        const photoNames = await fetchPhotoNames(placeId, apiKey, 5)
-        if (photoNames.length === 0) { send({ type: 'error', message: 'No photos found for this place' }); return }
-        send({ type: 'text', text: `  found ${photoNames.length} photo(s)`, level: 'muted' })
+        // 3. Download photos
+        send({ type: 'text', text: 'Downloading photos from Google Places…', level: 'normal' })
+        const buffers = await fetchPlacePhotoBuffers(placeId, apiKey, 6)
+        if (buffers.length === 0) { send({ type: 'error', message: 'No photos found for this place' }); return }
+        send({ type: 'text', text: `  downloaded ${buffers.length} photo(s)`, level: 'muted' })
 
-        // 4. Download photos in parallel
-        send({ type: 'text', text: 'Downloading photos…', level: 'normal' })
-        const downloaded = await Promise.all(photoNames.map(n => downloadPlacePhoto(n, apiKey)))
-        const photos = downloaded.filter((p): p is { buffer: Buffer; mimeType: string } => p !== null)
-        if (photos.length === 0) { send({ type: 'error', message: 'Failed to download any photos' }); return }
-        send({ type: 'text', text: `  downloaded ${photos.length} photo(s)`, level: 'muted' })
-
-        // 5. Ask Claude to pick the best
-        send({ type: 'text', text: `Asking Claude to pick the best of ${photos.length} photo(s)…`, level: 'normal' })
-        const bestIdx = await pickBestPhoto(photos, anthropic)
-        const best = photos[bestIdx]
+        // 4. Claude picks best
+        send({ type: 'text', text: `Asking Claude to pick best of ${buffers.length} photo(s)…`, level: 'normal' })
+        const bestIdx = await selectBestPhoto(buffers, brewery.name, anthropic, (t) => send({ type: 'text', text: t, level: 'muted' }))
+        const bestBuffer = buffers[bestIdx]
         send({ type: 'text', text: `  selected photo ${bestIdx + 1}`, level: 'muted' })
 
-        // 6. Upload to Supabase storage
+        // 5. Stylize with OpenAI images.edit
+        const neighborhood = (brewery.location as string | null) ?? (brewery.Region as string | null) ?? ''
+        const region = (brewery.Region as string | null) ?? ''
+        const prompt = buildImagePrompt(brewery.name, neighborhood, region)
+        send({ type: 'text', text: 'Generating stylized illustration…', level: 'normal' })
+
+        const imageFile = await toFile(bestBuffer, 'brewery.jpg', { type: 'image/jpeg' })
+        const gen = await openai.images.edit({
+          model: 'gpt-image-2.6-flare' as 'dall-e-3',
+          prompt,
+          image: imageFile as never,
+          n: 1,
+          size: '1024x1024' as never,
+        })
+
+        const b64 = gen.data?.[0]?.b64_json
+        const tempUrl = gen.data?.[0]?.url
+        if (!b64 && !tempUrl) { send({ type: 'error', message: 'No image returned from OpenAI' }); return }
+
+        const imgBuffer = b64
+          ? Buffer.from(b64, 'base64')
+          : Buffer.from(await (await fetch(tempUrl!)).arrayBuffer())
+
+        // 6. Upload stylized image to storage
         send({ type: 'text', text: 'Uploading to storage…', level: 'normal' })
-        const ext = best.mimeType.includes('png') ? 'png' : best.mimeType.includes('webp') ? 'webp' : 'jpg'
-        const path = `${breweryId}/google-${Date.now()}.${ext}`
-        const { error: uploadErr } = await admin.storage.from(BUCKET).upload(path, best.buffer, {
-          contentType: best.mimeType,
+        const path = `${breweryId}/brewery-${Date.now()}.png`
+        const { error: uploadErr } = await admin.storage.from(BUCKET).upload(path, imgBuffer, {
+          contentType: 'image/png',
           upsert: true,
         })
         if (uploadErr) { send({ type: 'error', message: `Upload failed: ${uploadErr.message}` }); return }
 
-        // Signed URL (1 year) since the bucket is private
         const { data: signed, error: signErr } = await admin.storage
           .from(BUCKET).createSignedUrl(path, 60 * 60 * 24 * 365)
         if (signErr || !signed?.signedUrl) {

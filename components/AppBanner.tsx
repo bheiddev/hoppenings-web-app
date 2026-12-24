@@ -135,7 +135,7 @@ export default function AppBanner() {
       style={{ backgroundColor: Colors.backgroundDark }}
     >
       {!open ? (
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3">
+        <div className="flex w-full items-center justify-center gap-4 px-4 py-3 sm:px-8">
           <div className="flex min-w-0 flex-1 flex-col items-center text-center">
             <button
               type="button"
@@ -187,7 +187,7 @@ export default function AppBanner() {
           </div>
         </div>
       ) : (
-        <div id="hoppenings-app-banner-panel" className="relative mx-auto max-w-7xl px-4 pb-4 pt-3">
+        <div id="hoppenings-app-banner-panel" className="relative w-full px-4 pb-4 pt-3 sm:px-8">
           <div
             className="pointer-events-none absolute inset-0"
             aria-hidden
@@ -238,23 +238,22 @@ export default function AppBanner() {
             </button>
           </div>
 
-          <div className="relative z-[1] flex items-end gap-3 sm:gap-5 md:gap-6">
-            <div className="min-w-0 flex-1 self-start">
+          <div className="relative z-[1] flex items-end justify-center gap-6 sm:gap-8 md:gap-12">
+            <div className="min-w-0 max-w-xl flex-1 self-start text-center">
               <h2
                 className="mb-2 text-xl font-bold uppercase tracking-wide sm:text-2xl"
                 style={{ color: Colors.textOnDark, fontFamily: 'var(--font-fjalla-one)' }}
               >
-                The brewery scene in your pocket
+                Everything Hoppening in your pocket
               </h2>
               <p
-                className="mb-3 max-w-lg text-sm leading-relaxed"
+                className="mb-3 text-sm leading-relaxed"
                 style={{ color: 'rgba(249, 247, 242, 0.75)', fontFamily: 'var(--font-be-vietnam-pro)' }}
               >
-                Taproom events, beer releases, and what&apos;s on tonight — the same Hoppenings data, on your
-                phone.
+                Download Hoppenings for taproom events, beer releases, and what&apos;s on tonight — powered by the same data you see here.
               </p>
 
-              <ul className="hidden sm:block">
+              <ul className="hidden text-left sm:block">
                 {BENEFITS.map((item) => (
                   <li key={item.title} className="border-t border-white/10 py-2">
                     <p

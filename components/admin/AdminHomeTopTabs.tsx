@@ -74,7 +74,9 @@ export function AdminHomeTopTabs({
   if (!active) return null
 
   const regularTabs = tabs.filter((t) => !t.id.startsWith('region:'))
-  const regionTabs = tabs.filter((t) => t.id.startsWith('region:'))
+  const regionTabs = tabs
+    .filter((t) => t.id.startsWith('region:'))
+    .sort((a, b) => (b.count ?? 0) - (a.count ?? 0))
   const activeRegion = regionTabs.find((t) => t.id === active.id)
 
   return (

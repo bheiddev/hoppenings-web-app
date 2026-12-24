@@ -1,6 +1,8 @@
 import { NextRequest } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
+import { createClient } from '@supabase/supabase-js'
 import { verifyAdmin, makeEventStream } from '@/lib/crawlerUtils'
+import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
 import type { SyncEvent } from '@/lib/crawlerTypes'
 
 export const maxDuration = 120
@@ -212,6 +214,22 @@ const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'lookup_brewery',
+    description:
+      'Search the Hoppenings database for breweries by name and optional region. ' +
+      'Returns matching brewery rows with id, name, region, location, and website. ' +
+      'Use this to find the UUID of a brewery so you can include it in the config snippet, ' +
+      'or to discover other locations of the same brewery chain.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        name: { type: 'string', description: 'Brewery name or partial name to search for (case-insensitive)' },
+        region: { type: 'string', description: 'Optional region to narrow results (e.g. "Colorado Springs", "Denver")' },
+      },
+      required: ['name'],
+    },
+  },
+  {
     name: 'report_failure',
     description: 'Report that no working config could be found.',
     input_schema: {
@@ -255,7 +273,22 @@ AVAILABLE SOURCE TYPES:
    Detection: "elfsight-app" class with app-id UUID attribute.
 
 8. wix-ssr         { type, pageUrl }
-   Detection: "wixstatic.com" in HTML.
+   Detection: "wixstatic.com" in HTML AND events are SSR-rendered in the page HTML.
+   Test with extract_events first — if events are present, use wix-ssr.
+
+8b. ical (Wix→Google Calendar variant)
+   Some Wix sites embed Google Calendars via iframe wrappers instead of SSR-rendering events.
+   Detection: "wixstatic.com" in HTML but extract_events finds no events.
+   The calendar ID is NOT in the page HTML — it's buried in Wix's features prefetch JSON:
+   1. In the page HTML, find: href="https://siteassets.parastorage.com/...thunderbolt-features..." id="features_..."
+      (exclude id="features_masterPage")
+   2. Fetch that URL — it's a large JSON blob
+   3. Extract all "filesusr.com/html/..." wrapper URLs in the order they appear
+   4. Fetch each wrapper HTML and look for "calendar.google.com/calendar/embed?src=CALENDAR_ID"
+   5. URL-decode the src param — that's the Google Calendar ID
+   6. Build the iCal URL: https://calendar.google.com/calendar/ical/{encodeURIComponent(calendarId)}/public/basic.ics
+   7. Use ical type with pageUrl = the original Wix page, calendarIndex = 0 for first calendar, 1 for second, etc.
+   Note: a single Wix page may embed multiple calendars (one per brewery location).
 
 9. popmenu         { type, siteBase, sectionId, operationId }
    Detection: "popmenu.com" in scripts. Requires network inspection — report_failure with that suggestion.
@@ -274,8 +307,13 @@ CRAWLER STRATEGY (once on the events page):
 2. Identify platform from HTML patterns
 3. Try most specific source type first, fall back to html-page
 4. For tribe: always probe REST API endpoint first
-5. Always extract_events to verify before report_success
-6. Max 3 fetch attempts at different URLs before concluding inaccessible`
+5. For google-calendar: collect ALL "calendar.google.com/calendar/embed?src=" occurrences — a brewery may embed multiple calendars; put all calendar IDs into the calendarIds array
+6. For wix sites: try extract_events first; if events are SSR-rendered use wix-ssr; if not, try the Wix→iCal pattern (see source type 8b above)
+7. Always extract_events to verify before report_success
+8. Max 3 fetch attempts at different URLs before concluding inaccessible
+
+BREWERY UUID LOOKUP:
+The brewery UUID is provided in your initial message. If you need to find UUIDs for other locations of the same chain (e.g. a Parker location when you discovered the Lone Tree location), use lookup_brewery to search the database by name and optional region. Include the UUID in your report_success notes so it can be used in BREWERY_CRAWLERS.`
 
 // ── Main agent loop ───────────────────────────────────────────────────────────
 
@@ -284,12 +322,15 @@ type DiscoverEvent =
   | { type: 'config_found'; config: unknown; eventsFound: number; sampleTitles: string[]; notes?: string }
   | { type: 'discovery_failed'; reason: string; suggestion?: string }
 
+type BreweryRow = { id: string; name: string; region: string | null; location: string | null; website: string | null }
+
 async function runDiscoveryAgent(
   breweryId: string,
   breweryName: string,
   websiteUrl: string,
   anthropic: Anthropic,
   send: (e: DiscoverEvent) => void,
+  lookupBrewery: (name: string, region?: string) => Promise<BreweryRow[]>,
 ) {
   const log = (text: string, level?: 'normal' | 'muted' | 'success' | 'error') =>
     send({ type: 'text', text, level })
@@ -305,7 +346,7 @@ async function runDiscoveryAgent(
 
   let done = false
   let iterations = 0
-  const MAX_ITERATIONS = 12
+  const MAX_ITERATIONS = 20
 
   while (!done && iterations < MAX_ITERATIONS) {
     iterations++
@@ -368,6 +409,18 @@ async function runDiscoveryAgent(
           log(`  No events found (confidence=${r.confidence})`, 'muted')
         }
         resultPayload = r
+
+      } else if (name === 'lookup_brewery') {
+        const q = inp.name as string
+        const region = inp.region as string | undefined
+        log(`Looking up brewery "${q}"${region ? ` in ${region}` : ''}…`, 'muted')
+        const rows = await lookupBrewery(q, region)
+        if (rows.length > 0) {
+          rows.forEach(r => log(`  ${r.id} · ${r.name} · ${r.region ?? 'no region'} · ${r.location ?? 'no location'}`, 'muted'))
+        } else {
+          log(`  No matches found`, 'muted')
+        }
+        resultPayload = { matches: rows }
 
       } else if (name === 'report_success') {
         done = true
@@ -434,6 +487,24 @@ export async function POST(req: NextRequest) {
   if (!websiteUrl?.trim()) return Response.json({ error: 'websiteUrl required' }, { status: 400 })
 
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
+  const admin = getSupabaseAdmin()
+
+  async function lookupBrewery(name: string, region?: string): Promise<BreweryRow[]> {
+    if (!admin) return []
+    let query = admin
+      .from('breweries')
+      .select('id, name, Region, location, website')
+      .ilike('name', `%${name}%`)
+    if (region) query = query.ilike('Region', `%${region}%`)
+    const { data } = await query.limit(10)
+    return (data ?? []).map((r: Record<string, unknown>) => ({
+      id: r.id as string,
+      name: r.name as string,
+      region: r.Region as string | null,
+      location: r.location as string | null,
+      website: r.website as string | null,
+    }))
+  }
 
   return makeEventStream(async (send) => {
     await runDiscoveryAgent(
@@ -442,6 +513,7 @@ export async function POST(req: NextRequest) {
       websiteUrl,
       anthropic,
       send as (e: DiscoverEvent) => void,
+      lookupBrewery,
     )
     send({ type: 'done', eventsAdded: 0, trucksAdded: 0, skipped: 0 })
   })
