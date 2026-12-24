@@ -8,7 +8,10 @@ import {
   recordEventRenamedRedirects,
   recordReleaseDeletedRedirects,
   recordReleaseRenamedRedirects,
+  recordBreweryDeletedRedirects,
+  recordBreweryRenamedRedirects,
 } from '@/lib/slugRedirects'
+import { generateBrewerySlug } from '@/lib/slug'
 import { getEventsBaseId } from '@/lib/utils'
 
 const ADMIN_PATH = '/admin'
@@ -992,6 +995,15 @@ export async function updateBrewery(formData: FormData) {
   if (!address) return { ok: false as const, error: 'Address is required' }
   if (!phone) return { ok: false as const, error: 'Phone is required' }
 
+  // Snapshot current name/location before update so we can detect slug changes
+  const { data: beforeData } = await admin!
+    .from('breweries')
+    .select('name, location')
+    .eq('id', breweryId)
+    .maybeSingle()
+  const beforeName = (beforeData?.name as string) || ''
+  const beforeLocation = (beforeData?.location as string | null) ?? null
+
   // Description + amenity flags are no longer edited in admin UI; leave existing DB values.
   const patch: Record<string, unknown> = {
     name,
@@ -1035,6 +1047,19 @@ export async function updateBrewery(formData: FormData) {
   if (error) {
     console.error('Error updating brewery:', error)
     return { ok: false as const, error: error.message }
+  }
+
+  // If name or location changed, write a redirect from old brewery slug → new
+  const afterName = name
+  const afterLocation = location
+  const oldSlug = generateBrewerySlug(beforeName, beforeLocation, breweryId)
+  const newSlug = generateBrewerySlug(afterName, afterLocation, breweryId)
+  if (oldSlug !== newSlug) {
+    await recordBreweryRenamedRedirects(
+      admin!,
+      { id: breweryId, name: beforeName, location: beforeLocation },
+      { id: breweryId, name: afterName, location: afterLocation }
+    )
   }
 
   revalidateBreweriesEvents()
@@ -1138,6 +1163,49 @@ export async function deleteBrewery(breweryId: string) {
   const { admin, error: configError } = getAdmin()
   if (configError) return { ok: false as const, error: configError }
   if (!breweryId?.trim()) return { ok: false as const, error: 'Brewery id is required' }
+
+  // 0. Snapshot brewery + all public content for tombstoning before any deletes
+  const [brewerySnap, eventsSnap, releasesSnap] = await Promise.all([
+    admin!.from('breweries').select('name, location, Region').eq('id', breweryId).maybeSingle(),
+    admin!.from('events_base')
+      .select('id, title, event_date, is_recurring, is_recurring_biweekly, is_recurring_monthly')
+      .eq('brewery_id', breweryId),
+    admin!.from('beer_releases_base')
+      .select('id, beer_name, Type')
+      .eq('brewery_id', breweryId),
+  ])
+
+  const breweryName = (brewerySnap.data?.name as string) || 'Unknown Brewery'
+  const breweryLocation = (brewerySnap.data?.location as string | null) ?? null
+  const breweryRegion = (brewerySnap.data?.Region as string | null) ?? null
+
+  // Write tombstones for brewery slug, events, and releases in parallel
+  await Promise.all([
+    recordBreweryDeletedRedirects(admin!, { id: breweryId, name: breweryName, location: breweryLocation }),
+    ...(eventsSnap.data ?? []).map((e) =>
+      recordEventDeletedRedirects(admin!, {
+        id: e.id,
+        title: e.title,
+        event_date: e.event_date,
+        is_recurring: e.is_recurring,
+        is_recurring_biweekly: e.is_recurring_biweekly,
+        is_recurring_monthly: e.is_recurring_monthly,
+        breweryName,
+        location: breweryLocation,
+        Region: breweryRegion,
+      })
+    ),
+    ...(releasesSnap.data ?? []).map((r) =>
+      recordReleaseDeletedRedirects(admin!, {
+        id: r.id,
+        beer_name: r.beer_name,
+        Type: r.Type,
+        breweryName,
+        location: breweryLocation,
+        Region: breweryRegion,
+      })
+    ),
+  ])
 
   // 1. brewery_hours
   const { error: hoursErr } = await admin!

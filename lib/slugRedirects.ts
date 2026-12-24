@@ -13,6 +13,8 @@ import {
   generateLegacyEventSlug,
   generateReleaseSlug,
   generateLegacyReleaseSlug,
+  generateBrewerySlug,
+  generateLegacyBrewerySlug,
 } from '@/lib/slug'
 import {
   addDaysToDateString,
@@ -22,7 +24,7 @@ import {
 import { expiredEventRedirectPath, expiredReleaseRedirectPath } from '@/lib/contentExpiry'
 
 export type SlugRedirectReason = 'deleted' | 'renamed'
-export type SlugRedirectSourceType = 'event' | 'release'
+export type SlugRedirectSourceType = 'event' | 'release' | 'brewery'
 
 export type SlugRedirectRow = {
   from_path: string
@@ -206,6 +208,68 @@ export function collectReleasePublicPaths(release: ReleaseSlugInput): string[] {
       )
     ),
   ]
+}
+
+type BrewerySlugInput = {
+  id: string
+  name: string
+  location: string | null
+}
+
+export function breweryPublicPath(slug: string): string {
+  return normalizePath(`/breweries/${slug}`)
+}
+
+export function collectBreweryPublicPaths(brewery: BrewerySlugInput): string[] {
+  return [
+    breweryPublicPath(generateBrewerySlug(brewery.name, brewery.location, brewery.id)),
+    breweryPublicPath(generateLegacyBrewerySlug(brewery.name, brewery.location, brewery.id)),
+  ]
+}
+
+export async function recordBreweryDeletedRedirects(
+  admin: SupabaseClient,
+  brewery: BrewerySlugInput
+): Promise<{ error?: string; paths: string[] }> {
+  const paths = collectBreweryPublicPaths(brewery)
+  const rows = paths.map((from_path) => ({
+    from_path,
+    to_path: '/breweries',
+    source_type: 'brewery' as const,
+    source_id: brewery.id,
+    reason: 'deleted' as const,
+  }))
+  const result = await upsertRedirectRows(admin, rows)
+  return { ...result, paths }
+}
+
+export async function recordBreweryRenamedRedirects(
+  admin: SupabaseClient,
+  before: BrewerySlugInput,
+  after: BrewerySlugInput
+): Promise<{ error?: string; paths: string[] }> {
+  const oldPaths = collectBreweryPublicPaths(before)
+  const newCanonical = breweryPublicPath(generateBrewerySlug(after.name, after.location, after.id))
+  const newPaths = new Set(collectBreweryPublicPaths(after))
+
+  const rows: SlugRedirectRow[] = []
+  for (const from_path of oldPaths) {
+    if (newPaths.has(from_path)) continue
+    rows.push({
+      from_path,
+      to_path: newCanonical,
+      source_type: 'brewery',
+      source_id: after.id,
+      reason: 'renamed',
+    })
+  }
+
+  const result = await upsertRedirectRows(admin, rows)
+  return { ...result, paths: rows.map((r) => r.from_path) }
+}
+
+export async function resolveBrewerySlugRedirect(slug: string): Promise<string | null> {
+  return resolveSlugRedirect(`/breweries/${slug}`)
 }
 
 async function upsertRedirectRows(

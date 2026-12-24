@@ -21,6 +21,7 @@ import {
 import { getBreweryAmenities } from '@/lib/breweryUtils'
 import { matchBreweryEventIcon, BREWERY_EVENT_ICON_SRC } from '@/lib/breweryCardStatus'
 import { generateEventSlug, generateReleaseSlug } from '@/lib/slug'
+import { resolveBrewerySlugRedirect } from '@/lib/slugRedirects'
 import { Colors } from '@/lib/colors'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -92,6 +93,8 @@ export default async function BreweryDetailPage({ params }: { params: Promise<{ 
   const brewery = await getBreweryBySlug(slug)
 
   if (!brewery) {
+    const tombstone = await resolveBrewerySlugRedirect(slug)
+    if (tombstone) permanentRedirect(tombstone)
     notFound()
   }
   // Legacy UUID suffix or old location tokens (east-cos → east) resolve above; always
