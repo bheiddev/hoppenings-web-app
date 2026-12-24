@@ -1,0 +1,493 @@
+#!/usr/bin/env node
+/**
+ * Hoppenings Crawler Discovery Agent
+ *
+ * Uses Claude Sonnet as the orchestration brain to automatically discover,
+ * test, and validate a working SourceConfig for any brewery website.
+ * Runs an agentic loop — probing endpoints, analyzing HTML, testing configs —
+ * until it confirms events are found or exhausts all options.
+ *
+ * Usage:
+ *   npx tsx scripts/crawler-agent.ts --url URL [--name "Brewery Name"] [--id UUID]
+ *
+ * Required env vars (in .env.local or environment):
+ *   ANTHROPIC_API_KEY
+ *
+ * Examples:
+ *   npx tsx scripts/crawler-agent.ts \
+ *     --url https://www.bristolbrewing.com/events/ \
+ *     --name "Bristol Brewing Company" \
+ *     --id 3d0bd190-4af7-48c7-8609-f63b9e08abe8
+ */
+
+import { readFileSync } from 'fs'
+import { join } from 'path'
+import Anthropic from '@anthropic-ai/sdk'
+
+// ── Load .env.local ───────────────────────────────────────────────────────────
+try {
+  const raw = readFileSync(join(process.cwd(), '.env.local'), 'utf-8')
+  for (const line of raw.split('\n')) {
+    const m = line.match(/^([A-Z_][A-Z0-9_]*)=(.*)$/)
+    if (m && !process.env[m[1]]) {
+      process.env[m[1]] = m[2].replace(/^["'](.*)["']$/, '$1')
+    }
+  }
+} catch { /* env already set */ }
+
+// ── CLI args ──────────────────────────────────────────────────────────────────
+const argv = process.argv.slice(2)
+function getArg(flag: string): string | undefined {
+  const i = argv.indexOf(flag)
+  return i >= 0 ? argv[i + 1] : undefined
+}
+
+const URL_ARG = getArg('--url')
+const NAME_ARG = getArg('--name') ?? 'Unknown Brewery'
+const ID_ARG = getArg('--id') ?? '(no-id)'
+
+if (!URL_ARG) {
+  console.error(
+    'Usage: npx tsx scripts/crawler-agent.ts --url URL [--name "Name"] [--id UUID]'
+  )
+  process.exit(1)
+}
+
+if (!process.env.ANTHROPIC_API_KEY) {
+  console.error('ANTHROPIC_API_KEY is required')
+  process.exit(1)
+}
+
+// ── Shared browser headers ────────────────────────────────────────────────────
+const BROWSER_HEADERS: Record<string, string> = {
+  'User-Agent':
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  Accept:
+    'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+  'Accept-Language': 'en-US,en;q=0.9',
+  'Cache-Control': 'no-cache',
+  'Upgrade-Insecure-Requests': '1',
+  'Sec-Fetch-Dest': 'document',
+  'Sec-Fetch-Mode': 'navigate',
+  'Sec-Fetch-Site': 'none',
+}
+
+const JSON_HEADERS: Record<string, string> = {
+  ...BROWSER_HEADERS,
+  Accept: 'application/json, */*;q=0.8',
+}
+
+// ── Tool implementations ──────────────────────────────────────────────────────
+
+type FetchResult = {
+  url: string
+  status: number
+  contentType: string
+  /** First 15 KB, focused on event-rich regions when possible. */
+  body: string
+  error?: string
+}
+
+/** Fetch a URL and return a smart excerpt (prioritizes event-dense regions). */
+async function implFetchUrl(url: string, asJson = false): Promise<FetchResult> {
+  try {
+    const res = await fetch(url, {
+      headers: asJson ? JSON_HEADERS : BROWSER_HEADERS,
+      redirect: 'follow',
+      signal: AbortSignal.timeout(15_000),
+    })
+    const contentType = res.headers.get('content-type') ?? ''
+    const full = await res.text()
+
+    // For JSON responses return the whole thing (truncated)
+    if (contentType.includes('json') || asJson) {
+      return { url, status: res.status, contentType, body: full.slice(0, 20_000) }
+    }
+
+    // For HTML: find the most event-rich slice
+    const keywords = [
+      'tribe-events', 'tribe_events', 'events-list', 'eventlist', 'event-title',
+      'upcoming-events', 'calendar', 'live-music', 'schedule', 'squarespace',
+      'wixsite', 'elfsight', 'google.com/calendar', 'ical', '.ics',
+    ]
+    let start = 0
+    for (const kw of keywords) {
+      const idx = full.toLowerCase().indexOf(kw)
+      if (idx !== -1) {
+        start = Math.max(0, idx - 2_000)
+        break
+      }
+    }
+    const excerpt = full.slice(start, start + 15_000)
+    return { url, status: res.status, contentType, body: excerpt }
+  } catch (err) {
+    return {
+      url,
+      status: -1,
+      contentType: '',
+      body: '',
+      error: String(err),
+    }
+  }
+}
+
+type ExtractResult = {
+  eventsFound: number
+  sample: Array<{ title: string; date: string; time?: string }>
+  confidence: 'high' | 'medium' | 'low' | 'none'
+}
+
+/** Use Claude Haiku to extract events from an HTML snippet. */
+async function implExtractEvents(
+  html: string,
+  url: string,
+  anthropic: Anthropic
+): Promise<ExtractResult> {
+  // Find the richest event region
+  const keywords = ['event', 'calendar', 'upcoming', 'schedule', 'live music', 'trivia', 'bingo']
+  let excerpt = html
+  for (const kw of keywords) {
+    const idx = html.toLowerCase().indexOf(kw)
+    if (idx !== -1) {
+      const s = Math.max(0, idx - 500)
+      excerpt = html.slice(s, s + 20_000)
+      break
+    }
+  }
+
+  const today = new Date().toISOString().slice(0, 10)
+  const response = await anthropic.messages.create({
+    model: 'claude-haiku-4-5-20251001',
+    max_tokens: 1500,
+    messages: [
+      {
+        role: 'user',
+        content:
+          `Extract upcoming events (on or after ${today}) from this HTML from ${url}.\n` +
+          `Return JSON: {"events":[{"title":"...","date":"YYYY-MM-DD","time":"HH:MM or null"}],"confidence":"high|medium|low|none"}\n` +
+          `Use "none" if you cannot find any real events (not just nav/links). No markdown.\n\n` +
+          `HTML:\n${excerpt}`,
+      },
+    ],
+  })
+
+  const raw =
+    response.content[0]?.type === 'text' ? response.content[0].text.trim() : '{}'
+  const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()
+  try {
+    const parsed = JSON.parse(cleaned) as {
+      events?: Array<{ title: string; date: string; time?: string }>
+      confidence?: string
+    }
+    const events = Array.isArray(parsed.events) ? parsed.events : []
+    const confidence = (['high', 'medium', 'low', 'none'] as const).includes(
+      parsed.confidence as never
+    )
+      ? (parsed.confidence as 'high' | 'medium' | 'low' | 'none')
+      : events.length > 0
+      ? 'medium'
+      : 'none'
+    return { eventsFound: events.length, sample: events.slice(0, 5), confidence }
+  } catch {
+    return { eventsFound: 0, sample: [], confidence: 'none' }
+  }
+}
+
+// ── Tool definitions for Claude ───────────────────────────────────────────────
+
+const TOOLS: Anthropic.Tool[] = [
+  {
+    name: 'fetch_url',
+    description:
+      'Fetch any URL with browser-like headers. Returns HTTP status, content-type, and up to 15 KB of response body ' +
+      '(focused on event-rich regions in HTML). ' +
+      'Use this to: load the events page, probe API endpoints (Tribe REST, Squarespace, etc.), check for iCal feeds.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        url: { type: 'string', description: 'Full URL to fetch' },
+        as_json: {
+          type: 'boolean',
+          description: 'Set true when fetching a JSON API endpoint (uses Accept: application/json headers)',
+        },
+      },
+      required: ['url'],
+    },
+  },
+  {
+    name: 'extract_events',
+    description:
+      'Use Claude Haiku to extract upcoming events from HTML. Returns the number found, a sample, and a confidence level. ' +
+      'Call this after fetch_url returns HTML to verify that actual event data is present before declaring success.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        html: {
+          type: 'string',
+          description: 'The HTML body returned by fetch_url (can be truncated)',
+        },
+        url: { type: 'string', description: 'Source URL for context' },
+      },
+      required: ['html', 'url'],
+    },
+  },
+  {
+    name: 'report_success',
+    description:
+      'Report a confirmed working SourceConfig. Only call this after extract_events has returned confidence=high or medium ' +
+      'with at least 1 event.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        config: {
+          type: 'object' as const,
+          description: 'The complete SourceConfig object',
+        },
+        events_found: { type: 'number' },
+        sample_titles: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Up to 5 sample event titles',
+        },
+        notes: {
+          type: 'string',
+          description: 'Any caveats or setup notes for this config',
+        },
+      },
+      required: ['config', 'events_found'],
+    },
+  },
+  {
+    name: 'report_failure',
+    description:
+      'Report that no working config could be found after exhausting approaches.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        reason: { type: 'string' },
+        approaches_tried: {
+          type: 'array',
+          items: { type: 'string' },
+        },
+        suggestion: {
+          type: 'string',
+          description: 'What a human could do to unblock this',
+        },
+      },
+      required: ['reason'],
+    },
+  },
+]
+
+// ── System prompt ─────────────────────────────────────────────────────────────
+
+const SYSTEM = `You are a web crawler discovery agent for Hoppenings, a brewery events platform.
+Your job: given a brewery website URL, discover and validate a working SourceConfig that enables automated event extraction.
+
+─── AVAILABLE SOURCE TYPES ────────────────────────────────────────────────────
+Each type maps to an existing fetcher. Choose the most specific that fits.
+
+1. html-page       { type, pageUrl }
+   When: events are statically/SSR rendered in page HTML
+   GoDaddy, basic HTML pages, Shopify /pages/events, etc.
+   Test: fetch_url the page, then extract_events to confirm events appear
+
+2. tribe           { type, pageUrl }
+   When: WordPress + The Events Calendar plugin
+   Detection: probe GET {origin}/wp-json/tribe/events/v1/events — 200 + JSON with "events" array → it works
+   Falls back to HTML scrape if REST API blocked
+
+3. tribe-rss       { type, siteBase, venueSlug? }
+   When: Tribe site where REST and HTML are Cloudflare-blocked; RSS might still work
+   Test: GET {siteBase}/feed/?post_type=tribe_events — look for <item> tags
+
+4. ical            { type, pageUrl, calendarIndex }
+   When: page has iCal embed (look for <link type="text/calendar"> or *.ics URLs)
+   calendarIndex: 0-based index of which calendar iframe on the page
+
+5. squarespace     { type, siteBase, collectionId, crumbPage, locationHint?, foodTrucks? }
+   When: Squarespace site. Detection: "squarespace.com" in scripts
+   collectionId: hex UUID found in page HTML near "collectionId" key
+   crumbPage: usually the events page URL
+   Test: GET {siteBase}/api/open/GetItemsByMonth?month=MM-YYYY&collectionId=...
+
+6. google-calendar { type, calendarIds: string[] }
+   When: Google Calendar iframes embedded on page
+   Detection: "calendar.google.com/calendar/embed?src=" in HTML
+   Extract calendarId from the src param (URL-decoded)
+
+7. elfsight        { type, widgetId, pageUrl }
+   When: Elfsight widget on page
+   Detection: "elfsight-app" class with data-elfsight-app-lazy or app-id attribute
+   widgetId: the UUID from the widget embed code
+
+8. wix-ssr         { type, pageUrl }
+   When: Wix website with SSR event list page
+   Detection: "wixstatic.com" in HTML
+
+9. popmenu         { type, siteBase, sectionId, operationId }
+   When: PopMenu-powered brewery site
+   Detection: "popmenu.com" in scripts
+   Requires network inspection to get sectionId + operationId — if detected, report_failure with suggestion to inspect
+
+─── STRATEGY ──────────────────────────────────────────────────────────────────
+1. Fetch the events page
+2. If 403/blocked: try tribe-rss, then report_failure with reason
+3. Identify platform from HTML patterns (scripts, classes, meta tags)
+4. Try the most specific type first, then fall back to html-page
+5. For tribe: always probe the REST API endpoint first
+6. For squarespace: search for "collectionId" in the HTML
+7. For google-calendar: search for "calendar.google.com/calendar/embed"
+8. For elfsight: search for "elfsight" in scripts/classes
+9. Always call extract_events to verify before calling report_success
+10. If confidence=none after extract_events on what looks like a good page,
+    try fetching a different URL (e.g. /events, /calendar, /schedule)
+
+Be systematic and thorough. Try multiple URLs if needed. The goal is a working config.`
+
+// ── Agent loop ────────────────────────────────────────────────────────────────
+
+async function runAgent(url: string, breweryName: string, breweryId: string) {
+  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
+
+  const userMessage =
+    `Brewery: ${breweryName}\n` +
+    `UUID: ${breweryId}\n` +
+    `Events URL: ${url}\n\n` +
+    `Discover a working SourceConfig. Probe the site, verify events are found, then call report_success.`
+
+  const messages: Anthropic.MessageParam[] = [{ role: 'user', content: userMessage }]
+
+  console.log(`\n${'─'.repeat(60)}`)
+  console.log(`🍺 Crawler Agent — ${breweryName}`)
+  console.log(`   URL: ${url}`)
+  console.log(`   ID:  ${breweryId}`)
+  console.log(`${'─'.repeat(60)}\n`)
+
+  let done = false
+  let iterations = 0
+  const MAX_ITERATIONS = 12
+
+  while (!done && iterations < MAX_ITERATIONS) {
+    iterations++
+
+    const response = await anthropic.messages.create({
+      model: 'claude-sonnet-4-6',
+      max_tokens: 2000,
+      system: SYSTEM,
+      tools: TOOLS,
+      messages,
+    })
+
+    messages.push({ role: 'assistant', content: response.content })
+
+    const toolResults: Anthropic.ToolResultBlockParam[] = []
+
+    for (const block of response.content) {
+      if (block.type === 'text' && block.text.trim()) {
+        console.log(`💬 ${block.text.trim()}`)
+      }
+
+      if (block.type !== 'tool_use') continue
+
+      const { name, id, input } = block
+      const inp = input as Record<string, unknown>
+
+      let resultPayload: unknown
+
+      // ── fetch_url ──────────────────────────────────────────────────────────
+      if (name === 'fetch_url') {
+        const fetchUrl = inp.url as string
+        const asJson = Boolean(inp.as_json)
+        process.stdout.write(`  → fetch ${fetchUrl} ${asJson ? '(JSON)' : ''}… `)
+        const r = await implFetchUrl(fetchUrl, asJson)
+        if (r.error) {
+          console.log(`ERROR: ${r.error}`)
+        } else {
+          console.log(`${r.status} · ${r.contentType.split(';')[0].trim()} · ${r.body.length} chars`)
+        }
+        resultPayload = {
+          url: r.url,
+          status: r.status,
+          contentType: r.contentType,
+          body: r.body,
+          error: r.error,
+        }
+      }
+
+      // ── extract_events ─────────────────────────────────────────────────────
+      else if (name === 'extract_events') {
+        process.stdout.write(`  → extract_events from ${inp.url}… `)
+        const r = await implExtractEvents(inp.html as string, inp.url as string, anthropic)
+        console.log(`${r.eventsFound} event(s) · confidence=${r.confidence}`)
+        for (const e of r.sample) {
+          console.log(`     • ${e.title} (${e.date}${e.time ? ' ' + e.time : ''})`)
+        }
+        resultPayload = r
+      }
+
+      // ── report_success ─────────────────────────────────────────────────────
+      else if (name === 'report_success') {
+        done = true
+        console.log('\n✅  SUCCESS — Working config found!\n')
+        console.log('Add this to BREWERY_CRAWLERS in components/BreweriesEventsRegionContent.tsx:\n')
+        console.log('─'.repeat(60))
+        console.log(`  // ${breweryName}`)
+        const configStr = JSON.stringify(inp.config, null, 2)
+          .split('\n')
+          .join('\n  ')
+        console.log(`  '${breweryId}': ${configStr},`)
+        console.log('─'.repeat(60))
+        if (inp.notes) console.log(`\nNotes: ${inp.notes}`)
+        console.log(`\nEvents confirmed: ${inp.events_found}`)
+        if (Array.isArray(inp.sample_titles) && inp.sample_titles.length > 0) {
+          console.log('Sample events:')
+          ;(inp.sample_titles as string[]).forEach(t => console.log(`  • ${t}`))
+        }
+        resultPayload = { ok: true }
+      }
+
+      // ── report_failure ─────────────────────────────────────────────────────
+      else if (name === 'report_failure') {
+        done = true
+        console.log('\n❌  Could not find a working crawler config.\n')
+        console.log(`Reason: ${inp.reason}`)
+        if (Array.isArray(inp.approaches_tried) && inp.approaches_tried.length > 0) {
+          console.log(`Tried: ${(inp.approaches_tried as string[]).join(', ')}`)
+        }
+        if (inp.suggestion) {
+          console.log(`\nSuggestion: ${inp.suggestion}`)
+        }
+        resultPayload = { ok: true }
+      }
+
+      else {
+        resultPayload = { error: `Unknown tool: ${name}` }
+      }
+
+      toolResults.push({
+        type: 'tool_result',
+        tool_use_id: id,
+        content: JSON.stringify(resultPayload),
+      })
+    }
+
+    if (toolResults.length > 0) {
+      messages.push({ role: 'user', content: toolResults })
+    } else if (response.stop_reason === 'end_turn') {
+      done = true
+    }
+  }
+
+  if (!done) {
+    console.log(`\n⚠️  Reached max iterations (${MAX_ITERATIONS}) without a result.`)
+  }
+
+  console.log()
+}
+
+// ── Run ───────────────────────────────────────────────────────────────────────
+runAgent(URL_ARG, NAME_ARG, ID_ARG).catch(err => {
+  console.error('Agent error:', err)
+  process.exit(1)
+})
