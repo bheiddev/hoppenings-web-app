@@ -22,12 +22,6 @@ export type RegionPin = {
   eventCount: number
   happyHourCount: number
   releaseCount: number
-  topRelease?: { beerName: string; breweryName: string }
-}
-
-/** Truncate a string to maxLen chars, adding ellipsis if cut. */
-function trunc(s: string, maxLen: number): string {
-  return s.length <= maxLen ? s : s.slice(0, maxLen - 1) + '…'
 }
 
 /** Format current time in a given IANA timezone, e.g. "2:45 PM MT" */
@@ -49,25 +43,16 @@ function buildTooltipLines(pin: RegionPin) {
   type Line = { text: string; fill: string; fontSize: number; fontFamily: string; letterSpacing: string }
   const lines: Line[] = []
 
-  // Line 1 — region name
+  // Line 1 — region name | local time
   lines.push({
-    text: pin.name.toUpperCase(),
+    text: `${pin.name.toUpperCase()} | ${localTimeStr(pin.timezone)}`,
     fill: '#ffffff',
-    fontSize: 10,
+    fontSize: 8.5,
     fontFamily: 'var(--font-fjalla-one), sans-serif',
-    letterSpacing: '0.08em',
+    letterSpacing: '0.06em',
   })
 
-  // Line 2 — local time
-  lines.push({
-    text: localTimeStr(pin.timezone),
-    fill: 'rgba(249,247,242,0.55)',
-    fontSize: 7,
-    fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
-    letterSpacing: '0.04em',
-  })
-
-  // Line 3 — brewery count
+  // Line 2 — brewery count
   const bCount = pin.breweryCount
   lines.push({
     text: `${bCount} ${bCount === 1 ? 'brewery' : 'breweries'}`,
@@ -77,47 +62,19 @@ function buildTooltipLines(pin: RegionPin) {
     letterSpacing: '0.05em',
   })
 
-  const hasActivity = pin.eventCount > 0 || pin.happyHourCount > 0 || pin.releaseCount > 0
-
-  if (!hasActivity) {
-    // Coming soon state
+  // Line 3 — today's activity (events · happy hours · releases)
+  const activityParts: string[] = []
+  if (pin.eventCount > 0) activityParts.push(`${pin.eventCount} ${pin.eventCount === 1 ? 'event' : 'events'}`)
+  if (pin.happyHourCount > 0) activityParts.push(`${pin.happyHourCount} happy ${pin.happyHourCount === 1 ? 'hour' : 'hours'}`)
+  if (pin.releaseCount > 0) activityParts.push(`${pin.releaseCount} ${pin.releaseCount === 1 ? 'release' : 'releases'}`)
+  if (activityParts.length > 0) {
     lines.push({
-      text: 'Coming soon!',
-      fill: 'rgba(249,247,242,0.5)',
+      text: activityParts.join(' · '),
+      fill: 'rgba(249,247,242,0.75)',
       fontSize: 7.5,
       fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
       letterSpacing: '0.02em',
     })
-  } else {
-    // Line 4 — events + happy hours
-    const activityParts: string[] = []
-    if (pin.eventCount > 0) activityParts.push(`${pin.eventCount} ${pin.eventCount === 1 ? 'event' : 'events'}`)
-    if (pin.happyHourCount > 0) activityParts.push(`${pin.happyHourCount} happy ${pin.happyHourCount === 1 ? 'hour' : 'hours'}`)
-    if (activityParts.length > 0) {
-      lines.push({
-        text: activityParts.join(' · '),
-        fill: 'rgba(249,247,242,0.75)',
-        fontSize: 7.5,
-        fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
-        letterSpacing: '0.02em',
-      })
-    }
-
-    // Line 5 — releases
-    if (pin.releaseCount > 0) {
-      const releaseText = pin.topRelease
-        ? `${trunc(pin.topRelease.beerName, 20)} + ${pin.releaseCount - 1 > 0 ? `${pin.releaseCount - 1} more` : 'more'} on tap`
-        : `${pin.releaseCount} beer ${pin.releaseCount === 1 ? 'release' : 'releases'} coming`
-      lines.push({
-        text: pin.releaseCount === 1 && pin.topRelease
-          ? `${trunc(pin.topRelease.beerName, 22)} hits taps`
-          : releaseText,
-        fill: 'rgba(249,247,242,0.55)',
-        fontSize: 7,
-        fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
-        letterSpacing: '0.01em',
-      })
-    }
   }
 
   return lines
@@ -262,7 +219,7 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
                     <Geography
                       key={geo.rsmKey}
                       geography={geo}
-                      fill={Colors.background}
+                      fill="#E3D9BE"
                       stroke="none"
                       style={{ outline: 'none' }}
                     />
@@ -387,7 +344,7 @@ function PinLayer({
             cy={y}
             r={isHovered ? 7 : 5}
             fill={Colors.primaryDark}
-            stroke={isHovered ? Colors.accent : 'rgba(58,21,21,0.3)'}
+            stroke={Colors.accent}
             strokeWidth={isHovered ? 2.5 : 1.5}
             style={{ cursor: isDragging ? 'grabbing' : 'pointer', transition: 'r 0.15s ease, stroke-width 0.15s ease' }}
             onMouseEnter={() => { if (!isDragging) onHover(pin.slug) }}
