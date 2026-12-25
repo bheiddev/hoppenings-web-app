@@ -4,9 +4,11 @@ import type { SourceConfig, SourceResult, LogFn } from '@/lib/crawlerTypes'
 
 // Hosted chromium binary for serverless environments.
 // Override via CHROMIUM_PACK_URL env var if you self-host the tar.
+// Vercel runs on x64; ARM would need the arm64 variant.
+const CHROMIUM_VERSION = '158.0.1'
 const CHROMIUM_PACK_URL =
   process.env.CHROMIUM_PACK_URL ??
-  'https://github.com/Sparticuz/chromium/releases/download/v147.0.0/chromium-v147.0.0-pack.tar'
+  `https://github.com/Sparticuz/chromium/releases/download/v${CHROMIUM_VERSION}/chromium-v${CHROMIUM_VERSION}-pack.x64.tar`
 
 const LOCAL_CHROME_PATHS = [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
