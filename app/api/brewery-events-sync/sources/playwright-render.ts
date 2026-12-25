@@ -1,4 +1,3 @@
-import { chromium as playwrightChromium } from 'playwright-core'
 import { existsSync } from 'fs'
 import Anthropic from '@anthropic-ai/sdk'
 import type { SourceConfig, SourceResult, LogFn } from '@/lib/crawlerTypes'
@@ -54,6 +53,7 @@ export async function fetchPlaywrightRender(
 
   log('Launching headless browser…')
   const launchOptions = await getLaunchOptions()
+  const { chromium: playwrightChromium } = await import('playwright-core')
   const browser = await playwrightChromium.launch(launchOptions)
 
   let html = ''
