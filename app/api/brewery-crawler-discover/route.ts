@@ -429,50 +429,59 @@ async function runDiscoveryAgent(
     // ── GoDaddy Website Builder: calendar widgets are client-side — use Playwright ──
     if (fullHtml.includes('img1.wsimg.com') && fullHtml.includes('widget-calendar')) {
       log('Detected GoDaddy Website Builder with client-side calendar — using playwright-render', 'muted')
-      // Find the best events page from the sitemap; fall back to the starting URL.
-      // Score pages by how likely they are to be an events calendar (not a request form).
-      function scoreEventsUrl(u: string): number {
-        const path = u.toLowerCase()
-        if (/request|form|book|party|private|contact|reserv/i.test(path)) return -1 // disqualify
-        let score = 0
-        if (/\/events?$/i.test(path) || /\/events?\//i.test(path)) score += 4
-        if (/calendar/i.test(path)) score += 4
-        if (/schedule/i.test(path)) score += 3
-        if (/happenings/i.test(path)) score += 3
-        if (/entertainment/i.test(path)) score += 2
-        if (/live-?music/i.test(path)) score += 2
-        if (/taproom/i.test(path)) score += 1
-        if (/event/i.test(path)) score += 1 // generic "event" in path
-        return score
+
+      // If the provided URL is already a location-specific sub-page (non-root path),
+      // use it directly — the user has already pointed us at the right page.
+      let eventsPageUrl = websiteUrl
+      let providedPathname = '/'
+      try { providedPathname = new URL(websiteUrl).pathname } catch { /* ignore */ }
+
+      if (providedPathname !== '/' && providedPathname !== '') {
+        log(`URL is a sub-page (${providedPathname}) — using it directly as the events page`, 'muted')
+      } else {
+        // Starting from root — search sitemap for best events page.
+        // Score pages by how likely they are to be an events calendar (not a request form).
+        function scoreEventsUrl(u: string): number {
+          const path = u.toLowerCase()
+          if (/request|form|book|party|private|contact|reserv/i.test(path)) return -1 // disqualify
+          let score = 0
+          if (/\/events?$/i.test(path) || /\/events?\//i.test(path)) score += 4
+          if (/calendar/i.test(path)) score += 4
+          if (/schedule/i.test(path)) score += 3
+          if (/happenings/i.test(path)) score += 3
+          if (/entertainment/i.test(path)) score += 2
+          if (/live-?music/i.test(path)) score += 2
+          if (/taproom/i.test(path)) score += 1
+          if (/event/i.test(path)) score += 1 // generic "event" in path
+          return score
+        }
+
+        try {
+          const smRes = await fetch(`${origin}/sitemap.xml`, { headers: BROWSER_HEADERS, signal: AbortSignal.timeout(10_000) })
+          if (smRes.ok) {
+            const xml = await smRes.text()
+            let allLocs: string[] = [...xml.matchAll(/<loc>(https?:\/\/[^<]+)<\/loc>/gi)].map(m => m[1])
+            const subSitemaps = allLocs.filter(u => /sitemap/i.test(u))
+            if (subSitemaps.length > 0 && allLocs.length <= subSitemaps.length + 2) {
+              for (const sub of subSitemaps.slice(0, 3)) {
+                try {
+                  const subRes = await fetch(sub, { headers: BROWSER_HEADERS, signal: AbortSignal.timeout(8_000) })
+                  if (subRes.ok) {
+                    const subXml = await subRes.text()
+                    allLocs = allLocs.concat([...subXml.matchAll(/<loc>(https?:\/\/[^<]+)<\/loc>/gi)].map(m => m[1]))
+                  }
+                } catch { /* skip */ }
+              }
+            }
+            const best = allLocs
+              .map(u => ({ u, score: scoreEventsUrl(u) }))
+              .filter(x => x.score > 0)
+              .sort((a, b) => b.score - a.score)[0]
+            if (best) eventsPageUrl = best.u
+          }
+        } catch { /* sitemap unavailable — use starting URL */ }
       }
 
-      let eventsPageUrl = websiteUrl
-      try {
-        const smRes = await fetch(`${origin}/sitemap.xml`, { headers: BROWSER_HEADERS, signal: AbortSignal.timeout(10_000) })
-        if (smRes.ok) {
-          const xml = await smRes.text()
-          // Collect all candidate URLs (inline sitemap or sub-sitemaps)
-          let allLocs: string[] = [...xml.matchAll(/<loc>(https?:\/\/[^<]+)<\/loc>/gi)].map(m => m[1])
-          // If this is a sitemap index, fetch sub-sitemaps
-          const subSitemaps = allLocs.filter(u => /sitemap/i.test(u))
-          if (subSitemaps.length > 0 && allLocs.length <= subSitemaps.length + 2) {
-            for (const sub of subSitemaps.slice(0, 3)) {
-              try {
-                const subRes = await fetch(sub, { headers: BROWSER_HEADERS, signal: AbortSignal.timeout(8_000) })
-                if (subRes.ok) {
-                  const subXml = await subRes.text()
-                  allLocs = allLocs.concat([...subXml.matchAll(/<loc>(https?:\/\/[^<]+)<\/loc>/gi)].map(m => m[1]))
-                }
-              } catch { /* skip */ }
-            }
-          }
-          const best = allLocs
-            .map(u => ({ u, score: scoreEventsUrl(u) }))
-            .filter(x => x.score > 0)
-            .sort((a, b) => b.score - a.score)[0]
-          if (best) eventsPageUrl = best.u
-        }
-      } catch { /* sitemap unavailable — use starting URL */ }
       log(`Using events page: ${eventsPageUrl}`, 'muted')
       const cfg = { type: 'playwright-render', pageUrl: eventsPageUrl }
       log('Saving config to DB…', 'muted')
