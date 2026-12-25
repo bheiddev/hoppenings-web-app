@@ -36,45 +36,53 @@ export async function POST(req: NextRequest) {
     if (fetchErr) throw new Error(fetchErr.message)
     if (!rows || rows.length === 0) throw new Error('Nothing staged to enrich — run Fetch first.')
 
-    log(`Enriching ${rows.length} staged item(s)…`)
-
     const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
     // Separate events from trucks (trucks pass through unchanged)
     const eventRows = rows.filter(r => (r.raw_data as { kind: string }).kind === 'event')
     const truckRows = rows.filter(r => (r.raw_data as { kind: string }).kind === 'truck')
+    log(`Loaded ${rows.length} staged row(s): ${eventRows.length} event(s), ${truckRows.length} truck(s)`)
 
     // Enrich event titles (category + display title)
+    log(`Sending ${eventRows.length} event name(s) to Claude Haiku for categorisation…`, 'muted')
     const eventNames = eventRows.map(r => (r.raw_data as ParsedEvent).title ?? '')
     const enriched = await enrichEvents(eventNames, anthropic)
+    log('  Categorisation complete', 'muted')
 
     // Build enriched events, filtering out 'skip' category
     let enrichedEvents: (ParsedEvent & { kind: 'event' })[] = []
+    let skipCount = 0
+    let reclassifiedAsTruck = 0
     for (const row of eventRows) {
       const raw = row.raw_data as ParsedEvent & { kind: 'event' }
       const entry = enriched.get(raw.title ?? '')
-      if (!entry || entry.category === 'skip') continue
+      if (!entry || entry.category === 'skip') {
+        log(`  SKIP  "${raw.title}"`, 'muted')
+        skipCount++
+        continue
+      }
       if (entry.category === 'food_truck') {
-        // Re-categorize as truck
+        log(`  TRUCK "${raw.title}" → "${entry.title}"`, 'muted')
+        reclassifiedAsTruck++
         truckRows.push({
           id: row.id,
           raw_data: { kind: 'truck', name: entry.title, date: raw.date },
         })
         continue
       }
+      log(`  EVENT "${raw.title}" → "${entry.title}"`, 'muted')
       enrichedEvents.push({
         ...raw,
         title: entry.title,
         description: entry.description ?? raw.description,
       })
     }
+    log(`${enrichedEvents.length} event(s) kept, ${reclassifiedAsTruck} reclassified as truck, ${skipCount} skipped`)
 
     // Fill missing descriptions
     if (enrichedEvents.some(e => !e.description?.trim())) {
       enrichedEvents = (await fillMissingDescriptions(enrichedEvents, anthropic, msg => log(msg, 'muted'))) as (ParsedEvent & { kind: 'event' })[]
     }
-
-    log(`${enrichedEvents.length} event(s) enriched, ${truckRows.length} truck(s) passed through`)
 
     // Update all rows to 'enriched'
     const eventUpdates = enrichedEvents.map(e => ({
@@ -87,6 +95,7 @@ export async function POST(req: NextRequest) {
       enriched_data: r.raw_data,
     }))
 
+    log(`Writing enriched data to ${eventUpdates.length + truckUpdates.length} staging row(s)…`, 'muted')
     // Batch update staging rows
     for (const { id, enriched_data } of [...eventUpdates, ...truckUpdates]) {
       if (!id) continue
@@ -108,8 +117,10 @@ export async function POST(req: NextRequest) {
         .update({ stage: 'enriched', enriched_at: new Date().toISOString() })
         .eq('id', id)
     }
+    log(`  ${eventUpdates.length + truckUpdates.length} row(s) marked enriched, ${skippedIds.length} marked skipped ✓`, 'muted')
 
-    await supabase
+    log('Updating last_enrich_at in brewery_crawler_configs…', 'muted')
+    const { error: metaErr } = await supabase
       .from('brewery_crawler_configs')
       .update({
         last_enrich_at: new Date().toISOString(),
@@ -117,8 +128,10 @@ export async function POST(req: NextRequest) {
       })
       .eq('brewery_id', breweryId)
       .eq('config_type', 'events')
+    if (metaErr) log(`  Metadata update failed: ${metaErr.message}`, 'error')
+    else log('  Metadata updated ✓', 'muted')
 
-    log(`✓ Enrichment complete`, 'success')
+    log(`✓ Enrichment complete — ${enrichedEvents.length} event(s), ${truckRows.length} truck(s), ${skippedIds.length} skipped`, 'success')
     send({ type: 'done', eventsAdded: enrichedEvents.length, trucksAdded: truckRows.length, skipped: skippedIds.length })
   })
 }

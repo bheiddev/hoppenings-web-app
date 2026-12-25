@@ -89,16 +89,19 @@ export async function POST(req: NextRequest) {
       ...result.trucks.map(t => ({ ...t, kind: 'truck' as const })),
     ]
 
-    log(`Fetched ${result.events.length} event(s), ${result.trucks.length} truck(s)`)
+    log(`Source returned ${result.events.length} event(s), ${result.trucks.length} truck(s)`)
 
     // Replace staging rows (idempotent)
+    log('Clearing previous staging rows…', 'muted')
     const { error: delErr } = await supabase
       .from('events_pipeline_staging')
       .delete()
       .eq('brewery_id', breweryId)
     if (delErr) throw new Error(`Failed to clear staging: ${delErr.message}`)
+    log('  events_pipeline_staging cleared ✓', 'muted')
 
     if (items.length > 0) {
+      log(`Writing ${items.length} row(s) to events_pipeline_staging…`, 'muted')
       const rows = items.map(item => ({
         brewery_id: breweryId,
         stage: 'fetched',
@@ -106,10 +109,14 @@ export async function POST(req: NextRequest) {
       }))
       const { error: insErr } = await supabase.from('events_pipeline_staging').insert(rows)
       if (insErr) throw new Error(`Failed to write staging: ${insErr.message}`)
+      log(`  ${items.length} row(s) written ✓`, 'success')
+    } else {
+      log('  No items to stage', 'muted')
     }
 
     // Update metadata
-    await supabase
+    log('Updating last_fetch_at in brewery_crawler_configs…', 'muted')
+    const { error: metaErr } = await supabase
       .from('brewery_crawler_configs')
       .update({
         last_fetch_at: new Date().toISOString(),
@@ -117,8 +124,10 @@ export async function POST(req: NextRequest) {
       })
       .eq('brewery_id', breweryId)
       .eq('config_type', 'events')
+    if (metaErr) log(`  Metadata update failed: ${metaErr.message}`, 'error')
+    else log('  Metadata updated ✓', 'muted')
 
-    log(`✓ ${items.length} item(s) staged`, 'success')
+    log(`✓ Fetch complete — ${result.events.length} event(s), ${result.trucks.length} truck(s) staged`, 'success')
     send({ type: 'done', eventsAdded: result.events.length, trucksAdded: result.trucks.length, skipped: 0 })
   })
 }

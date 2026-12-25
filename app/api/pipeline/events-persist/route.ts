@@ -39,6 +39,8 @@ export async function POST(req: NextRequest) {
     if (fetchErr) throw new Error(fetchErr.message)
     if (!rows || rows.length === 0) throw new Error('Nothing enriched to persist — run Enrich first.')
 
+    log(`Loaded ${rows.length} enriched row(s) from staging`, 'muted')
+
     const events: ParsedEvent[] = []
     const trucks: ParsedTruck[] = []
 
@@ -53,21 +55,32 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    log(`Persisting ${events.length} event(s), ${trucks.length} truck(s)…`)
+    log(`${events.length} event(s), ${trucks.length} truck(s) ready to persist (${rows.length - events.length - trucks.length} skipped rows ignored)`)
 
+    log('Loading existing events and trucks from DB for dedup…', 'muted')
     const existingEvents = await loadExistingEvents(supabase, breweryId)
     const existingTrucks = await loadExistingTrucks(supabase, breweryId)
+    log(`  ${existingEvents.size} existing event(s), ${existingTrucks.size} existing truck(s) found`, 'muted')
 
+    log('Inserting events…', 'muted')
     const { added: eventsAdded, skipped: eventsSkipped } =
       await insertEvents(supabase, breweryId, events, existingEvents, send)
+    log(`  ${eventsAdded} added, ${eventsSkipped} duplicate(s) skipped`, 'muted')
+
+    log('Inserting trucks…', 'muted')
     const { added: trucksAdded, skipped: trucksSkipped } =
       await insertTrucks(supabase, breweryId, trucks, existingTrucks, send)
+    log(`  ${trucksAdded} added, ${trucksSkipped} duplicate(s) skipped`, 'muted')
 
     // Clear staging
-    await supabase.from('events_pipeline_staging').delete().eq('brewery_id', breweryId)
+    log('Clearing events_pipeline_staging…', 'muted')
+    const { error: clearErr } = await supabase.from('events_pipeline_staging').delete().eq('brewery_id', breweryId)
+    if (clearErr) log(`  Staging clear failed: ${clearErr.message}`, 'error')
+    else log('  Staging cleared ✓', 'muted')
 
+    log('Updating last_persist_at in brewery_crawler_configs…', 'muted')
     const now = new Date().toISOString()
-    await supabase
+    const { error: metaErr } = await supabase
       .from('brewery_crawler_configs')
       .update({
         last_persist_at: now,
@@ -77,9 +90,14 @@ export async function POST(req: NextRequest) {
       })
       .eq('brewery_id', breweryId)
       .eq('config_type', 'events')
+    if (metaErr) log(`  Metadata update failed: ${metaErr.message}`, 'error')
+    else log('  Metadata updated ✓', 'muted')
 
+    log('Revalidating admin cache…', 'muted')
     revalidateAdmin()
-    log(`✓ ${eventsAdded} event(s) added, ${trucksAdded} truck(s) added`, 'success')
+    log('  Admin cache revalidated ✓', 'muted')
+
+    log(`✓ Persist complete — ${eventsAdded} event(s) added, ${trucksAdded} truck(s) added, ${eventsSkipped + trucksSkipped} duplicate(s) skipped`, 'success')
     send({ type: 'done', eventsAdded, trucksAdded, skipped: eventsSkipped + trucksSkipped })
   })
 }

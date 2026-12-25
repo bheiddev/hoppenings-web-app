@@ -413,7 +413,9 @@ async function runDiscoveryAgent(
           if (xml.includes('/event-details/')) {
             log('Sitemap has events — using wix-events-sitemap', 'success')
             const cfg = { type: 'wix-events-sitemap', siteBase: origin }
-            await saveConfig(cfg)
+            log('Saving config to DB…', 'muted')
+            try { await saveConfig(cfg); log('  brewery_crawler_configs upserted ✓', 'success') }
+            catch (e) { log(`  Config save failed: ${String(e)}`, 'error') }
             send({ type: 'config_found', config: cfg, eventsFound: 0, sampleTitles: [], notes: 'Wix Events TPA — events extracted from event-pages-sitemap.xml' })
             return
           }
@@ -473,7 +475,9 @@ async function runDiscoveryAgent(
       } catch { /* sitemap unavailable — use starting URL */ }
       log(`Using events page: ${eventsPageUrl}`, 'muted')
       const cfg = { type: 'playwright-render', pageUrl: eventsPageUrl }
-      await saveConfig(cfg)
+      log('Saving config to DB…', 'muted')
+      try { await saveConfig(cfg); log('  brewery_crawler_configs upserted ✓', 'success') }
+      catch (e) { log(`  Config save failed: ${String(e)}`, 'error') }
       send({ type: 'config_found', config: cfg, eventsFound: 0, sampleTitles: [], notes: 'GoDaddy WSB — calendar rendered by headless browser' })
       return
     }
@@ -571,7 +575,9 @@ async function runDiscoveryAgent(
       } else if (name === 'report_success') {
         done = true
         log(`Config found — ${inp.events_found} events confirmed`, 'success')
-        await saveConfig(inp.config)
+        log('Saving config to DB…', 'muted')
+        try { await saveConfig(inp.config); log('  brewery_crawler_configs upserted ✓', 'success') }
+        catch (e) { log(`  Config save failed: ${String(e)}`, 'error') }
         send({
           type: 'config_found',
           config: inp.config,
@@ -654,10 +660,7 @@ export async function POST(req: NextRequest) {
   }
 
   async function saveConfig(config: unknown): Promise<void> {
-    if (!admin) {
-      console.error('[discover] saveConfig: no admin client — config not saved server-side')
-      return
-    }
+    if (!admin) throw new Error('No Supabase admin client — check server env vars')
     const { error } = await admin.from('brewery_crawler_configs').upsert(
       {
         brewery_id: breweryId,
@@ -669,7 +672,7 @@ export async function POST(req: NextRequest) {
       },
       { onConflict: 'brewery_id,config_type' },
     )
-    if (error) console.error('[discover] saveConfig DB error:', error.message)
+    if (error) throw new Error(`DB upsert failed: ${error.message}`)
   }
 
   return makeEventStream(async (send) => {
