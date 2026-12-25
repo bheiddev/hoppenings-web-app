@@ -63,22 +63,18 @@ export async function fetchPlaywrightRender(
     await page.route('**/*.{png,jpg,jpeg,gif,webp,svg,woff,woff2,ttf,eot}', r => r.abort())
 
     log(`Navigating to ${pageUrl}…`)
-    let usedUrl = pageUrl
-    const response = await page.goto(pageUrl, { waitUntil: 'networkidle', timeout: 30_000 })
-    const status = response?.status() ?? 0
-    if (status === 404 || status === 403) {
-      // Fall back to site root — the specific events page may have moved or be blocked
+    try {
+      const response = await page.goto(pageUrl, { waitUntil: 'networkidle', timeout: 30_000 })
+      log(`  HTTP ${response?.status() ?? '?'}`, 'muted')
+    } catch (err) {
+      // page.goto throws on 4xx/5xx — fall back to the site root
       const origin = new URL(pageUrl).origin
-      log(`  ${status} on events page — falling back to ${origin}`, 'muted')
-      usedUrl = origin
+      log(`  ${String(err).split('\n')[0]} — falling back to ${origin}`, 'muted')
       await page.goto(origin, { waitUntil: 'networkidle', timeout: 30_000 })
-    } else {
-      log(`  HTTP ${status}`, 'muted')
     }
 
     // Extra wait for calendar API calls that fire after the initial page load
     await page.waitForTimeout(4_000)
-    void usedUrl
 
     if (waitForSelector) {
       try {

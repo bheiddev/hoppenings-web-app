@@ -384,6 +384,7 @@ async function runDiscoveryAgent(
   anthropic: Anthropic,
   send: (e: DiscoverEvent) => void,
   lookupBrewery: (name: string, region?: string) => Promise<BreweryRow[]>,
+  saveConfig: (config: unknown) => Promise<void>,
 ) {
   const log = (text: string, level?: 'normal' | 'muted' | 'success' | 'error') =>
     send({ type: 'text', text, level })
@@ -411,7 +412,9 @@ async function runDiscoveryAgent(
           const xml = await smRes.text()
           if (xml.includes('/event-details/')) {
             log('Sitemap has events — using wix-events-sitemap', 'success')
-            send({ type: 'config_found', config: { type: 'wix-events-sitemap', siteBase: origin }, eventsFound: 0, sampleTitles: [], notes: 'Wix Events TPA — events extracted from event-pages-sitemap.xml' })
+            const cfg = { type: 'wix-events-sitemap', siteBase: origin }
+            await saveConfig(cfg)
+            send({ type: 'config_found', config: cfg, eventsFound: 0, sampleTitles: [], notes: 'Wix Events TPA — events extracted from event-pages-sitemap.xml' })
             return
           }
         }
@@ -469,7 +472,9 @@ async function runDiscoveryAgent(
         }
       } catch { /* sitemap unavailable — use starting URL */ }
       log(`Using events page: ${eventsPageUrl}`, 'muted')
-      send({ type: 'config_found', config: { type: 'playwright-render', pageUrl: eventsPageUrl }, eventsFound: 0, sampleTitles: [], notes: 'GoDaddy WSB — calendar rendered by headless browser' })
+      const cfg = { type: 'playwright-render', pageUrl: eventsPageUrl }
+      await saveConfig(cfg)
+      send({ type: 'config_found', config: cfg, eventsFound: 0, sampleTitles: [], notes: 'GoDaddy WSB — calendar rendered by headless browser' })
       return
     }
   } catch {
@@ -566,6 +571,7 @@ async function runDiscoveryAgent(
       } else if (name === 'report_success') {
         done = true
         log(`Config found — ${inp.events_found} events confirmed`, 'success')
+        await saveConfig(inp.config)
         send({
           type: 'config_found',
           config: inp.config,
@@ -647,6 +653,25 @@ export async function POST(req: NextRequest) {
     }))
   }
 
+  async function saveConfig(config: unknown): Promise<void> {
+    if (!admin) {
+      console.error('[discover] saveConfig: no admin client — config not saved server-side')
+      return
+    }
+    const { error } = await admin.from('brewery_crawler_configs').upsert(
+      {
+        brewery_id: breweryId,
+        config_type: 'events',
+        config,
+        source_type: (config as { type: string }).type,
+        enabled: true,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'brewery_id,config_type' },
+    )
+    if (error) console.error('[discover] saveConfig DB error:', error.message)
+  }
+
   return makeEventStream(async (send) => {
     await runDiscoveryAgent(
       breweryId,
@@ -655,6 +680,7 @@ export async function POST(req: NextRequest) {
       anthropic,
       send as (e: DiscoverEvent) => void,
       lookupBrewery,
+      saveConfig,
     )
     send({ type: 'done', eventsAdded: 0, trucksAdded: 0, skipped: 0 })
   })
