@@ -16,6 +16,7 @@ import { fetchGoogleCalendar } from '@/app/api/brewery-events-sync/sources/googl
 import { fetchTribeRss } from '@/app/api/brewery-events-sync/sources/tribe-rss'
 import { fetchPopmenu } from '@/app/api/brewery-events-sync/sources/popmenu'
 import { fetchWixEventsSitemap } from '@/app/api/brewery-events-sync/sources/wix-events-sitemap'
+import { fetchPlaywrightRender } from '@/app/api/brewery-events-sync/sources/playwright-render'
 
 export const maxDuration = 120
 
@@ -57,7 +58,7 @@ export async function POST(req: NextRequest) {
 
     log(`Fetching from source: ${config.type}`)
 
-    const needsAnthropic = new Set(['ical', 'tribe', 'tribe-rss', 'html-page', 'google-calendar', 'elfsight', 'wix-ssr', 'popmenu', 'squarespace']).has(config.type)
+    const needsAnthropic = new Set(['ical', 'tribe', 'tribe-rss', 'html-page', 'google-calendar', 'elfsight', 'wix-ssr', 'popmenu', 'squarespace', 'playwright-render']).has(config.type)
     // wix-events-sitemap does not need Anthropic
     const anthropic = needsAnthropic && process.env.ANTHROPIC_API_KEY
       ? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
@@ -75,6 +76,7 @@ export async function POST(req: NextRequest) {
       case 'tribe-rss': result = await fetchTribeRss(config, today, log, anthropic!); break
       case 'popmenu': result = await fetchPopmenu(config, today, log, anthropic!); break
       case 'wix-events-sitemap': result = await fetchWixEventsSitemap(config, today, log); break
+      case 'playwright-render': result = await fetchPlaywrightRender(config, today, log, anthropic!); break
       default: throw new Error(`Unknown source type: ${(config as SourceConfig).type}`)
     }
 

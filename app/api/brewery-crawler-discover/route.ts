@@ -332,7 +332,15 @@ AVAILABLE SOURCE TYPES:
    These indicate the native Wix Events app (TPA). The route handler's pre-check already handles this
    automatically. If you encounter it in the agent loop, use strategy 8d above (check the sitemap first).
 
-9. popmenu         { type, siteBase, sectionId, operationId }
+9. playwright-render  { type, pageUrl, waitForSelector? }
+   For sites where the calendar is fully client-side rendered and no API or feed is accessible
+   (e.g. GoDaddy Website Builder with widget-calendar). A headless browser renders the page,
+   waits for JS to complete, and sends the rendered HTML to Claude for extraction.
+   Detection: "img1.wsimg.com" in scripts AND "widget-calendar" in HTML.
+   NOTE: The route handler's pre-check detects GoDaddy WSB automatically — this is documented
+   here so the agent understands the type if it encounters it in edge cases.
+
+10. popmenu         { type, siteBase, sectionId, operationId }
    Detection: "popmenu.com" in scripts. Requires network inspection — report_failure with that suggestion.
 
 NAVIGATION STRATEGY:
@@ -380,7 +388,7 @@ async function runDiscoveryAgent(
   const log = (text: string, level?: 'normal' | 'muted' | 'success' | 'error') =>
     send({ type: 'text', text, level })
 
-  // ── Programmatic pre-check: native Wix Events TPA → try sitemap first ────
+  // ── Programmatic pre-checks ────────────────────────────────────────────────
   try {
     const preRes = await fetch(websiteUrl, {
       headers: BROWSER_HEADERS,
@@ -388,35 +396,60 @@ async function runDiscoveryAgent(
       signal: AbortSignal.timeout(15_000),
     })
     const fullHtml = await preRes.text()
+    let origin: string
+    try { origin = new URL(websiteUrl).origin } catch { origin = websiteUrl }
+
+    // ── Wix Events TPA: try event-pages sitemap before giving up ────────────
     if (
       fullHtml.includes('wix-seo-events-list-component-index') ||
       fullHtml.includes('wix-seo-events-page-index')
     ) {
-      // Native Wix Events TPA detected — try event-pages-sitemap.xml before giving up
       log('Detected native Wix Events TPA — checking event-pages sitemap…', 'muted')
-      let origin: string
-      try { origin = new URL(websiteUrl).origin } catch { origin = websiteUrl }
-      const sitemapUrl = `${origin}/event-pages-sitemap.xml`
       try {
-        const smRes = await fetch(sitemapUrl, { headers: BROWSER_HEADERS, signal: AbortSignal.timeout(10_000) })
+        const smRes = await fetch(`${origin}/event-pages-sitemap.xml`, { headers: BROWSER_HEADERS, signal: AbortSignal.timeout(10_000) })
         if (smRes.ok) {
           const xml = await smRes.text()
-          const hasEvents = xml.includes('/event-details/')
-          if (hasEvents) {
-            log(`Sitemap has events — using wix-events-sitemap`, 'success')
-            const config = { type: 'wix-events-sitemap', siteBase: origin }
-            send({ type: 'config_found', config, eventsFound: 0, sampleTitles: [], notes: 'Wix Events TPA — events extracted from event-pages-sitemap.xml' })
+          if (xml.includes('/event-details/')) {
+            log('Sitemap has events — using wix-events-sitemap', 'success')
+            send({ type: 'config_found', config: { type: 'wix-events-sitemap', siteBase: origin }, eventsFound: 0, sampleTitles: [], notes: 'Wix Events TPA — events extracted from event-pages-sitemap.xml' })
             return
           }
         }
       } catch { /* sitemap fetch failed */ }
-      // Sitemap not available — nothing left to try
       log('No accessible event data on this Wix Events site', 'error')
-      send({
-        type: 'discovery_failed',
-        reason: 'Native Wix Events app (TPA) — events are client-side rendered with no accessible public API or sitemap',
-        suggestion: 'Check if the brewery posts events on Facebook, Eventbrite, or a Google Calendar link; if so, re-run discovery with that URL instead.',
-      })
+      send({ type: 'discovery_failed', reason: 'Native Wix Events app (TPA) — no accessible public API or event sitemap', suggestion: 'Check if the brewery posts events on Facebook, Eventbrite, or a Google Calendar link.' })
+      return
+    }
+
+    // ── GoDaddy Website Builder: calendar widgets are client-side — use Playwright ──
+    if (fullHtml.includes('img1.wsimg.com') && fullHtml.includes('widget-calendar')) {
+      log('Detected GoDaddy Website Builder with client-side calendar — using playwright-render', 'muted')
+      // Find the best events page from the sitemap; fall back to the starting URL
+      let eventsPageUrl = websiteUrl
+      try {
+        const smRes = await fetch(`${origin}/sitemap.xml`, { headers: BROWSER_HEADERS, signal: AbortSignal.timeout(10_000) })
+        if (smRes.ok) {
+          const xml = await smRes.text()
+          // Look for a sub-sitemap that might list pages
+          const subSitemapMatch = xml.match(/<loc>(https?:\/\/[^<]+sitemap[^<]*)<\/loc>/i)
+          if (subSitemapMatch) {
+            const subRes = await fetch(subSitemapMatch[1], { headers: BROWSER_HEADERS, signal: AbortSignal.timeout(10_000) })
+            if (subRes.ok) {
+              const subXml = await subRes.text()
+              const locs = [...subXml.matchAll(/<loc>(https?:\/\/[^<]+)<\/loc>/gi)].map(m => m[1])
+              const eventPage = locs.find(u => /event|calendar|schedule|happenings/i.test(u))
+              if (eventPage) eventsPageUrl = eventPage
+            }
+          } else {
+            // Inline sitemap
+            const locs = [...xml.matchAll(/<loc>(https?:\/\/[^<]+)<\/loc>/gi)].map(m => m[1])
+            const eventPage = locs.find(u => /event|calendar|schedule|happenings/i.test(u))
+            if (eventPage) eventsPageUrl = eventPage
+          }
+        }
+      } catch { /* sitemap unavailable — use starting URL */ }
+      log(`Using events page: ${eventsPageUrl}`, 'muted')
+      send({ type: 'config_found', config: { type: 'playwright-render', pageUrl: eventsPageUrl }, eventsFound: 0, sampleTitles: [], notes: 'GoDaddy WSB — calendar rendered by headless browser' })
       return
     }
   } catch {

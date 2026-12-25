@@ -114,3 +114,10 @@ export type SourceConfig =
       /** Base URL of the Wix site (e.g. https://www.losttavernbrewing.com). */
       siteBase: string
     }
+  | {
+      type: 'playwright-render'
+      /** URL of the events/calendar page to render with a headless browser. */
+      pageUrl: string
+      /** Optional CSS selector to wait for after networkidle (e.g. ".event-title"). */
+      waitForSelector?: string
+    }
