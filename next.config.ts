@@ -4,6 +4,16 @@ import path from "path";
 const nextConfig: NextConfig = {
   // Playwright and Chromium are native Node.js packages — don't bundle them.
   serverExternalPackages: ['playwright-core', '@sparticuz/chromium-min'],
+  // Vercel's file tracer can't follow dynamic imports, so explicitly include
+  // playwright-core in the deployment bundle for any API route that uses it.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ...({
+    experimental: {
+      outputFileTracingIncludes: {
+        '/api/pipeline/events-fetch': ['./node_modules/playwright-core/**/*'],
+      },
+    },
+  } as any),
   // Avoid picking a parent monorepo lockfile when one exists above this app.
   turbopack: {
     root: path.resolve(__dirname),
