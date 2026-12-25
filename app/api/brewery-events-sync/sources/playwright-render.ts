@@ -76,16 +76,17 @@ export async function fetchPlaywrightRender(
 
     log(`Navigating to ${pageUrl}…`)
     try {
-      const response = await page.goto(pageUrl, { waitUntil: 'networkidle', timeout: 30_000 })
+      // Use 'load' not 'networkidle' — GoDaddy sites poll continuously and never reach idle
+      const response = await page.goto(pageUrl, { waitUntil: 'load', timeout: 30_000 })
       log(`  HTTP ${response?.status() ?? '?'}`, 'muted')
     } catch (err) {
       // page.goto throws on 4xx/5xx — fall back to the site root
       const origin = new URL(pageUrl).origin
       log(`  ${String(err).split('\n')[0]} — falling back to ${origin}`, 'muted')
-      await page.goto(origin, { waitUntil: 'networkidle', timeout: 30_000 })
+      await page.goto(origin, { waitUntil: 'load', timeout: 30_000 })
     }
 
-    // Extra wait for calendar API calls that fire after the initial page load
+    // Extra wait for calendar/events JS to render after initial load
     await page.waitForTimeout(4_000)
 
     if (waitForSelector) {
@@ -94,7 +95,7 @@ export async function fetchPlaywrightRender(
       } catch { /* selector may not appear — continue anyway */ }
     }
 
-    // Try to scroll to the calendar widget so it's in the viewport
+    // Try to scroll to the events section so it's in the viewport
     let scrolled = false
     for (const sel of CALENDAR_SELECTORS) {
       try {
@@ -108,12 +109,26 @@ export async function fetchPlaywrightRender(
         }
       } catch { /* try next */ }
     }
-    if (!scrolled) log('  No calendar widget found — screenshotting full page', 'muted')
+    if (!scrolled) log('  No events widget found — screenshotting full page', 'muted')
 
-    // Give the calendar a moment to finish rendering after scroll
-    await page.waitForTimeout(1_500)
+    // Click "More Events" pagination links to load all pages (GoDaddy style)
+    let moreClicks = 0
+    for (let i = 0; i < 5; i++) {
+      try {
+        const moreLink = page.locator('a:has-text("More Events"), a:has-text("More events"), button:has-text("More Events")').first()
+        const visible = await moreLink.isVisible()
+        if (!visible) break
+        await moreLink.click()
+        await page.waitForTimeout(2_000)
+        moreClicks++
+        log(`  Clicked "More Events" (${moreClicks})`, 'muted')
+      } catch { break }
+    }
 
-    // Take a full-page screenshot so multi-month calendars are captured
+    // Give the events a moment to finish rendering
+    await page.waitForTimeout(1_000)
+
+    // Take a full-page screenshot so all events are captured
     const buf = await page.screenshot({ type: 'jpeg', quality: 80, fullPage: true })
     screenshotBase64 = buf.toString('base64')
     log(`  Screenshot: ${Math.round(buf.length / 1024)} KB`, 'muted')
