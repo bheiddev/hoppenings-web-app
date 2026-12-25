@@ -313,6 +313,16 @@ AVAILABLE SOURCE TYPES:
    Note: multi-location chains may have one app page per location, each with its own calendar.
    Fetch ALL app/event pages to collect all calendar IDs; report each brewery separately.
 
+8d. DEAD-END: Native Wix Events TPA — IMMEDIATELY report_failure
+   Detection (any ONE of these is sufficient):
+   - "wix-seo-events-list-component-index" or "wix-seo-events-page-index" appears in the page HTML
+   - The manage.wix.com metasite API reveals appId "140603ad-af8d-84a5-2c80-a0f60cb47351" (Wix Events app)
+   These indicate the native Wix Events app (TPA), which renders entirely client-side with NO accessible
+   public API. There is no REST endpoint, no iCal export, no SSR HTML. Do NOT attempt any further probing.
+   Call report_failure immediately with reason "Native Wix Events app (TPA) — events are client-side rendered
+   with no public API" and suggestion "Check if brewery posts events on Facebook, Eventbrite, or a Google
+   Calendar link; if so, re-run discovery with that URL instead."
+
 9. popmenu         { type, siteBase, sectionId, operationId }
    Detection: "popmenu.com" in scripts. Requires network inspection — report_failure with that suggestion.
 
@@ -331,7 +341,7 @@ CRAWLER STRATEGY (once on the events page):
 3. Try most specific source type first, fall back to html-page
 4. For tribe: always probe REST API endpoint first
 5. For google-calendar: collect ALL "calendar.google.com/calendar/embed?src=" occurrences — a brewery may embed multiple calendars; put all calendar IDs into the calendarIds array
-6. For wix sites: try extract_events first; if events are SSR-rendered use wix-ssr; if not, try the Wix→iCal pattern (see source type 8b above)
+6. For wix sites: FIRST check for native Wix Events TPA (see 8d above) — if detected, call report_failure immediately without any further probing. Otherwise try extract_events; if events are SSR-rendered use wix-ssr; if not, try the Wix→iCal pattern (see source type 8b above)
 7. For JetEngine/WordPress sites where Tribe returns 404: immediately fetch the pages list via REST API,
    find app/event pages, fetch their CONTENT via REST (not HTML scrape), and look for Google Calendar embeds.
    Do NOT waste iterations scraping HTML pages on JetEngine sites — the content is always dynamically rendered.
