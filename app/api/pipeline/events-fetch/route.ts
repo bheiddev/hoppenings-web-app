@@ -56,6 +56,10 @@ export async function POST(req: NextRequest) {
 
     const config = configRow.config as SourceConfig
 
+    log(`Config loaded from DB: type=${config.type}`, 'muted')
+    if ('pageUrl' in config) log(`  pageUrl: ${config.pageUrl}`, 'muted')
+    if ('siteBase' in config) log(`  siteBase: ${config.siteBase}`, 'muted')
+    if ('calendarIds' in config) log(`  calendarIds: ${config.calendarIds.join(', ')}`, 'muted')
     log(`Fetching from source: ${config.type}`)
 
     const needsAnthropic = new Set(['ical', 'tribe', 'tribe-rss', 'html-page', 'google-calendar', 'elfsight', 'wix-ssr', 'popmenu', 'squarespace', 'playwright-render']).has(config.type)
