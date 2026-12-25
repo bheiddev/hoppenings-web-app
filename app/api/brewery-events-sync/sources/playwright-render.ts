@@ -58,11 +58,21 @@ export async function fetchPlaywrightRender(
   const { chromium: playwrightChromium } = await import('playwright-core')
   const browser = await playwrightChromium.launch(launchOptions)
 
-  let html = ''
+  // Calendar selectors to try scrolling into view before screenshotting
+  const CALENDAR_SELECTORS = [
+    '[class*="widget-calendar"]',
+    '[class*="calendar"]',
+    '[class*="events"]',
+    '[data-testid*="calendar"]',
+    '[id*="calendar"]',
+    '[id*="events"]',
+  ]
+
+  let screenshotBase64 = ''
   try {
     const page = await browser.newPage()
-    // Suppress image/font requests to speed up render
-    await page.route('**/*.{png,jpg,jpeg,gif,webp,svg,woff,woff2,ttf,eot}', r => r.abort())
+    // Set a wide viewport so calendar grids don't wrap
+    await page.setViewportSize({ width: 1400, height: 900 })
 
     log(`Navigating to ${pageUrl}…`)
     try {
@@ -84,48 +94,65 @@ export async function fetchPlaywrightRender(
       } catch { /* selector may not appear — continue anyway */ }
     }
 
-    html = await page.content()
-    log(`  got ${html.length.toLocaleString()} chars rendered HTML`, 'muted')
+    // Try to scroll to the calendar widget so it's in the viewport
+    let scrolled = false
+    for (const sel of CALENDAR_SELECTORS) {
+      try {
+        const el = page.locator(sel).first()
+        const count = await el.count()
+        if (count > 0) {
+          await el.scrollIntoViewIfNeeded()
+          log(`  Scrolled to "${sel}"`, 'muted')
+          scrolled = true
+          break
+        }
+      } catch { /* try next */ }
+    }
+    if (!scrolled) log('  No calendar widget found — screenshotting full page', 'muted')
+
+    // Give the calendar a moment to finish rendering after scroll
+    await page.waitForTimeout(1_500)
+
+    // Take a full-page screenshot so multi-month calendars are captured
+    const buf = await page.screenshot({ type: 'jpeg', quality: 80, fullPage: true })
+    screenshotBase64 = buf.toString('base64')
+    log(`  Screenshot: ${Math.round(buf.length / 1024)} KB`, 'muted')
   } finally {
     await browser.close()
   }
 
-  // Strip styles and scripts before sending to Claude
-  const stripped = html
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-
-  // Focus on the event-rich region of the page
-  const keywords = ['event', 'calendar', 'upcoming', 'schedule', 'live music', 'trivia', 'bingo']
-  let snippet = stripped
-  for (const kw of keywords) {
-    const idx = stripped.toLowerCase().indexOf(kw)
-    if (idx !== -1) {
-      snippet = stripped.slice(Math.max(0, idx - 500), idx + 40_000)
-      break
-    }
-  }
-
-  log(`Sending ${snippet.length.toLocaleString()} chars to Claude…`, 'muted')
+  log('Sending screenshot to Claude Vision…', 'muted')
 
   const response = await anthropic.messages.create({
     model: 'claude-haiku-4-5-20251001',
     max_tokens: 4000,
     messages: [{
       role: 'user',
-      content:
-        `The following is rendered HTML from a brewery's events/calendar page: ${pageUrl}\n` +
-        `Today's date is ${today}. Extract all upcoming events on or after today.\n\n` +
-        `The page may group events under month headings (e.g. "DECEMBER 2026"). Use those headings to determine the year.\n\n` +
-        `For each event return a JSON object:\n` +
-        `  title: string — performer name or event title. Prefix musician/band names with "Live Music: " (e.g. "Live Music: Shark 2.0"). Leave themed nights, trivia, etc. as-is.\n` +
-        `  date: "YYYY-MM-DD" — full date\n` +
-        `  start_time: "HH:MM:SS" or null — convert to 24-hour format\n` +
-        `  end_time: null\n` +
-        `  cost: 0\n` +
-        `  description: null\n\n` +
-        `Return a raw JSON array only — no markdown, no explanation. If no upcoming events, return [].\n\n` +
-        `HTML:\n${snippet}`,
+      content: [
+        {
+          type: 'image',
+          source: {
+            type: 'base64',
+            media_type: 'image/jpeg',
+            data: screenshotBase64,
+          },
+        },
+        {
+          type: 'text',
+          text:
+            `This is a screenshot of a brewery's events/calendar page: ${pageUrl}\n` +
+            `Today's date is ${today}. Extract all upcoming events on or after today.\n\n` +
+            `The page may group events under month headings (e.g. "DECEMBER 2026"). Use those headings to determine the year.\n\n` +
+            `For each event return a JSON object:\n` +
+            `  title: string — performer name or event title. Prefix musician/band names with "Live Music: " (e.g. "Live Music: Shark 2.0"). Leave themed nights, trivia, etc. as-is.\n` +
+            `  date: "YYYY-MM-DD" — full date\n` +
+            `  start_time: "HH:MM:SS" or null — convert to 24-hour format\n` +
+            `  end_time: null\n` +
+            `  cost: 0\n` +
+            `  description: null\n\n` +
+            `Return a raw JSON array only — no markdown, no explanation. If no upcoming events, return [].`,
+        },
+      ],
     }],
   })
 
