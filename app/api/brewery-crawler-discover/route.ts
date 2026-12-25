@@ -313,15 +313,24 @@ AVAILABLE SOURCE TYPES:
    Note: multi-location chains may have one app page per location, each with its own calendar.
    Fetch ALL app/event pages to collect all calendar IDs; report each brewery separately.
 
-8d. DEAD-END: Native Wix Events TPA — IMMEDIATELY report_failure
+8d. wix-events-sitemap  { type, siteBase }
+   For Wix sites using the native Wix Events TPA app (detected by "wix-seo-events-list-component-index"
+   or "wix-seo-events-page-index" in HTML). Events are client-side rendered but Wix publishes an
+   event-pages sitemap at {origin}/event-pages-sitemap.xml with links to each event detail page,
+   which contain JSON-LD structured data (schema.org Event) with dates, times, and descriptions.
+   Strategy:
+   1. fetch_url {origin}/event-pages-sitemap.xml — confirm it exists and has /event-details/ URLs
+   2. If it has events → report_success with { type: "wix-events-sitemap", siteBase: origin }
+   3. If the sitemap is missing or empty → report_failure (no accessible event data)
+   NOTE: The pre-check in the route handler already handles this automatically for detected TPA sites.
+   Only use this strategy if the agent reaches a Wix TPA site on its own.
+
+8e. DEAD-END: Native Wix Events TPA with no sitemap — report_failure
    Detection (any ONE of these is sufficient):
    - "wix-seo-events-list-component-index" or "wix-seo-events-page-index" appears in the page HTML
    - The manage.wix.com metasite API reveals appId "140603ad-af8d-84a5-2c80-a0f60cb47351" (Wix Events app)
-   These indicate the native Wix Events app (TPA), which renders entirely client-side with NO accessible
-   public API. There is no REST endpoint, no iCal export, no SSR HTML. Do NOT attempt any further probing.
-   Call report_failure immediately with reason "Native Wix Events app (TPA) — events are client-side rendered
-   with no public API" and suggestion "Check if brewery posts events on Facebook, Eventbrite, or a Google
-   Calendar link; if so, re-run discovery with that URL instead."
+   These indicate the native Wix Events app (TPA). The route handler's pre-check already handles this
+   automatically. If you encounter it in the agent loop, use strategy 8d above (check the sitemap first).
 
 9. popmenu         { type, siteBase, sectionId, operationId }
    Detection: "popmenu.com" in scripts. Requires network inspection — report_failure with that suggestion.
@@ -341,7 +350,7 @@ CRAWLER STRATEGY (once on the events page):
 3. Try most specific source type first, fall back to html-page
 4. For tribe: always probe REST API endpoint first
 5. For google-calendar: collect ALL "calendar.google.com/calendar/embed?src=" occurrences — a brewery may embed multiple calendars; put all calendar IDs into the calendarIds array
-6. For wix sites: FIRST check for native Wix Events TPA (see 8d above) — if detected, call report_failure immediately without any further probing. Otherwise try extract_events; if events are SSR-rendered use wix-ssr; if not, try the Wix→iCal pattern (see source type 8b above)
+6. For wix sites: FIRST check for native Wix Events TPA (see 8d/8e above) — if detected, check the sitemap before anything else. Otherwise try extract_events; if events are SSR-rendered use wix-ssr; if not, try the Wix→iCal pattern (see source type 8b above)
 7. For JetEngine/WordPress sites where Tribe returns 404: immediately fetch the pages list via REST API,
    find app/event pages, fetch their CONTENT via REST (not HTML scrape), and look for Google Calendar embeds.
    Do NOT waste iterations scraping HTML pages on JetEngine sites — the content is always dynamically rendered.
@@ -371,8 +380,7 @@ async function runDiscoveryAgent(
   const log = (text: string, level?: 'normal' | 'muted' | 'success' | 'error') =>
     send({ type: 'text', text, level })
 
-  // ── Programmatic pre-checks before entering the agentic loop ──────────────
-  // These catch dead-end platforms immediately so the agent doesn't burn iterations.
+  // ── Programmatic pre-check: native Wix Events TPA → try sitemap first ────
   try {
     const preRes = await fetch(websiteUrl, {
       headers: BROWSER_HEADERS,
@@ -380,15 +388,33 @@ async function runDiscoveryAgent(
       signal: AbortSignal.timeout(15_000),
     })
     const fullHtml = await preRes.text()
-    // Native Wix Events TPA — client-side rendered, no accessible public API
     if (
       fullHtml.includes('wix-seo-events-list-component-index') ||
       fullHtml.includes('wix-seo-events-page-index')
     ) {
-      log('Detected native Wix Events TPA — no accessible public API', 'error')
+      // Native Wix Events TPA detected — try event-pages-sitemap.xml before giving up
+      log('Detected native Wix Events TPA — checking event-pages sitemap…', 'muted')
+      let origin: string
+      try { origin = new URL(websiteUrl).origin } catch { origin = websiteUrl }
+      const sitemapUrl = `${origin}/event-pages-sitemap.xml`
+      try {
+        const smRes = await fetch(sitemapUrl, { headers: BROWSER_HEADERS, signal: AbortSignal.timeout(10_000) })
+        if (smRes.ok) {
+          const xml = await smRes.text()
+          const hasEvents = xml.includes('/event-details/')
+          if (hasEvents) {
+            log(`Sitemap has events — using wix-events-sitemap`, 'success')
+            const config = { type: 'wix-events-sitemap', siteBase: origin }
+            send({ type: 'config_found', config, eventsFound: 0, sampleTitles: [], notes: 'Wix Events TPA — events extracted from event-pages-sitemap.xml' })
+            return
+          }
+        }
+      } catch { /* sitemap fetch failed */ }
+      // Sitemap not available — nothing left to try
+      log('No accessible event data on this Wix Events site', 'error')
       send({
         type: 'discovery_failed',
-        reason: 'Native Wix Events app (TPA) — events are client-side rendered with no public API',
+        reason: 'Native Wix Events app (TPA) — events are client-side rendered with no accessible public API or sitemap',
         suggestion: 'Check if the brewery posts events on Facebook, Eventbrite, or a Google Calendar link; if so, re-run discovery with that URL instead.',
       })
       return

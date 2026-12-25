@@ -109,3 +109,8 @@ export type SourceConfig =
       /** PopMenu persisted-query operation ID (e.g. "PopmenuClient/abc123…"). */
       operationId: string
     }
+  | {
+      type: 'wix-events-sitemap'
+      /** Base URL of the Wix site (e.g. https://www.losttavernbrewing.com). */
+      siteBase: string
+    }
