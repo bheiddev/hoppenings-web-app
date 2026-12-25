@@ -11,14 +11,17 @@ const CHROMIUM_PACK_URL =
 
 const LOCAL_CHROME_PATHS = [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
   '/Applications/Chromium.app/Contents/MacOS/Chromium',
+  '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+  '/usr/bin/google-chrome',
   '/usr/bin/chromium-browser',
   '/usr/bin/chromium',
 ]
 
 async function getLaunchOptions(): Promise<{
   args: string[]
-  executablePath: string | undefined
+  executablePath: string
   headless: true
 }> {
   const isServerless = Boolean(process.env.AWS_LAMBDA_FUNCTION_VERSION || process.env.VERCEL)
@@ -32,6 +35,12 @@ async function getLaunchOptions(): Promise<{
   }
   // Local dev — find a system Chrome/Chromium
   const localExec = LOCAL_CHROME_PATHS.find(p => existsSync(p))
+  if (!localExec) {
+    throw new Error(
+      'No local Chrome/Chromium found for headless rendering. ' +
+      'Install Google Chrome at /Applications/Google Chrome.app or set CHROMIUM_PACK_URL to use the serverless binary.'
+    )
+  }
   return { args: [], executablePath: localExec, headless: true }
 }
 

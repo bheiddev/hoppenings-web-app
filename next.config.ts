@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 import path from "path";
 
 const nextConfig: NextConfig = {
+  // Playwright and Chromium are native Node.js packages — don't bundle them.
+  serverExternalPackages: ['playwright-core', '@sparticuz/chromium-min'],
   // Avoid picking a parent monorepo lockfile when one exists above this app.
   turbopack: {
     root: path.resolve(__dirname),
