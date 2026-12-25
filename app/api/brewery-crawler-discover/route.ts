@@ -371,6 +371,32 @@ async function runDiscoveryAgent(
   const log = (text: string, level?: 'normal' | 'muted' | 'success' | 'error') =>
     send({ type: 'text', text, level })
 
+  // ── Programmatic pre-checks before entering the agentic loop ──────────────
+  // These catch dead-end platforms immediately so the agent doesn't burn iterations.
+  try {
+    const preRes = await fetch(websiteUrl, {
+      headers: BROWSER_HEADERS,
+      redirect: 'follow',
+      signal: AbortSignal.timeout(15_000),
+    })
+    const fullHtml = await preRes.text()
+    // Native Wix Events TPA — client-side rendered, no accessible public API
+    if (
+      fullHtml.includes('wix-seo-events-list-component-index') ||
+      fullHtml.includes('wix-seo-events-page-index')
+    ) {
+      log('Detected native Wix Events TPA — no accessible public API', 'error')
+      send({
+        type: 'discovery_failed',
+        reason: 'Native Wix Events app (TPA) — events are client-side rendered with no public API',
+        suggestion: 'Check if the brewery posts events on Facebook, Eventbrite, or a Google Calendar link; if so, re-run discovery with that URL instead.',
+      })
+      return
+    }
+  } catch {
+    // Pre-check fetch failed — let the agent try anyway
+  }
+
   const messages: Anthropic.MessageParam[] = [{
     role: 'user',
     content:
