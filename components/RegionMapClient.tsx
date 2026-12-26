@@ -236,6 +236,7 @@ function PinLayer({
               transition: 'r 0.2s ease, stroke-width 0.2s ease',
             }}
             onMouseEnter={() => { if (!isDragging) onHover(pin.slug) }}
+            onMouseLeave={() => onHover(null)}
             onClick={() => { if (!isDragging) onNavigate(pin.slug) }}
           />
         )
@@ -279,25 +280,81 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
         projectionConfig={{ center: [-105.55, 39.0], scale: 5500 }}
         style={{ width: '100%', height: '100%' }}
       >
+        <defs>
+          {/* Diagonal hatch lines — cartographic engraving texture */}
+          <pattern id="co-hatch" patternUnits="userSpaceOnUse" width="10" height="10" patternTransform="rotate(45 0 0)">
+            <line x1="0" y1="0" x2="0" y2="10" stroke="rgba(85,45,8,0.11)" strokeWidth="1.2" />
+          </pattern>
+          {/* Hand-drawn border — displaces only the stroke pixels */}
+          <filter id="co-rough" x="-8%" y="-8%" width="116%" height="116%">
+            <feTurbulence type="turbulence" baseFrequency="0.012" numOctaves="3" seed="8" result="noise" />
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale="4" xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+          {/* Warm sepia drop shadow behind Colorado */}
+          <filter id="co-shadow" x="-15%" y="-15%" width="130%" height="130%">
+            <feDropShadow dx="6" dy="9" stdDeviation="10" floodColor="rgba(25,8,0,0.55)" floodOpacity="1" />
+          </filter>
+        </defs>
+
         <Geographies geography={GEO_URL}>
-          {({ geographies }) => (
-            <>
-              {geographies
-                .filter(geo => geo.properties?.name === 'Colorado')
-                .map(geo => (
+          {({ geographies }) => {
+            const co = geographies.find(geo => geo.properties?.name === 'Colorado')
+            const others = geographies.filter(geo => geo.properties?.name !== 'Colorado')
+            return (
+              <>
+                {/* Surrounding states — muted, viewport clips to neighbors */}
+                {others.map(geo => (
                   <Geography
                     key={geo.rsmKey}
                     geography={geo}
-                    fill="#DDD3B8"
-                    stroke={Colors.primaryDark}
-                    strokeWidth={2}
-                    strokeLinejoin="round"
-                    style={{ outline: 'none' }}
+                    fill="#8C857A"
+                    stroke="rgba(58,21,21,0.25)"
+                    strokeWidth={0.6}
+                    style={{ outline: 'none', pointerEvents: 'none' }}
                   />
                 ))}
-            </>
-          )}
+
+                {/* Colorado: drop shadow (behind fill) */}
+                {co && (
+                  <Geography geography={co} fill="#C8A878" stroke="none"
+                    filter="url(#co-shadow)" style={{ outline: 'none', pointerEvents: 'none' }} />
+                )}
+                {/* Colorado: parchment base fill */}
+                {co && (
+                  <Geography geography={co} fill="#C8A878" stroke="none"
+                    style={{ outline: 'none', pointerEvents: 'none' }} />
+                )}
+                {/* Colorado: hatch texture overlay */}
+                {co && (
+                  <Geography geography={co} fill="url(#co-hatch)" stroke="none"
+                    style={{ outline: 'none', pointerEvents: 'none' }} />
+                )}
+                {/* Colorado: rough hand-drawn border (stroke only, fill transparent) */}
+                {co && (
+                  <Geography geography={co} fill="none" stroke="#5C3212" strokeWidth={2.5}
+                    filter="url(#co-rough)" style={{ outline: 'none', pointerEvents: 'none' }} />
+                )}
+              </>
+            )
+          }}
         </Geographies>
+
+        {/* State label — faint, wide-tracked, old-map cartography style */}
+        <text
+          x="50%" y="52%"
+          textAnchor="middle"
+          dominantBaseline="middle"
+          style={{
+            fill: 'rgba(55,25,5,0.28)',
+            fontFamily: 'var(--font-fjalla-one), serif',
+            fontSize: '34px',
+            letterSpacing: '0.45em',
+            pointerEvents: 'none',
+            userSelect: 'none',
+          }}
+        >
+          COLORADO
+        </text>
 
         <PinLayer
           pins={pins}
