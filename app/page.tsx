@@ -166,7 +166,7 @@ export default async function Home() {
           className="max-w-xs text-sm leading-relaxed sm:text-base"
           style={{ color: 'rgba(249,247,242,0.72)', fontFamily: 'var(--font-be-vietnam-pro)' }}
         >
-          Hover a pin to explore tonight&apos;s taprooms, events, and releases.
+          Select your region to see the breweries, events, and beer releases. Updated Daily.
         </p>
       </div>
     </div>

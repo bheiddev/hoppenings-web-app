@@ -34,11 +34,6 @@ function localTimeStr(timezone: string): string {
   }).format(new Date())
 }
 
-const MIN_ZOOM = 0.6
-const MAX_ZOOM = 4
-const ZOOM_STEP = 0.06
-const DRAG_THRESHOLD = 5
-const HOVER_ZOOM = 2.6
 
 type ProjectionData = {
   mapWidth: number
@@ -254,134 +249,10 @@ function PinLayer({
 function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
   const [hoveredSlug, setHoveredSlug] = useState<string | null>(null)
   const [loadingSlug, setLoadingSlug] = useState<string | null>(null)
-  const [zoom, setZoom] = useState(1)
-  const [pan, setPan] = useState({ x: 0, y: 0 })
-  const [isDragging, setIsDragging] = useState(false)
-  const [projData, setProjData] = useState<ProjectionData | null>(null)
-
-  const containerRef = useRef<HTMLDivElement>(null)
-  const dragActive = useRef(false)
-  const pointerIsDown = useRef(false)
-  const pointerDownAt = useRef({ x: 0, y: 0 })
-  const lastPointer = useRef({ x: 0, y: 0 })
-  const lastPinchDist = useRef<number | null>(null)
-  const hoverZoomedRef = useRef(false)
   const router = useRouter()
 
-  // Global pointer-up to end drag
-  useEffect(() => {
-    const onUp = () => {
-      pointerIsDown.current = false
-      dragActive.current = false
-      setIsDragging(false)
-    }
-    window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', onUp)
-    return () => {
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onUp)
-    }
-  }, [])
-
-  // Wheel zoom — clears hover-zoom
-  useEffect(() => {
-    const el = containerRef.current
-    if (!el) return
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault()
-      // Clear hover state if user starts manual zoom
-      if (hoverZoomedRef.current) {
-        hoverZoomedRef.current = false
-        setHoveredSlug(null)
-      }
-      const delta = e.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP
-      setZoom(z => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z + delta * z)))
-    }
-    el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
-  }, [])
-
-  const onPointerDown = useCallback((e: React.PointerEvent) => {
-    if (e.button !== 0) return
-    pointerIsDown.current = true
-    dragActive.current = false
-    pointerDownAt.current = { x: e.clientX, y: e.clientY }
-    lastPointer.current = { x: e.clientX, y: e.clientY }
-  }, [])
-
-  const onPointerMove = useCallback((e: React.PointerEvent) => {
-    if (!pointerIsDown.current) return
-    if (!dragActive.current) {
-      const dist = Math.hypot(e.clientX - pointerDownAt.current.x, e.clientY - pointerDownAt.current.y)
-      if (dist < DRAG_THRESHOLD) return
-      dragActive.current = true
-      setIsDragging(true)
-      // Clear hover-zoom when user starts dragging
-      if (hoverZoomedRef.current) {
-        hoverZoomedRef.current = false
-        setHoveredSlug(null)
-      }
-    }
-    const rect = containerRef.current?.getBoundingClientRect()
-    if (!rect) return
-    const dx = ((e.clientX - lastPointer.current.x) / rect.width) * 55
-    const dy = ((e.clientY - lastPointer.current.y) / rect.height) * 55
-    lastPointer.current = { x: e.clientX, y: e.clientY }
-    setPan(p => ({ x: p.x + dx, y: p.y + dy }))
-  }, [])
-
-  const onPointerUp = useCallback(() => {
-    pointerIsDown.current = false
-    dragActive.current = false
-    setIsDragging(false)
-  }, [])
-
-  const onTouchMove = useCallback((e: React.TouchEvent) => {
-    if (e.touches.length !== 2) { lastPinchDist.current = null; return }
-    e.preventDefault()
-    const [a, b] = [e.touches[0], e.touches[1]]
-    const dist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY)
-    if (lastPinchDist.current !== null) {
-      const ratio = dist / lastPinchDist.current
-      const dampened = 1 + (ratio - 1) * 0.5
-      setZoom(z => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z * dampened)))
-    }
-    lastPinchDist.current = dist
-  }, [])
-
-  const onTouchEnd = useCallback(() => { lastPinchDist.current = null }, [])
-
-  // Hover a pin → zoom to it
   const handleHover = useCallback((slug: string | null) => {
     setHoveredSlug(slug)
-    if (slug && projData) {
-      const p = projData.projected.find(pp => pp.slug === slug)
-      if (p) {
-        // Pan formula: centers the SVG point in the container
-        const panX = (0.5 - p.x / projData.mapWidth) * 100
-        const panY = (0.5 - p.y / projData.mapHeight) * 100
-        setZoom(HOVER_ZOOM)
-        setPan({ x: panX, y: panY })
-        hoverZoomedRef.current = true
-      }
-    }
-  }, [projData])
-
-  // Mouse leaves the entire container → reset hover-zoom
-  const handleContainerMouseLeave = useCallback(() => {
-    if (hoverZoomedRef.current) {
-      setHoveredSlug(null)
-      setZoom(1)
-      setPan({ x: 0, y: 0 })
-      hoverZoomedRef.current = false
-    }
-  }, [])
-
-  const handleReset = useCallback(() => {
-    setZoom(1)
-    setPan({ x: 0, y: 0 })
-    setHoveredSlug(null)
-    hoverZoomedRef.current = false
   }, [])
 
   function handleNavigate(slug: string) {
@@ -390,125 +261,70 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
   }
 
   const hoveredPin = hoveredSlug ? (pins.find(p => p.slug === hoveredSlug) ?? null) : null
-  const isZoomed = zoom < 0.95 || zoom > 1.05 || pan.x !== 0 || pan.y !== 0
 
   return (
     <div
-      ref={containerRef}
       style={{
         position: 'relative',
         width: '100%',
         height: '100%',
-        overflow: 'hidden',
-        cursor: isDragging ? 'grabbing' : hoveredSlug ? 'pointer' : 'grab',
-        userSelect: 'none',
-        WebkitUserSelect: 'none',
+        cursor: hoveredSlug ? 'pointer' : 'default',
       }}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
-      onTouchMove={onTouchMove}
-      onTouchEnd={onTouchEnd}
-      onMouseLeave={handleContainerMouseLeave}
     >
       {/* HTML tooltip overlay */}
       <HoverTooltip pin={hoveredPin} />
 
-      {/* Zoomed/panned map content */}
-      <div
-        style={{
-          width: '100%',
-          height: '100%',
-          transform: `scale(${zoom}) translate(${pan.x}%, ${pan.y}%)`,
-          transformOrigin: 'center center',
-          transition: isDragging ? 'none' : 'transform 0.5s cubic-bezier(0.25, 0.46, 0.45, 0.94)',
-          willChange: 'transform',
-          pointerEvents: 'none',
-        }}
+      <ComposableMap
+        projection="geoAlbersUsa"
+        style={{ width: '100%', height: '100%' }}
       >
-        <div style={{ width: '100%', height: '100%', pointerEvents: 'all' }}>
-          <ComposableMap
-            projection="geoAlbersUsa"
-            style={{ width: '100%', height: '100%' }}
-          >
-            <Geographies geography={GEO_URL}>
-              {({ geographies, outline, borders }) => (
-                <>
-                  {geographies.map((geo) => (
-                    <Geography
-                      key={geo.rsmKey}
-                      geography={geo}
-                      fill="#DDD3B8"
-                      stroke="none"
-                      style={{ outline: 'none' }}
-                    />
-                  ))}
+        <Geographies geography={GEO_URL}>
+          {({ geographies, outline, borders }) => (
+            <>
+              {geographies.map((geo) => (
+                <Geography
+                  key={geo.rsmKey}
+                  geography={geo}
+                  fill="#DDD3B8"
+                  stroke="none"
+                  style={{ outline: 'none' }}
+                />
+              ))}
 
-                  {borders?.svgPath && (
-                    <path
-                      d={borders.svgPath}
-                      fill="none"
-                      stroke="rgba(58, 21, 21, 0.18)"
-                      strokeWidth={0.5}
-                      strokeLinejoin="round"
-                    />
-                  )}
-
-                  {outline?.svgPath && (
-                    <path
-                      d={outline.svgPath}
-                      fill="none"
-                      stroke={Colors.primaryDark}
-                      strokeWidth={2}
-                      strokeLinejoin="round"
-                    />
-                  )}
-                </>
+              {borders?.svgPath && (
+                <path
+                  d={borders.svgPath}
+                  fill="none"
+                  stroke="rgba(58, 21, 21, 0.18)"
+                  strokeWidth={0.5}
+                  strokeLinejoin="round"
+                />
               )}
-            </Geographies>
 
-            <PinLayer
-              pins={pins}
-              hoveredSlug={hoveredSlug}
-              loadingSlug={loadingSlug}
-              isDragging={isDragging}
-              onHover={handleHover}
-              onNavigate={handleNavigate}
-              onProjectionReady={setProjData}
-            />
-          </ComposableMap>
-        </div>
-      </div>
+              {outline?.svgPath && (
+                <path
+                  d={outline.svgPath}
+                  fill="none"
+                  stroke={Colors.primaryDark}
+                  strokeWidth={2}
+                  strokeLinejoin="round"
+                />
+              )}
+            </>
+          )}
+        </Geographies>
 
-      {/* Reset button */}
-      {isZoomed && (
-        <button
-          type="button"
-          onClick={handleReset}
-          style={{
-            position: 'absolute',
-            bottom: 12,
-            right: 12,
-            padding: '5px 12px',
-            fontSize: 11,
-            fontFamily: 'var(--font-be-vietnam-pro)',
-            fontWeight: 600,
-            letterSpacing: '0.08em',
-            textTransform: 'uppercase',
-            color: Colors.primaryDark,
-            backgroundColor: Colors.accent,
-            border: 'none',
-            borderRadius: 4,
-            cursor: 'pointer',
-            pointerEvents: 'all',
-            zIndex: 20,
-          }}
-          aria-label="Reset map view"
-        >
-          Reset
-        </button>
-      )}
+        <PinLayer
+          pins={pins}
+          hoveredSlug={hoveredSlug}
+          loadingSlug={loadingSlug}
+          isDragging={false}
+          onHover={handleHover}
+          onNavigate={handleNavigate}
+          onProjectionReady={() => {}}
+        />
+      </ComposableMap>
+
     </div>
   )
 }
