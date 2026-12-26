@@ -75,7 +75,8 @@ export async function POST(req: NextRequest) {
         ...raw,
         title: entry.title,
         description: entry.description ?? raw.description,
-      })
+        _origTitle: raw.title,  // used below to match back to staging row ID
+      } as ParsedEvent & { kind: 'event'; _origTitle: string })
     }
     log(`${enrichedEvents.length} event(s) kept, ${reclassifiedAsTruck} reclassified as truck, ${skipCount} skipped`)
 

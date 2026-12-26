@@ -45,8 +45,8 @@ export async function POST(req: NextRequest) {
     const trucks: ParsedTruck[] = []
 
     for (const row of rows) {
-      // Use enriched_data if present, fall back to raw_data
-      const data = (row.enriched_data ?? row.raw_data) as { kind: 'event' | 'truck' } & Record<string, unknown>
+      // Only use enriched_data — null means enrichment marked this row as "skip"
+      const data = row.enriched_data as { kind: 'event' | 'truck' } & Record<string, unknown>
       if (!data) continue
       if (data.kind === 'truck') {
         if (data.name && data.date) trucks.push({ name: data.name as string, date: data.date as string })

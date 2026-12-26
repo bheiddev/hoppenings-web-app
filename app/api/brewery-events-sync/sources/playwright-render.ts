@@ -58,14 +58,15 @@ export async function fetchPlaywrightRender(
   const { chromium: playwrightChromium } = await import('playwright-core')
   const browser = await playwrightChromium.launch(launchOptions)
 
-  // Calendar selectors to try scrolling into view before screenshotting
+  // Selectors to try scrolling to the events section before screenshotting.
+  // widget-calendar intentionally excluded — on GoDaddy it hits the beer tap widget.
   const CALENDAR_SELECTORS = [
-    '[class*="widget-calendar"]',
-    '[class*="calendar"]',
-    '[class*="events"]',
-    '[data-testid*="calendar"]',
-    '[id*="calendar"]',
+    '[class*="events-list"]',
+    '[class*="event-list"]',
     '[id*="events"]',
+    '[id*="calendar"]',
+    '[data-testid*="calendar"]',
+    '[data-testid*="events"]',
   ]
 
   let screenshotBase64 = ''
@@ -95,13 +96,13 @@ export async function fetchPlaywrightRender(
       } catch { /* selector may not appear — continue anyway */ }
     }
 
-    // Try to scroll to the events section so it's in the viewport
+    // Try named selectors first; fall back to scrolling to the bottom of the page
+    // so the events section (typically at the footer on GoDaddy sites) is visible
     let scrolled = false
     for (const sel of CALENDAR_SELECTORS) {
       try {
         const el = page.locator(sel).first()
-        const count = await el.count()
-        if (count > 0) {
+        if (await el.count() > 0) {
           await el.scrollIntoViewIfNeeded()
           log(`  Scrolled to "${sel}"`, 'muted')
           scrolled = true
@@ -109,26 +110,33 @@ export async function fetchPlaywrightRender(
         }
       } catch { /* try next */ }
     }
-    if (!scrolled) log('  No events widget found — screenshotting full page', 'muted')
+    if (!scrolled) {
+      // Scroll to bottom so paginated event lists are in view
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+      log('  Scrolled to page bottom', 'muted')
+    }
 
-    // Click "More Events" pagination links to load all pages (GoDaddy style)
+    await page.waitForTimeout(1_000)
+
+    // Click "More Events" / "More Events ›" pagination links (GoDaddy events widget)
     let moreClicks = 0
     for (let i = 0; i < 5; i++) {
       try {
-        const moreLink = page.locator('a:has-text("More Events"), a:has-text("More events"), button:has-text("More Events")').first()
-        const visible = await moreLink.isVisible()
-        if (!visible) break
+        const moreLink = page.getByRole('link', { name: /more events/i }).first()
+        if (!await moreLink.isVisible()) break
         await moreLink.click()
         await page.waitForTimeout(2_000)
+        // Scroll back to bottom after each page loads
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
         moreClicks++
-        log(`  Clicked "More Events" (${moreClicks})`, 'muted')
+        log(`  Clicked "More Events" (page ${moreClicks + 1})`, 'muted')
       } catch { break }
     }
 
-    // Give the events a moment to finish rendering
-    await page.waitForTimeout(1_000)
+    // Give events a moment to finish rendering
+    await page.waitForTimeout(500)
 
-    // Take a full-page screenshot so all events are captured
+    // Full-page screenshot captures all loaded events regardless of scroll position
     const buf = await page.screenshot({ type: 'jpeg', quality: 80, fullPage: true })
     screenshotBase64 = buf.toString('base64')
     log(`  Screenshot: ${Math.round(buf.length / 1024)} KB`, 'muted')
@@ -159,7 +167,7 @@ export async function fetchPlaywrightRender(
             `Today's date is ${today}. Extract all upcoming events on or after today.\n\n` +
             `The page may group events under month headings (e.g. "DECEMBER 2026"). Use those headings to determine the year.\n\n` +
             `For each event return a JSON object:\n` +
-            `  title: string — performer name or event title. Prefix musician/band names with "Live Music: " (e.g. "Live Music: Shark 2.0"). Leave themed nights, trivia, etc. as-is.\n` +
+            `  title: string — exact event title as shown on the page, no changes\n` +
             `  date: "YYYY-MM-DD" — full date\n` +
             `  start_time: "HH:MM:SS" or null — convert to 24-hour format\n` +
             `  end_time: null\n` +
