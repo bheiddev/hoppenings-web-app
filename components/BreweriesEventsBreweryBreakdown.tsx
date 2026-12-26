@@ -71,20 +71,18 @@ function BreweryBreakdownEntry({
       </div>
 
       <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0">
-        {/* Live content */}
-        <Stat label="Ev" value={row.events} />
-        <Stat label="Rel" value={row.releases} />
+        <Stat label="Events" value={row.events} />
+        <Stat label="Releases" value={row.releases} />
         <Stat label="Deals" value={row.deals} />
-
-        {/* Review items — only shown if present */}
-        {!hideProposed && (row.proposed > 0 || row.proposedBeers > 0) && (
-          <>
-            <span className="text-xs select-none" style={{ color: Colors.dividerLight }}>|</span>
-            {row.proposed > 0 && <Stat label="Prop" value={row.proposed} highlight />}
-            {row.proposedBeers > 0 && <Stat label="Beers" value={row.proposedBeers} highlight />}
-          </>
-        )}
       </div>
+
+      {/* Proposed items on a second line — only shown if present */}
+      {!hideProposed && (row.proposed > 0 || row.proposedBeers > 0) && (
+        <div className="mt-0.5 flex flex-wrap items-baseline gap-x-3 gap-y-0">
+          {row.proposed > 0 && <Stat label="Proposed Events" value={row.proposed} highlight />}
+          {row.proposedBeers > 0 && <Stat label="Proposed Beers" value={row.proposedBeers} highlight />}
+        </div>
+      )}
     </div>
   )
 }
@@ -121,7 +119,11 @@ export function BreweriesEventsBreweryBreakdown({
         cutoff.setDate(cutoff.getDate() - 7)
         return new Date(p.release_date) >= cutoff
       }).length,
-      deals: row.happyHourDeals.length,
+      deals: row.happyHourDeals.filter((d) => {
+        if (!d.deal_date) return true // recurring deal — always future
+        const today = new Date().toISOString().slice(0, 10)
+        return d.deal_date >= today
+      }).length,
     }))
 
     // Breweries needing review float to the top, then alphabetical within each group
