@@ -69,7 +69,7 @@ export async function fetchPlaywrightRender(
     '[data-testid*="events"]',
   ]
 
-  let screenshotBase64 = ''
+  let screenshots: string[] = []
   try {
     const page = await browser.newPage()
     // Set a wide viewport so calendar grids don't wrap
@@ -130,42 +130,47 @@ export async function fetchPlaywrightRender(
 
     await page.waitForTimeout(1_000)
 
-    // Click "More Events" pagination links (GoDaddy events widget)
-    let moreClicks = 0
+    // Helper: scroll events heading to top of viewport then capture
+    async function captureEventsViewport(): Promise<string> {
+      try {
+        const heading = page.getByRole('heading', { name: /events/i }).last()
+        if (await heading.count() > 0) await heading.scrollIntoViewIfNeeded()
+      } catch { /* ignore */ }
+      await page.waitForTimeout(400)
+      const buf = await page.screenshot({ type: 'jpeg', quality: 85 })
+      return buf.toString('base64')
+    }
+
+    // First page
+    screenshots.push(await captureEventsViewport())
+    log(`  Screenshot 1: ${Math.round(Buffer.from(screenshots[0], 'base64').length / 1024)} KB`, 'muted')
+
+    // Click "More Events" and capture each additional page
     for (let i = 0; i < 5; i++) {
       try {
         const moreLink = page.getByRole('link', { name: /more events/i }).first()
         if (!await moreLink.isVisible()) break
         await moreLink.click()
         await page.waitForTimeout(2_000)
-        moreClicks++
-        log(`  Clicked "More Events" (page ${moreClicks + 1})`, 'muted')
+        // Scroll to bottom to bring newly loaded events into view
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+        await page.waitForTimeout(400)
+        const shot = await page.screenshot({ type: 'jpeg', quality: 85 })
+        screenshots.push(shot.toString('base64'))
+        log(`  Screenshot ${screenshots.length}: ${Math.round(shot.length / 1024)} KB (more events page ${i + 1})`, 'muted')
       } catch { break }
     }
 
-    // After pagination, re-scroll to the events section so it's centred in the viewport
-    if (moreClicks > 0) {
-      try {
-        const heading = page.getByRole('heading', { name: /events/i }).last()
-        if (await heading.count() > 0) await heading.scrollIntoViewIfNeeded()
-      } catch { /* ignore */ }
-      await page.waitForTimeout(500)
-    }
-
-    // Viewport screenshot (not fullPage) — gives Claude a focused, full-resolution
-    // view of the events section rather than a tiny slice of a very tall page
-    const buf = await page.screenshot({ type: 'jpeg', quality: 85 })
-    screenshotBase64 = buf.toString('base64')
-    log(`  Screenshot: ${Math.round(buf.length / 1024)} KB (viewport)`, 'muted')
   } finally {
     await browser.close()
   }
 
-  log('Sending screenshot to Claude Vision (claude-haiku-4-5)…', 'muted')
+  log(`Sending ${screenshots.length} screenshot(s) to Claude Vision (claude-haiku-4-5)…`, 'muted')
   log('  Vision instructions: extract exact titles as shown, date YYYY-MM-DD, 24h start_time, today=' + today, 'muted')
 
   const visionPrompt =
-    `This is a screenshot of a brewery's events/calendar page: ${pageUrl}\n` +
+    `These are ${screenshots.length} screenshot(s) of a brewery's events page: ${pageUrl}\n` +
+    `Each screenshot may show a different portion of the event list (pagination). Combine all events across all screenshots.\n` +
     `Today's date is ${today}. Extract all upcoming events on or after today.\n\n` +
     `The page may group events under month headings (e.g. "DECEMBER 2026"). Use those headings to determine the year.\n\n` +
     `For each event return a JSON object:\n` +
@@ -175,6 +180,7 @@ export async function fetchPlaywrightRender(
     `  end_time: null\n` +
     `  cost: 0\n` +
     `  description: null\n\n` +
+    `De-duplicate: if the same event appears in multiple screenshots, include it only once.\n` +
     `Return a raw JSON array only — no markdown, no explanation. If no upcoming events, return [].`
 
   const response = await anthropic.messages.create({
@@ -183,15 +189,15 @@ export async function fetchPlaywrightRender(
     messages: [{
       role: 'user',
       content: [
-        {
-          type: 'image',
+        ...screenshots.map(data => ({
+          type: 'image' as const,
           source: {
-            type: 'base64',
-            media_type: 'image/jpeg',
-            data: screenshotBase64,
+            type: 'base64' as const,
+            media_type: 'image/jpeg' as const,
+            data,
           },
-        },
-        { type: 'text', text: visionPrompt },
+        })),
+        { type: 'text' as const, text: visionPrompt },
       ],
     }],
   })
