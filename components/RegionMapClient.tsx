@@ -22,6 +22,7 @@ export type RegionPin = {
   eventCount: number
   happyHourCount: number
   releaseCount: number
+  spotlightEvent: string | null
 }
 
 function localTimeStr(timezone: string): string {
@@ -54,16 +55,6 @@ function HoverTooltip({ pin }: { pin: RegionPin | null }) {
   }, [pin?.slug, pin?.timezone])
 
   const visible = !!pin
-
-  const activityParts: string[] = []
-  if (pin) {
-    if (pin.eventCount > 0)
-      activityParts.push(`${pin.eventCount} ${pin.eventCount === 1 ? 'event' : 'events'}`)
-    if (pin.happyHourCount > 0)
-      activityParts.push(`${pin.happyHourCount} happy ${pin.happyHourCount === 1 ? 'hour' : 'hours'}`)
-    if (pin.releaseCount > 0)
-      activityParts.push(`${pin.releaseCount} ${pin.releaseCount === 1 ? 'release' : 'releases'}`)
-  }
 
   return (
     <div
@@ -121,17 +112,35 @@ function HoverTooltip({ pin }: { pin: RegionPin | null }) {
             {pin?.breweryCount ?? ''} {pin?.breweryCount === 1 ? 'brewery' : 'breweries'}
           </div>
 
-          {/* Activity counts */}
-          {activityParts.length > 0 && (
+          {/* Event count */}
+          {pin && pin.eventCount > 0 && (
             <div
               style={{
-                color: 'rgba(249,247,242,0.6)',
+                color: 'rgba(249,247,242,0.65)',
                 fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
                 fontSize: 'clamp(12px, 1.4vw, 17px)',
                 lineHeight: 1.4,
               }}
             >
-              {activityParts.join(' · ')}
+              {pin.eventCount} {pin.eventCount === 1 ? 'event' : 'events'} in the next few days
+              {pin.happyHourCount > 0 && ` · ${pin.happyHourCount} happy ${pin.happyHourCount === 1 ? 'hour' : 'hours'}`}
+              {pin.releaseCount > 0 && ` · ${pin.releaseCount} ${pin.releaseCount === 1 ? 'release' : 'releases'}`}
+            </div>
+          )}
+
+          {/* Spotlight event */}
+          {pin?.spotlightEvent && (
+            <div
+              style={{
+                color: Colors.accent,
+                fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
+                fontSize: 'clamp(11px, 1.3vw, 15px)',
+                lineHeight: 1.4,
+                marginTop: 6,
+                fontStyle: 'italic',
+              }}
+            >
+              including {pin.spotlightEvent}
             </div>
           )}
         </div>

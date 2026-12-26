@@ -31,15 +31,21 @@ export const metadata: Metadata = {
 
 export default async function Home() {
   const today = new Date().toISOString().slice(0, 10)
+  const nextWeek = new Date()
+  nextWeek.setDate(nextWeek.getDate() + 7)
+  const nextWeekStr = nextWeek.toISOString().slice(0, 10)
 
-  // Fetch everything in parallel — all activity counts are today-only
-  const [regionBuckets, allBreweries, todayEventRows, happyHourRows, todayReleaseRows] = await Promise.all([
+  const [regionBuckets, allBreweries, upcomingEventRows, happyHourRows, todayReleaseRows] = await Promise.all([
     listPublicRegionBuckets(),
     getAllBreweriesWithSlugs({ refreshImages: false }),
+    // Events for the next 7 days — featured first, then soonest — for counts + spotlight
     supabase
       .from('events_base')
-      .select('brewery_id')
-      .eq('event_date', today)
+      .select('brewery_id, title, featured')
+      .gte('event_date', today)
+      .lte('event_date', nextWeekStr)
+      .order('featured', { ascending: false })
+      .order('event_date', { ascending: true })
       .then(({ data }) => data ?? []),
     supabase
       .from('happy_hour_deals')
@@ -63,12 +69,14 @@ export default async function Home() {
     breweryCountBySlug.set(slug, (breweryCountBySlug.get(slug) ?? 0) + 1)
   }
 
-  // Today's event counts
+  // Upcoming event counts + spotlight (featured first, then soonest)
   const eventCountBySlug = new Map<string, number>()
-  for (const row of todayEventRows) {
+  const spotlightBySlug = new Map<string, string>()
+  for (const row of upcomingEventRows) {
     const slug = breweryIdToSlug.get(row.brewery_id)
     if (!slug) continue
     eventCountBySlug.set(slug, (eventCountBySlug.get(slug) ?? 0) + 1)
+    if (!spotlightBySlug.has(slug)) spotlightBySlug.set(slug, row.title)
   }
 
   // Today's happy hour counts
@@ -100,6 +108,7 @@ export default async function Home() {
       eventCount: eventCountBySlug.get(bucket.slug) ?? 0,
       happyHourCount: happyHourCountBySlug.get(bucket.slug) ?? 0,
       releaseCount: releaseCountBySlug.get(bucket.slug) ?? 0,
+      spotlightEvent: spotlightBySlug.get(bucket.slug) ?? null,
     }]
   })
 
