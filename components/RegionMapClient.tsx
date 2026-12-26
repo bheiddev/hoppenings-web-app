@@ -299,29 +299,16 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
         <Geographies geography={GEO_URL}>
           {({ geographies }) => {
             const co = geographies.find(geo => geo.properties?.name === 'Colorado')
-            const others = geographies.filter(geo => geo.properties?.name !== 'Colorado')
             return (
               <>
-                {/* Surrounding states — muted, viewport clips to neighbors */}
-                {others.map(geo => (
-                  <Geography
-                    key={geo.rsmKey}
-                    geography={geo}
-                    fill="#8C857A"
-                    stroke="rgba(58,21,21,0.25)"
-                    strokeWidth={0.6}
-                    style={{ outline: 'none', pointerEvents: 'none' }}
-                  />
-                ))}
-
                 {/* Colorado: drop shadow (behind fill) */}
                 {co && (
-                  <Geography geography={co} fill="#C8A878" stroke="none"
+                  <Geography geography={co} fill="#B8AA98" stroke="none"
                     filter="url(#co-shadow)" style={{ outline: 'none', pointerEvents: 'none' }} />
                 )}
                 {/* Colorado: parchment base fill */}
                 {co && (
-                  <Geography geography={co} fill="#C8A878" stroke="none"
+                  <Geography geography={co} fill="#B8AA98" stroke="none"
                     style={{ outline: 'none', pointerEvents: 'none' }} />
                 )}
                 {/* Colorado: hatch texture overlay */}
@@ -339,13 +326,16 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
           }}
         </Geographies>
 
-        {/* State label — faint, wide-tracked, old-map cartography style */}
+        {/* State label — wide-tracked, old-map cartography style with stroke outline */}
         <text
           x="50%" y="52%"
           textAnchor="middle"
           dominantBaseline="middle"
           style={{
-            fill: 'rgba(55,25,5,0.28)',
+            fill: 'rgba(55,25,5,0.45)',
+            stroke: 'rgba(184,170,152,0.7)',
+            strokeWidth: '6px',
+            paintOrder: 'stroke',
             fontFamily: 'var(--font-fjalla-one), serif',
             fontSize: '34px',
             letterSpacing: '0.45em',
