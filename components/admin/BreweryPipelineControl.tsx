@@ -2,9 +2,10 @@
 
 import { useRef, useState, useCallback } from 'react'
 import { Colors } from '@/lib/colors'
-import { AdminButton, AdminSpinner } from '@/components/breweriesEventsAdminButtons'
+import { AdminSpinner } from '@/components/breweriesEventsAdminButtons'
 import { supabase } from '@/lib/supabase'
 import type { SyncEvent } from '@/lib/crawlerTypes'
+import { ManualEventPaste } from '@/components/admin/ManualEventPaste'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -391,6 +392,7 @@ function PipelineRow({
         />
       </div>
       <LogDrawer lines={logs} running={anyRunning} />
+      {configType === 'events' && <ManualEventPaste breweryId={breweryId} />}
     </div>
   )
 }
