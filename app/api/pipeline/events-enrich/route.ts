@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
     // Enrich event titles (category + display title)
     log(`Sending ${eventRows.length} event name(s) to Claude Haiku for categorisation…`, 'muted')
     const eventNames = eventRows.map(r => (r.raw_data as ParsedEvent).title ?? '')
-    const enriched = await enrichEvents(eventNames, anthropic)
+    const enriched = await enrichEvents(eventNames, anthropic, msg => log(msg, 'muted'))
     log('  Categorisation complete', 'muted')
 
     // Build enriched events, filtering out 'skip' category

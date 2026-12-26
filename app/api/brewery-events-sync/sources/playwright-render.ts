@@ -144,7 +144,21 @@ export async function fetchPlaywrightRender(
     await browser.close()
   }
 
-  log('Sending screenshot to Claude Vision…', 'muted')
+  log('Sending screenshot to Claude Vision (claude-haiku-4-5)…', 'muted')
+  log('  Vision instructions: extract exact titles as shown, date YYYY-MM-DD, 24h start_time, today=' + today, 'muted')
+
+  const visionPrompt =
+    `This is a screenshot of a brewery's events/calendar page: ${pageUrl}\n` +
+    `Today's date is ${today}. Extract all upcoming events on or after today.\n\n` +
+    `The page may group events under month headings (e.g. "DECEMBER 2026"). Use those headings to determine the year.\n\n` +
+    `For each event return a JSON object:\n` +
+    `  title: string — exact event title as shown on the page, no changes\n` +
+    `  date: "YYYY-MM-DD" — full date\n` +
+    `  start_time: "HH:MM:SS" or null — convert to 24-hour format\n` +
+    `  end_time: null\n` +
+    `  cost: 0\n` +
+    `  description: null\n\n` +
+    `Return a raw JSON array only — no markdown, no explanation. If no upcoming events, return [].`
 
   const response = await anthropic.messages.create({
     model: 'claude-haiku-4-5-20251001',
@@ -160,26 +174,13 @@ export async function fetchPlaywrightRender(
             data: screenshotBase64,
           },
         },
-        {
-          type: 'text',
-          text:
-            `This is a screenshot of a brewery's events/calendar page: ${pageUrl}\n` +
-            `Today's date is ${today}. Extract all upcoming events on or after today.\n\n` +
-            `The page may group events under month headings (e.g. "DECEMBER 2026"). Use those headings to determine the year.\n\n` +
-            `For each event return a JSON object:\n` +
-            `  title: string — exact event title as shown on the page, no changes\n` +
-            `  date: "YYYY-MM-DD" — full date\n` +
-            `  start_time: "HH:MM:SS" or null — convert to 24-hour format\n` +
-            `  end_time: null\n` +
-            `  cost: 0\n` +
-            `  description: null\n\n` +
-            `Return a raw JSON array only — no markdown, no explanation. If no upcoming events, return [].`,
-        },
+        { type: 'text', text: visionPrompt },
       ],
     }],
   })
 
   const raw = response.content[0]?.type === 'text' ? response.content[0].text.trim() : '[]'
+  log(`  Claude raw response: ${raw.slice(0, 500)}${raw.length > 500 ? '…' : ''}`, 'muted')
   const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()
 
   let events: unknown[] = []
@@ -187,10 +188,11 @@ export async function fetchPlaywrightRender(
     const parsed = JSON.parse(cleaned)
     events = Array.isArray(parsed) ? parsed : []
   } catch {
-    log(`Claude parse failed: ${raw.slice(0, 200)}`, 'error')
+    log(`Claude parse failed: ${raw.slice(0, 300)}`, 'error')
     return { events: [], trucks: [] }
   }
 
+  log(`  Parsed ${events.length} total event(s) from response (filtering to >= ${today})`, 'muted')
   const upcoming = (events as Array<{ date?: string }>).filter(e =>
     typeof e.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && e.date >= today
   )
