@@ -132,19 +132,6 @@ export default async function Home() {
         <RegionMapClient pins={regionPins} className="h-full w-full" />
       </div>
 
-      {/* Gradient overlay — darkens edges so text reads cleanly */}
-      <div
-        className="pointer-events-none absolute inset-0"
-        aria-hidden
-        style={{
-          background: `
-            linear-gradient(to bottom, rgba(58,21,21,0.82) 0%, rgba(58,21,21,0.08) 25%, rgba(58,21,21,0.08) 72%, rgba(58,21,21,0.82) 100%),
-            linear-gradient(to right, rgba(58,21,21,0.65) 0%, transparent 40%),
-            radial-gradient(ellipse 90% 70% at 15% 20%, rgba(248,199,1,0.07) 0%, transparent 55%)
-          `,
-        }}
-      />
-
       {/* Header — title on the left, auth on the right */}
       <header className="absolute inset-x-0 top-0 z-20">
         <div className="flex h-16 items-center justify-between px-6 sm:px-10 lg:px-12">
