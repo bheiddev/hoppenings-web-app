@@ -275,41 +275,26 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
       <HoverTooltip pin={hoveredPin} />
 
       <ComposableMap
-        projection="geoAlbersUsa"
+        projection="geoMercator"
+        projectionConfig={{ center: [-105.55, 39.0], scale: 5500 }}
         style={{ width: '100%', height: '100%' }}
       >
         <Geographies geography={GEO_URL}>
-          {({ geographies, outline, borders }) => (
+          {({ geographies }) => (
             <>
-              {geographies.map((geo) => (
-                <Geography
-                  key={geo.rsmKey}
-                  geography={geo}
-                  fill="#DDD3B8"
-                  stroke="none"
-                  style={{ outline: 'none' }}
-                />
-              ))}
-
-              {borders?.svgPath && (
-                <path
-                  d={borders.svgPath}
-                  fill="none"
-                  stroke="rgba(58, 21, 21, 0.18)"
-                  strokeWidth={0.5}
-                  strokeLinejoin="round"
-                />
-              )}
-
-              {outline?.svgPath && (
-                <path
-                  d={outline.svgPath}
-                  fill="none"
-                  stroke={Colors.primaryDark}
-                  strokeWidth={2}
-                  strokeLinejoin="round"
-                />
-              )}
+              {geographies
+                .filter(geo => geo.properties?.name === 'Colorado')
+                .map(geo => (
+                  <Geography
+                    key={geo.rsmKey}
+                    geography={geo}
+                    fill="#DDD3B8"
+                    stroke={Colors.primaryDark}
+                    strokeWidth={2}
+                    strokeLinejoin="round"
+                    style={{ outline: 'none' }}
+                  />
+                ))}
             </>
           )}
         </Geographies>
