@@ -1,5 +1,6 @@
 import { AdminHomeTopTabs, type AdminHomeTab } from '@/components/admin/AdminHomeTopTabs'
 import { BreweryStaffSection } from '@/components/admin/BreweryStaffSection'
+import { ProfileBackgroundsSection } from '@/components/admin/ProfileBackgroundsSection'
 import { BreweryVisitsSection } from '@/components/admin/BreweryVisitsSection'
 import { CouponsTapTrackersSection } from '@/components/admin/CouponsTapTrackersSection'
 import { ProfilesSection } from '@/components/admin/ProfilesSection'
@@ -185,6 +186,11 @@ export async function PlatformAdminHome() {
       id: 'brewery-staff',
       label: 'Brewery Staff',
       panel: <BreweryStaffSection rows={staffProfiles.rows} error={staffProfiles.error} />,
+    },
+    {
+      id: 'profile-backgrounds',
+      label: 'Profile Backgrounds',
+      panel: <ProfileBackgroundsSection />,
     },
     ...REGION_TAB_ORDER.map(({ slug, label }) =>
       regionTab(bucketBySlug.get(slug), byRegion, slug, label)
