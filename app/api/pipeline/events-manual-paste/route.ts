@@ -46,12 +46,12 @@ export async function POST(req: NextRequest) {
       `Today's date is ${today}. The following text was copy-pasted from a brewery's event calendar.\n` +
       `Extract every upcoming event (on or after today) and return a JSON array.\n\n` +
       `For each event return:\n` +
-      `  title: string — exact event title, no changes\n` +
+      `  title: string — exact event title as shown, no paraphrasing or changes\n` +
       `  date: "YYYY-MM-DD" — full date (use today's year unless a different year is clearly shown)\n` +
       `  start_time: "HH:MM:SS" or null — convert to 24-hour format\n` +
-      `  end_time: null\n` +
-      `  cost: number — admission price in dollars, 0 if free or unknown\n` +
-      `  description: string or null — any extra detail shown (not the title)\n` +
+      `  end_time: "HH:MM:SS" or null — if an end time is shown, include it\n` +
+      `  cost: number — the lowest listed admission price in dollars (e.g. if "$60 / $40 for students" use 40); 0 only if explicitly free or no price is mentioned at all\n` +
+      `  description: string or null — copy the original event description text as-is, preserving all details. If a registration URL or ticket link appears anywhere in the text, append it on a new line at the end of the description.\n` +
       `  kind: "truck" if this is a food truck visit, otherwise "event"\n\n` +
       `If a food truck name is listed, set kind="truck" and use the truck name as the title.\n` +
       `De-duplicate: if the same event appears multiple times, include it only once.\n` +
