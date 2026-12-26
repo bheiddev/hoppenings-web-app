@@ -58,36 +58,27 @@ export async function fetchPlaywrightRender(
   const { chromium: playwrightChromium } = await import('playwright-core')
   const browser = await playwrightChromium.launch(launchOptions)
 
-  // Selectors to try scrolling to the events section before screenshotting.
-  // widget-calendar intentionally excluded — on GoDaddy it hits the beer tap widget.
-  const CALENDAR_SELECTORS = [
-    '[class*="events-list"]',
-    '[class*="event-list"]',
-    '[id*="events"]',
-    '[id*="calendar"]',
-    '[data-testid*="calendar"]',
-    '[data-testid*="events"]',
-  ]
+  const VIEWPORT_W = 1400
+  const VIEWPORT_H = 900
+  const MAX_TILES = 8   // cap at 8 tiles (~7200px page height) to limit Vision tokens
 
-  let screenshots: string[] = []
+  const screenshots: string[] = []
   try {
     const page = await browser.newPage()
-    // Set a wide viewport so calendar grids don't wrap
-    await page.setViewportSize({ width: 1400, height: 900 })
+    await page.setViewportSize({ width: VIEWPORT_W, height: VIEWPORT_H })
 
     log(`Navigating to ${pageUrl}…`)
     try {
-      // Use 'load' not 'networkidle' — GoDaddy sites poll continuously and never reach idle
+      // Use 'load' not 'networkidle' — some sites poll continuously and never reach idle
       const response = await page.goto(pageUrl, { waitUntil: 'load', timeout: 30_000 })
       log(`  HTTP ${response?.status() ?? '?'}`, 'muted')
     } catch (err) {
-      // page.goto throws on 4xx/5xx — fall back to the site root
       const origin = new URL(pageUrl).origin
       log(`  ${String(err).split('\n')[0]} — falling back to ${origin}`, 'muted')
       await page.goto(origin, { waitUntil: 'load', timeout: 30_000 })
     }
 
-    // Extra wait for calendar/events JS to render after initial load
+    // Wait for JS-rendered content (calendars, event widgets) to finish
     await page.waitForTimeout(4_000)
 
     if (waitForSelector) {
@@ -96,69 +87,43 @@ export async function fetchPlaywrightRender(
       } catch { /* selector may not appear — continue anyway */ }
     }
 
-    // Try named CSS selectors to scroll to the events section
-    let scrolled = false
-    for (const sel of CALENDAR_SELECTORS) {
-      try {
-        const el = page.locator(sel).first()
-        if (await el.count() > 0) {
-          await el.scrollIntoViewIfNeeded()
-          log(`  Scrolled to "${sel}"`, 'muted')
-          scrolled = true
-          break
-        }
-      } catch { /* try next */ }
-    }
-
-    // Fall back: find any heading whose text contains "events" and scroll to it
-    if (!scrolled) {
-      try {
-        const heading = page.getByRole('heading', { name: /events/i }).last()
-        if (await heading.count() > 0) {
-          await heading.scrollIntoViewIfNeeded()
-          const text = await heading.textContent()
-          log(`  Scrolled to heading "${text?.trim()}"`, 'muted')
-          scrolled = true
-        }
-      } catch { /* ignore */ }
-    }
-
-    if (!scrolled) {
-      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
-      log('  No events heading found — scrolled to page bottom', 'muted')
-    }
-
-    await page.waitForTimeout(1_000)
-
-    // Helper: scroll events heading to top of viewport then capture
-    async function captureEventsViewport(): Promise<string> {
-      try {
-        const heading = page.getByRole('heading', { name: /events/i }).last()
-        if (await heading.count() > 0) await heading.scrollIntoViewIfNeeded()
-      } catch { /* ignore */ }
-      await page.waitForTimeout(400)
-      const buf = await page.screenshot({ type: 'jpeg', quality: 85 })
-      return buf.toString('base64')
-    }
-
-    // First page
-    screenshots.push(await captureEventsViewport())
-    log(`  Screenshot 1: ${Math.round(Buffer.from(screenshots[0], 'base64').length / 1024)} KB`, 'muted')
-
-    // Click "More Events" and capture each additional page
+    // Click "More Events" pagination to load all event pages before tiling
+    let moreClicks = 0
     for (let i = 0; i < 5; i++) {
       try {
         const moreLink = page.getByRole('link', { name: /more events/i }).first()
         if (!await moreLink.isVisible()) break
         await moreLink.click()
         await page.waitForTimeout(2_000)
-        // Scroll to bottom to bring newly loaded events into view
-        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
-        await page.waitForTimeout(400)
-        const shot = await page.screenshot({ type: 'jpeg', quality: 85 })
-        screenshots.push(shot.toString('base64'))
-        log(`  Screenshot ${screenshots.length}: ${Math.round(shot.length / 1024)} KB (more events page ${i + 1})`, 'muted')
+        moreClicks++
+        log(`  Clicked "More Events" (${moreClicks})`, 'muted')
       } catch { break }
+    }
+
+    if (moreClicks > 0) await page.waitForTimeout(500)
+
+    // Tile the full page — scroll in viewport-height increments and shoot each strip.
+    // Skip tile 0 (y=0) — it's always the nav/hero, never events content.
+    const pageHeight: number = await page.evaluate(() => document.body.scrollHeight)
+    const tileCount = Math.min(MAX_TILES, Math.ceil(pageHeight / VIEWPORT_H))
+    log(`  Page height: ${pageHeight}px → ${tileCount} tile(s) (skipping tile 0)`, 'muted')
+
+    for (let tile = 1; tile < tileCount; tile++) {
+      const scrollY = tile * VIEWPORT_H
+      await page.evaluate((y) => window.scrollTo(0, y), scrollY)
+      await page.waitForTimeout(200)
+      const buf = await page.screenshot({ type: 'jpeg', quality: 85 })
+      screenshots.push(buf.toString('base64'))
+      log(`  Tile ${tile}: y=${scrollY}px · ${Math.round(buf.length / 1024)} KB`, 'muted')
+    }
+
+    // If the page was shorter than one viewport, grab it at y=0
+    if (tileCount <= 1) {
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await page.waitForTimeout(200)
+      const buf = await page.screenshot({ type: 'jpeg', quality: 85 })
+      screenshots.push(buf.toString('base64'))
+      log(`  Tile 1 (short page): ${Math.round(buf.length / 1024)} KB`, 'muted')
     }
 
   } finally {
@@ -169,9 +134,9 @@ export async function fetchPlaywrightRender(
   log('  Vision instructions: extract exact titles as shown, date YYYY-MM-DD, 24h start_time, today=' + today, 'muted')
 
   const visionPrompt =
-    `These are ${screenshots.length} screenshot(s) of a brewery's events page: ${pageUrl}\n` +
-    `Each screenshot may show a different portion of the event list (pagination). Combine all events across all screenshots.\n` +
-    `Today's date is ${today}. Extract all upcoming events on or after today.\n\n` +
+    `These are ${screenshots.length} sequential tile screenshot(s) of a brewery's events page: ${pageUrl}\n` +
+    `The tiles are taken by scrolling down the page in order — treat them as one continuous page.\n` +
+    `Today's date is ${today}. Extract all upcoming events on or after today from all tiles.\n\n` +
     `The page may group events under month headings (e.g. "DECEMBER 2026"). Use those headings to determine the year.\n\n` +
     `For each event return a JSON object:\n` +
     `  title: string — exact event title as shown on the page, no changes\n` +
@@ -180,7 +145,7 @@ export async function fetchPlaywrightRender(
     `  end_time: null\n` +
     `  cost: 0\n` +
     `  description: null\n\n` +
-    `De-duplicate: if the same event appears in multiple screenshots, include it only once.\n` +
+    `De-duplicate: if the same event appears in multiple tiles, include it only once.\n` +
     `Return a raw JSON array only — no markdown, no explanation. If no upcoming events, return [].`
 
   const response = await anthropic.messages.create({
