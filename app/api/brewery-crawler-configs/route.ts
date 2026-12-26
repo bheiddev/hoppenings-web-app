@@ -20,14 +20,23 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await supabase
     .from('brewery_crawler_configs')
-    .select('config_type, source_type, enabled, last_fetch_at, last_fetch_result, last_enrich_at, last_enrich_result, last_persist_at, last_persist_result, last_synced_at')
+    .select('config_type, config, source_type, enabled, last_fetch_at, last_fetch_result, last_enrich_at, last_enrich_result, last_persist_at, last_persist_result, last_synced_at')
     .eq('brewery_id', breweryId)
 
   if (error) return Response.json({ error: error.message }, { status: 500 })
 
-  const events = data?.find(r => r.config_type === 'events') ?? null
-  const releases = data?.find(r => r.config_type === 'releases') ?? null
-  return Response.json({ events, releases })
+  function toMeta(row: Record<string, unknown> | null) {
+    if (!row) return null
+    const cfg = row.config as Record<string, unknown> | null
+    return {
+      ...row,
+      events_page_url: (cfg?._adminEventsPageUrl as string | null) ?? null,
+    }
+  }
+
+  const eventsRow = data?.find(r => r.config_type === 'events') ?? null
+  const releasesRow = data?.find(r => r.config_type === 'releases') ?? null
+  return Response.json({ events: toMeta(eventsRow as Record<string, unknown> | null), releases: toMeta(releasesRow as Record<string, unknown> | null) })
 }
 
 /** POST — upsert a crawler config for a brewery. */

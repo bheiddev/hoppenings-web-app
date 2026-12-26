@@ -67,6 +67,7 @@ export async function BreweriesEventsRegionContent({
           crawlerConfigs[id] = row.config as SourceConfig
         }
         if (!pipelineConfigs[id]) pipelineConfigs[id] = { events: null, releases: null }
+        const cfg = row.config as Record<string, unknown> | null
         const meta: PipelineConfigMeta = {
           source_type: row.source_type as string,
           enabled: row.enabled as boolean,
@@ -77,6 +78,7 @@ export async function BreweriesEventsRegionContent({
           last_persist_at: row.last_persist_at as string | null,
           last_persist_result: row.last_persist_result as Record<string, unknown> | null,
           last_synced_at: row.last_synced_at as string | null,
+          events_page_url: row.config_type === 'events' ? (cfg?._adminEventsPageUrl as string | null) ?? null : null,
         }
         if (row.config_type === 'events') pipelineConfigs[id].events = meta
         if (row.config_type === 'releases') pipelineConfigs[id].releases = meta

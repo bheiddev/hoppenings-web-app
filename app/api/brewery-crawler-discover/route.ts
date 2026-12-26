@@ -676,11 +676,15 @@ export async function POST(req: NextRequest) {
 
   async function saveConfig(config: unknown): Promise<void> {
     if (!admin) throw new Error('No Supabase admin client — check server env vars')
+    // Persist the admin-provided events page URL inside the config JSON so it can be pre-filled on future runs
+    const configWithMeta = eventsPageUrl?.trim()
+      ? { ...(config as Record<string, unknown>), _adminEventsPageUrl: eventsPageUrl.trim() }
+      : config
     const { error } = await admin.from('brewery_crawler_configs').upsert(
       {
         brewery_id: breweryId,
         config_type: 'events',
-        config,
+        config: configWithMeta,
         source_type: (config as { type: string }).type,
         enabled: true,
         updated_at: new Date().toISOString(),

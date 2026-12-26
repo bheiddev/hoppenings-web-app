@@ -20,6 +20,7 @@ export type PipelineConfigMeta = {
   last_persist_at: string | null
   last_persist_result: Record<string, unknown> | null
   last_synced_at: string | null
+  events_page_url?: string | null
 }
 
 interface Props {
@@ -27,7 +28,7 @@ interface Props {
   breweryName: string
   websiteUrl: string | null
   initialEventsConfig: PipelineConfigMeta | null
-  initialReleasesConfig: PipelineConfigMeta | null
+  initialReleasesConfig?: PipelineConfigMeta | null
 }
 
 type StageId = 'discover' | 'fetch' | 'enrich' | 'persist'
@@ -206,7 +207,7 @@ function PipelineRow({
   const [logs, setLogs] = useState<LogLine[]>([])
   const [runningStage, setRunningStage] = useState<StageId | null>(null)
   const [discoveredConfig, setDiscoveredConfig] = useState<unknown | null>(null)
-  const [eventsPageUrl, setEventsPageUrl] = useState('')
+  const [eventsPageUrl, setEventsPageUrl] = useState(config?.events_page_url ?? '')
   const nextId = useRef(0)
 
   const addLog = useCallback((event: SyncEvent) => {
@@ -403,14 +404,12 @@ export function BreweryPipelineControl({
   breweryName,
   websiteUrl,
   initialEventsConfig,
-  initialReleasesConfig,
 }: Props) {
   const [eventsConfig, setEventsConfig] = useState(initialEventsConfig)
-  const [releasesConfig, setReleasesConfig] = useState(initialReleasesConfig)
 
   return (
     <div
-      className="border rounded-lg p-4 space-y-4"
+      className="border rounded-lg p-4"
       style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surface }}
     >
       <PipelineRow
@@ -425,21 +424,6 @@ export function BreweryPipelineControl({
         fetchRoute="/api/pipeline/events-fetch"
         enrichRoute="/api/pipeline/events-enrich"
         persistRoute="/api/pipeline/events-persist"
-      />
-      <div className="border-t" style={{ borderColor: Colors.dividerLight }} />
-      <PipelineRow
-        label="Releases Pipeline"
-        breweryId={breweryId}
-        breweryName={breweryName}
-        websiteUrl={websiteUrl}
-        configType="releases"
-        config={releasesConfig}
-        onConfigRefresh={setReleasesConfig}
-        discoverRoute="/api/brewery-releases-discover"
-        fetchRoute="/api/pipeline/releases-fetch"
-        enrichRoute="/api/pipeline/releases-enrich"
-        persistRoute="/api/pipeline/releases-persist"
-        releasesNotImplemented
       />
     </div>
   )
