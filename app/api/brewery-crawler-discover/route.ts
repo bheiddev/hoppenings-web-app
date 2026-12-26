@@ -385,6 +385,7 @@ async function runDiscoveryAgent(
   send: (e: DiscoverEvent) => void,
   lookupBrewery: (name: string, region?: string) => Promise<BreweryRow[]>,
   saveConfig: (config: unknown) => Promise<void>,
+  eventsPageHint?: string,
 ) {
   const log = (text: string, level?: 'normal' | 'muted' | 'success' | 'error') =>
     send({ type: 'text', text, level })
@@ -500,6 +501,11 @@ async function runDiscoveryAgent(
       `Brewery: ${breweryName}\n` +
       `UUID: ${breweryId}\n` +
       `Website: ${websiteUrl}\n\n` +
+      (eventsPageHint
+        ? `The admin has identified the events page as: ${eventsPageHint}\n` +
+          `Start there. Try all API/feed strategies first (Tribe, iCal, Squarespace, etc.). ` +
+          `Only call report_failure if no machine-readable source exists — do NOT call report_success with playwright-render unless instructed.\n\n`
+        : '') +
       `Discover a working SourceConfig. Probe the site, verify events are found, then call report_success.`,
   }]
 
@@ -688,30 +694,41 @@ export async function POST(req: NextRequest) {
     const log = (text: string, level?: 'normal' | 'muted' | 'success' | 'error') =>
       send({ type: 'text', text, level })
 
-    // If the admin provided a specific events page URL, skip AI entirely
-    if (eventsPageUrl?.trim()) {
-      log(`Admin-provided events page URL: ${eventsPageUrl.trim()}`, 'muted')
-      log('Skipping AI discovery — saving playwright-render config directly…', 'muted')
-      const cfg = { type: 'playwright-render', pageUrl: eventsPageUrl.trim() }
-      try {
-        await saveConfig(cfg)
-        log('  brewery_crawler_configs upserted ✓', 'success')
-      } catch (e) {
-        log(`  Config save failed: ${String(e)}`, 'error')
+    const eventsUrl = eventsPageUrl?.trim()
+    if (eventsUrl) {
+      log(`Admin-provided events page URL: ${eventsUrl} — trying API/feed discovery first`, 'muted')
+    }
+
+    // Wrap send to auto-fallback to playwright-render when the agent fails
+    // and the admin provided a known-good events page URL.
+    const agentSend = (e: DiscoverEvent) => {
+      if (e.type === 'discovery_failed' && eventsUrl) {
+        log('Agent found no machine-readable source — falling back to playwright-render with admin URL', 'muted')
+        const cfg = { type: 'playwright-render', pageUrl: eventsUrl }
+        saveConfig(cfg)
+          .then(() => log('  brewery_crawler_configs upserted ✓', 'success'))
+          .catch(err => log(`  Config save failed: ${String(err)}`, 'error'))
+        ;(send as (e: DiscoverEvent) => void)({
+          type: 'config_found',
+          config: cfg,
+          eventsFound: 0,
+          sampleTitles: [],
+          notes: 'playwright-render fallback — agent found no API/feed source',
+        })
+      } else {
+        ;(send as (e: DiscoverEvent) => void)(e)
       }
-      ;(send as (e: DiscoverEvent) => void)({ type: 'config_found', config: cfg, eventsFound: 0, sampleTitles: [], notes: 'Admin-provided events page URL — using playwright-render' })
-      send({ type: 'done', eventsAdded: 0, trucksAdded: 0, skipped: 0 })
-      return
     }
 
     await runDiscoveryAgent(
       breweryId,
       breweryName ?? 'Unknown Brewery',
-      websiteUrl,
+      eventsUrl ?? websiteUrl,
       anthropic,
-      send as (e: DiscoverEvent) => void,
+      agentSend,
       lookupBrewery,
       saveConfig,
+      eventsUrl,
     )
     send({ type: 'done', eventsAdded: 0, trucksAdded: 0, skipped: 0 })
   })
