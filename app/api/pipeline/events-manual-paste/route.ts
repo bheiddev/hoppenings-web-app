@@ -43,18 +43,20 @@ export async function POST(req: NextRequest) {
     log('Parsing pasted text with Claude…', 'muted')
 
     const prompt =
-      `Today's date is ${today}. The following text was copy-pasted from a brewery's event calendar.\n` +
+      `Today's date is ${today}. The following text was copy-pasted from a brewery's event calendar (possibly from an admin UI).\n` +
       `Extract every upcoming event (on or after today) and return a JSON array.\n\n` +
+      `IMPORTANT — merging rules:\n` +
+      `- Ignore UI chrome: words like "Edit", "Delete", "Weekly", "One Time", "Recurring" are not event titles.\n` +
+      `- If two entries share the same date and one is clearly a tagline/description of the other (e.g. a full sentence about the same event), merge them into ONE event: use the short, formal name as title and the descriptive text as description.\n` +
+      `- If the same event title appears on the same date as both "Weekly" and "One Time" recurrence, include it only once.\n\n` +
       `For each event return:\n` +
-      `  title: string — exact event title as shown, no paraphrasing or changes\n` +
+      `  title: string — short, formal event name (not a sentence description)\n` +
       `  date: "YYYY-MM-DD" — full date (use today's year unless a different year is clearly shown)\n` +
       `  start_time: "HH:MM:SS" or null — convert to 24-hour format\n` +
-      `  end_time: "HH:MM:SS" or null — if an end time is shown, include it\n` +
-      `  cost: number — the lowest listed admission price in dollars (e.g. if "$60 / $40 for students" use 40); 0 only if explicitly free or no price is mentioned at all\n` +
-      `  description: string or null — copy the original event description text as-is, preserving all details. If a registration URL or ticket link appears anywhere in the text, append it on a new line at the end of the description.\n` +
+      `  end_time: "HH:MM:SS" or null — include if shown\n` +
+      `  cost: number — the lowest listed admission price in dollars; 0 only if explicitly free or no price mentioned\n` +
+      `  description: string or null — copy the original description text as-is. Append any registration URL on a new line at the end.\n` +
       `  kind: "truck" if this is a food truck visit, otherwise "event"\n\n` +
-      `If a food truck name is listed, set kind="truck" and use the truck name as the title.\n` +
-      `De-duplicate: if the same event appears multiple times, include it only once.\n` +
       `Return a raw JSON array only — no markdown, no explanation. If nothing found, return [].\n\n` +
       `TEXT:\n${text.slice(0, 20_000)}`
 
