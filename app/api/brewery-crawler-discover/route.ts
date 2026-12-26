@@ -642,8 +642,8 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: 'ANTHROPIC_API_KEY not configured' }, { status: 500 })
   }
 
-  const { breweryId, breweryName, websiteUrl } =
-    (await req.json()) as { breweryId?: string; breweryName?: string; websiteUrl?: string }
+  const { breweryId, breweryName, websiteUrl, eventsPageUrl } =
+    (await req.json()) as { breweryId?: string; breweryName?: string; websiteUrl?: string; eventsPageUrl?: string }
 
   if (!breweryId?.trim()) return Response.json({ error: 'breweryId required' }, { status: 400 })
   if (!websiteUrl?.trim()) return Response.json({ error: 'websiteUrl required' }, { status: 400 })
@@ -685,6 +685,25 @@ export async function POST(req: NextRequest) {
   }
 
   return makeEventStream(async (send) => {
+    const log = (text: string, level?: 'normal' | 'muted' | 'success' | 'error') =>
+      send({ type: 'text', text, level })
+
+    // If the admin provided a specific events page URL, skip AI entirely
+    if (eventsPageUrl?.trim()) {
+      log(`Admin-provided events page URL: ${eventsPageUrl.trim()}`, 'muted')
+      log('Skipping AI discovery — saving playwright-render config directly…', 'muted')
+      const cfg = { type: 'playwright-render', pageUrl: eventsPageUrl.trim() }
+      try {
+        await saveConfig(cfg)
+        log('  brewery_crawler_configs upserted ✓', 'success')
+      } catch (e) {
+        log(`  Config save failed: ${String(e)}`, 'error')
+      }
+      ;(send as (e: DiscoverEvent) => void)({ type: 'config_found', config: cfg, eventsFound: 0, sampleTitles: [], notes: 'Admin-provided events page URL — using playwright-render' })
+      send({ type: 'done', eventsAdded: 0, trucksAdded: 0, skipped: 0 })
+      return
+    }
+
     await runDiscoveryAgent(
       breweryId,
       breweryName ?? 'Unknown Brewery',

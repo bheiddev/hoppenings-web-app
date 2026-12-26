@@ -206,6 +206,7 @@ function PipelineRow({
   const [logs, setLogs] = useState<LogLine[]>([])
   const [runningStage, setRunningStage] = useState<StageId | null>(null)
   const [discoveredConfig, setDiscoveredConfig] = useState<unknown | null>(null)
+  const [eventsPageUrl, setEventsPageUrl] = useState('')
   const nextId = useRef(0)
 
   const addLog = useCallback((event: SyncEvent) => {
@@ -326,6 +327,26 @@ function PipelineRow({
       <p className="text-[11px] font-semibold uppercase tracking-widest" style={{ color: Colors.textMuted }}>
         {label}
       </p>
+      {configType === 'events' && (
+        <div className="flex items-center gap-2 mb-1">
+          <label className="text-[11px] shrink-0" style={{ color: Colors.textMuted }}>
+            Events page URL
+          </label>
+          <input
+            type="url"
+            value={eventsPageUrl}
+            onChange={e => setEventsPageUrl(e.target.value)}
+            placeholder="https://brewery.com/events  (overrides AI discovery)"
+            className="flex-1 text-[11px] rounded border px-2 py-0.5 min-w-0"
+            style={{
+              borderColor: Colors.dividerLight,
+              backgroundColor: Colors.surface,
+              color: Colors.textDark,
+              fontFamily: 'var(--font-be-vietnam-pro)',
+            }}
+          />
+        </div>
+      )}
       <div className="flex flex-wrap items-start gap-2">
         <StageNode
           num={1} label="Discover"
@@ -333,7 +354,12 @@ function PipelineRow({
           lastAt={config?.last_synced_at ?? null}
           disabled={!websiteUrl || anyRunning}
           disabledReason={!websiteUrl ? 'No website URL set for this brewery' : undefined}
-          onRun={() => runStream('discover', discoverRoute, { breweryId, breweryName, websiteUrl: websiteUrl! })}
+          onRun={() => runStream('discover', discoverRoute, {
+            breweryId,
+            breweryName,
+            websiteUrl: websiteUrl!,
+            ...(eventsPageUrl.trim() ? { eventsPageUrl: eventsPageUrl.trim() } : {}),
+          })}
         />
         <Arrow />
         <StageNode

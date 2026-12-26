@@ -96,8 +96,7 @@ export async function fetchPlaywrightRender(
       } catch { /* selector may not appear — continue anyway */ }
     }
 
-    // Try named selectors first; fall back to scrolling to the bottom of the page
-    // so the events section (typically at the footer on GoDaddy sites) is visible
+    // Try named CSS selectors to scroll to the events section
     let scrolled = false
     for (const sel of CALENDAR_SELECTORS) {
       try {
@@ -110,15 +109,28 @@ export async function fetchPlaywrightRender(
         }
       } catch { /* try next */ }
     }
+
+    // Fall back: find any heading whose text contains "events" and scroll to it
     if (!scrolled) {
-      // Scroll to bottom so paginated event lists are in view
+      try {
+        const heading = page.getByRole('heading', { name: /events/i }).last()
+        if (await heading.count() > 0) {
+          await heading.scrollIntoViewIfNeeded()
+          const text = await heading.textContent()
+          log(`  Scrolled to heading "${text?.trim()}"`, 'muted')
+          scrolled = true
+        }
+      } catch { /* ignore */ }
+    }
+
+    if (!scrolled) {
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
-      log('  Scrolled to page bottom', 'muted')
+      log('  No events heading found — scrolled to page bottom', 'muted')
     }
 
     await page.waitForTimeout(1_000)
 
-    // Click "More Events" / "More Events ›" pagination links (GoDaddy events widget)
+    // Click "More Events" pagination links (GoDaddy events widget)
     let moreClicks = 0
     for (let i = 0; i < 5; i++) {
       try {
@@ -126,20 +138,25 @@ export async function fetchPlaywrightRender(
         if (!await moreLink.isVisible()) break
         await moreLink.click()
         await page.waitForTimeout(2_000)
-        // Scroll back to bottom after each page loads
-        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
         moreClicks++
         log(`  Clicked "More Events" (page ${moreClicks + 1})`, 'muted')
       } catch { break }
     }
 
-    // Give events a moment to finish rendering
-    await page.waitForTimeout(500)
+    // After pagination, re-scroll to the events section so it's centred in the viewport
+    if (moreClicks > 0) {
+      try {
+        const heading = page.getByRole('heading', { name: /events/i }).last()
+        if (await heading.count() > 0) await heading.scrollIntoViewIfNeeded()
+      } catch { /* ignore */ }
+      await page.waitForTimeout(500)
+    }
 
-    // Full-page screenshot captures all loaded events regardless of scroll position
-    const buf = await page.screenshot({ type: 'jpeg', quality: 80, fullPage: true })
+    // Viewport screenshot (not fullPage) — gives Claude a focused, full-resolution
+    // view of the events section rather than a tiny slice of a very tall page
+    const buf = await page.screenshot({ type: 'jpeg', quality: 85 })
     screenshotBase64 = buf.toString('base64')
-    log(`  Screenshot: ${Math.round(buf.length / 1024)} KB`, 'muted')
+    log(`  Screenshot: ${Math.round(buf.length / 1024)} KB (viewport)`, 'muted')
   } finally {
     await browser.close()
   }
