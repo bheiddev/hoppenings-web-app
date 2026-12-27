@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useRef, useEffect, useCallback } from 'react'
+import { createPortal } from 'react-dom'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
   ComposableMap,
@@ -25,16 +27,7 @@ export type RegionPin = {
   spotlightEvent: string | null
 }
 
-function localTimeStr(timezone: string): string {
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone,
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-    timeZoneName: 'short',
-  }).format(new Date())
-}
-
+// ─── Projected pin positions (SVG coords → screen coords) ─────────────────────
 
 type ProjectionData = {
   mapWidth: number
@@ -42,142 +35,156 @@ type ProjectionData = {
   projected: { slug: string; x: number; y: number }[]
 }
 
-// ─── Tooltip overlay ─────────────────────────────────────────────────────────
+// ─── Portal tooltip (position: fixed, escapes SVG context) ───────────────────
 
-function HoverTooltip({ pin }: { pin: RegionPin | null }) {
-  const [timeStr, setTimeStr] = useState('')
+function PinTooltip({
+  pin,
+  projectionData,
+  containerRef,
+}: {
+  pin: RegionPin | null
+  projectionData: ProjectionData | null
+  containerRef: React.RefObject<HTMLDivElement | null>
+}) {
+  const tooltipRef = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<{ x: number; y: number; above: boolean } | null>(null)
 
   useEffect(() => {
-    if (!pin) return
-    setTimeStr(localTimeStr(pin.timezone))
-    const id = setInterval(() => setTimeStr(localTimeStr(pin.timezone)), 15_000)
-    return () => clearInterval(id)
-  }, [pin?.slug, pin?.timezone])
+    if (!pin || !projectionData || !containerRef.current) {
+      setPos(null)
+      return
+    }
+    const pinData = projectionData.projected.find(p => p.slug === pin.slug)
+    if (!pinData) { setPos(null); return }
 
-  const visible = !!pin
+    const rect = containerRef.current.getBoundingClientRect()
+    const screenX = rect.left + (pinData.x / projectionData.mapWidth) * rect.width
+    const screenY = rect.top + (pinData.y / projectionData.mapHeight) * rect.height
 
-  return (
+    const tooltipH = tooltipRef.current?.offsetHeight ?? 120
+    const above = screenY - tooltipH - 20 >= 8
+
+    setPos({ x: screenX, y: screenY, above })
+  })
+
+  if (!pin || !pos || typeof document === 'undefined') return null
+
+  const tooltipWidth = 260
+  const leftEdge = pos.x - tooltipWidth / 2
+  const clampedLeft = Math.max(8, Math.min(leftEdge, window.innerWidth - tooltipWidth - 8))
+  const top = pos.above ? pos.y - (tooltipRef.current?.offsetHeight ?? 120) - 16 : pos.y + 20
+
+  const eventLine: string[] = []
+  if (pin.eventCount > 0) eventLine.push(`${pin.eventCount} ${pin.eventCount === 1 ? 'event' : 'events'}`)
+  if (pin.releaseCount > 0) eventLine.push(`${pin.releaseCount} ${pin.releaseCount === 1 ? 'release' : 'releases'}`)
+  if (pin.happyHourCount > 0) eventLine.push(`${pin.happyHourCount} happy ${pin.happyHourCount === 1 ? 'hour' : 'hours'}`)
+
+  return createPortal(
     <div
+      ref={tooltipRef}
       style={{
-        position: 'absolute',
-        top: 24,
-        left: 24,
-        maxWidth: 'min(500px, 68%)',
+        position: 'fixed',
+        left: clampedLeft,
+        top,
+        width: tooltipWidth,
         pointerEvents: 'none',
-        opacity: visible ? 1 : 0,
-        transform: visible ? 'translateY(0)' : 'translateY(-10px)',
-        transition: 'opacity 0.22s ease, transform 0.22s ease',
-        zIndex: 20,
+        zIndex: 9999,
+        transition: 'opacity 0.18s ease',
       }}
     >
-      {/* Card */}
       <div
         style={{
-          backgroundColor: 'rgba(36, 10, 0, 0.96)',
+          backgroundColor: 'rgba(28, 8, 0, 0.97)',
           borderRadius: 10,
-          border: '1px solid rgba(248,199,1,0.3)',
+          border: '1px solid rgba(248,199,1,0.35)',
           overflow: 'hidden',
-          boxShadow: '0 12px 40px rgba(0,0,0,0.6)',
+          boxShadow: '0 12px 40px rgba(0,0,0,0.65)',
         }}
       >
-        {/* Gold top bar */}
         <div style={{ height: 3, backgroundColor: Colors.accent }} />
-
-        <div style={{ padding: '18px 26px 22px' }}>
-          {/* Region | time */}
+        <div style={{ padding: '14px 20px 16px' }}>
+          {/* City name */}
           <div
             style={{
-              color: 'rgba(249,247,242,0.9)',
+              color: 'rgba(249,247,242,0.95)',
               fontFamily: 'var(--font-fjalla-one), sans-serif',
-              fontSize: 'clamp(13px, 1.6vw, 20px)',
+              fontSize: 'clamp(14px, 1.5vw, 18px)',
               letterSpacing: '0.07em',
-              lineHeight: 1.25,
-              marginBottom: 8,
-              whiteSpace: 'nowrap',
+              lineHeight: 1.2,
+              marginBottom: 6,
             }}
           >
-            {pin?.name.toUpperCase()}{timeStr ? ` | ${timeStr}` : ''}
+            {pin.name.toUpperCase()}
           </div>
+
+          {/* Events / releases / happy hours */}
+          {eventLine.length > 0 && (
+            <div
+              style={{
+                color: Colors.accent,
+                fontFamily: 'var(--font-fjalla-one), sans-serif',
+                fontSize: 'clamp(12px, 1.3vw, 15px)',
+                lineHeight: 1.4,
+                marginBottom: 4,
+              }}
+            >
+              {eventLine.join(' · ')}
+            </div>
+          )}
 
           {/* Brewery count */}
           <div
             style={{
-              color: Colors.accent,
-              fontFamily: 'var(--font-fjalla-one), sans-serif',
-              fontSize: 'clamp(20px, 2.6vw, 32px)',
-              lineHeight: 1.15,
-              marginBottom: 10,
+              color: 'rgba(249,247,242,0.5)',
+              fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
+              fontSize: 'clamp(11px, 1.1vw, 13px)',
+              lineHeight: 1.4,
             }}
           >
-            {pin?.breweryCount ?? ''} {pin?.breweryCount === 1 ? 'brewery' : 'breweries'}
+            {pin.breweryCount} {pin.breweryCount === 1 ? 'brewery' : 'breweries'}
           </div>
 
-          {/* Event count */}
-          {pin && pin.eventCount > 0 && (
+          {/* Spotlight event */}
+          {pin.spotlightEvent && (
             <div
               style={{
                 color: 'rgba(249,247,242,0.65)',
                 fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
-                fontSize: 'clamp(12px, 1.4vw, 17px)',
+                fontSize: 'clamp(10px, 1vw, 12px)',
                 lineHeight: 1.4,
-              }}
-            >
-              {pin.eventCount} {pin.eventCount === 1 ? 'event' : 'events'} in the next few days
-              {pin.happyHourCount > 0 && ` · ${pin.happyHourCount} happy ${pin.happyHourCount === 1 ? 'hour' : 'hours'}`}
-              {pin.releaseCount > 0 && ` · ${pin.releaseCount} ${pin.releaseCount === 1 ? 'release' : 'releases'}`}
-            </div>
-          )}
-
-          {/* Spotlight event */}
-          {pin?.spotlightEvent && (
-            <div
-              style={{
-                color: Colors.accent,
-                fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
-                fontSize: 'clamp(11px, 1.3vw, 15px)',
-                lineHeight: 1.4,
-                marginTop: 6,
+                marginTop: 5,
                 fontStyle: 'italic',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
               }}
             >
-              including {pin.spotlightEvent}
+              Up next: {pin.spotlightEvent}
             </div>
           )}
         </div>
       </div>
-
-      {/* Downward caret */}
-      <div
-        style={{
-          width: 0,
-          height: 0,
-          borderLeft: '9px solid transparent',
-          borderRight: '9px solid transparent',
-          borderTop: '11px solid rgba(36, 10, 0, 0.96)',
-          marginLeft: 44,
-        }}
-      />
-    </div>
+    </div>,
+    document.body,
   )
 }
 
 // ─── Pin layer (inside ComposableMap for useMapContext) ───────────────────────
 
+// Pins whose label renders to the left of the dot
+const LABEL_LEFT = new Set([
+  'boulder', 'loveland', 'longmont', 'golden',
+  'grand-junction', 'summit-county', 'vail', 'aspen', 'steamboat-springs',
+  'palisade',
+])
+
 function PinLayer({
   pins,
-  hoveredSlug,
   loadingSlug,
-  isDragging,
-  onHover,
-  onNavigate,
   onProjectionReady,
 }: {
   pins: RegionPin[]
-  hoveredSlug: string | null
   loadingSlug: string | null
-  isDragging: boolean
-  onHover: (slug: string | null) => void
-  onNavigate: (slug: string) => void
   onProjectionReady: (data: ProjectionData) => void
 }) {
   const { projection, width, height } = useMapContext()
@@ -188,7 +195,7 @@ function PinLayer({
     return [{ pin, x: coords[0], y: coords[1] }]
   })
 
-  // Report projection data upward once pins are projected
+  // Report projection data upward once
   const reportedRef = useRef(false)
   useEffect(() => {
     if (projected.length > 0 && !reportedRef.current) {
@@ -204,8 +211,8 @@ function PinLayer({
   return (
     <g>
       {projected.map(({ pin, x, y }) => {
-        const isHovered = pin.slug === hoveredSlug
         const isLoading = pin.slug === loadingSlug
+        const labelLeft = LABEL_LEFT.has(pin.slug)
 
         if (isLoading) {
           return (
@@ -214,7 +221,7 @@ function PinLayer({
               <circle
                 cx={x} cy={y} r={7}
                 fill="none"
-                stroke={Colors.primaryDark}
+                stroke={Colors.accent}
                 strokeWidth={2.5}
                 strokeDasharray="21 23"
                 strokeLinecap="round"
@@ -231,75 +238,160 @@ function PinLayer({
           )
         }
 
+        const shortName = pin.name.split(',')[0]
+        const textAnchor = labelLeft ? 'end' : 'start'
+        const textX = labelLeft ? x - 9 : x + 9
+
         return (
-          <circle
-            key={pin.slug}
-            cx={x}
-            cy={y}
-            r={isHovered ? 10 : 5}
-            fill={Colors.primaryDark}
-            stroke={Colors.accent}
-            strokeWidth={isHovered ? 3 : 1.5}
-            style={{
-              cursor: isDragging ? 'grabbing' : 'pointer',
-              transition: 'r 0.2s ease, stroke-width 0.2s ease',
-            }}
-            onMouseEnter={() => { if (!isDragging) onHover(pin.slug) }}
-            onMouseLeave={() => onHover(null)}
-            onClick={() => { if (!isDragging) onNavigate(pin.slug) }}
-          />
+          <g key={pin.slug} style={{ pointerEvents: 'none' }}>
+            <circle
+              cx={x} cy={y} r={4}
+              fill={Colors.primaryDark}
+              stroke={Colors.accent}
+              strokeWidth={1.5}
+            />
+            <text
+              x={textX} y={y + 1}
+              textAnchor={textAnchor}
+              dominantBaseline="middle"
+              style={{
+                fill: 'rgba(249,247,242,0.82)',
+                fontSize: '7.5px',
+                fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
+                letterSpacing: '0.03em',
+                pointerEvents: 'none',
+                userSelect: 'none',
+              }}
+            >
+              {shortName}
+            </text>
+          </g>
         )
       })}
     </g>
   )
 }
 
+// ─── Invisible hit-area overlay (HTML links, hover sync) ──────────────────────
+
+function PinHitAreas({
+  pins,
+  projectionData,
+  containerRef,
+  hoveredSlug,
+  loadingSlug,
+  onHoverChange,
+  onNavigate,
+}: {
+  pins: RegionPin[]
+  projectionData: ProjectionData | null
+  containerRef: React.RefObject<HTMLDivElement | null>
+  hoveredSlug: string | null
+  loadingSlug: string | null
+  onHoverChange: (slug: string | null) => void
+  onNavigate: (slug: string) => void
+}) {
+  const [containerRect, setContainerRect] = useState<DOMRect | null>(null)
+
+  useEffect(() => {
+    if (!containerRef.current) return
+    const obs = new ResizeObserver(() => {
+      setContainerRect(containerRef.current?.getBoundingClientRect() ?? null)
+    })
+    obs.observe(containerRef.current)
+    setContainerRect(containerRef.current.getBoundingClientRect())
+    return () => obs.disconnect()
+  }, [containerRef])
+
+  if (!projectionData || !containerRect) return null
+
+  return (
+    <>
+      {projectionData.projected.map(({ slug, x, y }) => {
+        const pin = pins.find(p => p.slug === slug)
+        if (!pin) return null
+
+        const screenX = containerRect.left + (x / projectionData.mapWidth) * containerRect.width
+        const screenY = containerRect.top + (y / projectionData.mapHeight) * containerRect.height
+        const HIT = 22
+
+        const isHovered = slug === hoveredSlug
+        const isLoading = slug === loadingSlug
+
+        return (
+          <Link
+            key={slug}
+            href={`/${slug}`}
+            aria-label={`${pin.name} — ${pin.breweryCount} ${pin.breweryCount === 1 ? 'brewery' : 'breweries'}`}
+            onClick={(e) => {
+              e.preventDefault()
+              if (!isLoading) onNavigate(slug)
+            }}
+            onMouseEnter={() => onHoverChange(slug)}
+            onMouseLeave={() => onHoverChange(null)}
+            onFocus={() => onHoverChange(slug)}
+            onBlur={() => onHoverChange(null)}
+            style={{
+              position: 'fixed',
+              left: screenX - HIT,
+              top: screenY - HIT,
+              width: HIT * 2,
+              height: HIT * 2,
+              borderRadius: '50%',
+              cursor: isLoading ? 'wait' : 'pointer',
+              // Visible ring on hover/focus for accessibility
+              outline: isHovered ? `2px solid ${Colors.accent}` : 'none',
+              outlineOffset: 4,
+              zIndex: 10,
+            }}
+          />
+        )
+      })}
+    </>
+  )
+}
+
 // ─── Main map component ───────────────────────────────────────────────────────
 
-function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
-  const [hoveredSlug, setHoveredSlug] = useState<string | null>(null)
+function RegionUSMapInner({
+  pins,
+  hoveredSlug,
+  onHoverChange,
+}: {
+  pins: RegionPin[]
+  hoveredSlug: string | null
+  onHoverChange: (slug: string | null) => void
+}) {
   const [loadingSlug, setLoadingSlug] = useState<string | null>(null)
+  const [projectionData, setProjectionData] = useState<ProjectionData | null>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
   const router = useRouter()
 
-  const handleHover = useCallback((slug: string | null) => {
-    setHoveredSlug(slug)
-  }, [])
-
-  function handleNavigate(slug: string) {
+  const handleNavigate = useCallback((slug: string) => {
     setLoadingSlug(slug)
     router.push(`/${slug}`)
-  }
+  }, [router])
 
   const hoveredPin = hoveredSlug ? (pins.find(p => p.slug === hoveredSlug) ?? null) : null
 
   return (
     <div
-      style={{
-        position: 'relative',
-        width: '100%',
-        height: '100%',
-        cursor: hoveredSlug ? 'pointer' : 'default',
-      }}
+      ref={containerRef}
+      style={{ position: 'relative', width: '100%', height: '100%' }}
     >
-      {/* HTML tooltip overlay */}
-      <HoverTooltip pin={hoveredPin} />
-
       <ComposableMap
         projection="geoMercator"
         projectionConfig={{ center: [-105.55, 39.0], scale: 5500 }}
         style={{ width: '100%', height: '100%' }}
       >
         <defs>
-          {/* Diagonal hatch lines — cartographic engraving texture */}
           <pattern id="co-hatch" patternUnits="userSpaceOnUse" width="10" height="10" patternTransform="rotate(45 0 0)">
-            <line x1="0" y1="0" x2="0" y2="10" stroke="rgba(85,45,8,0.11)" strokeWidth="1.2" />
+            <line x1="0" y1="0" x2="0" y2="10" stroke="rgba(85,45,8,0.05)" strokeWidth="1.2" />
           </pattern>
-          {/* Hand-drawn border — displaces only the stroke pixels */}
           <filter id="co-rough" x="-8%" y="-8%" width="116%" height="116%">
             <feTurbulence type="turbulence" baseFrequency="0.012" numOctaves="3" seed="8" result="noise" />
             <feDisplacementMap in="SourceGraphic" in2="noise" scale="4" xChannelSelector="R" yChannelSelector="G" />
           </filter>
-          {/* Warm sepia drop shadow behind Colorado */}
           <filter id="co-shadow" x="-15%" y="-15%" width="130%" height="130%">
             <feDropShadow dx="6" dy="9" stdDeviation="10" floodColor="rgba(25,8,0,0.55)" floodOpacity="1" />
           </filter>
@@ -310,22 +402,18 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
             const co = geographies.find(geo => geo.properties?.name === 'Colorado')
             return (
               <>
-                {/* Colorado: drop shadow (behind fill) */}
                 {co && (
-                  <Geography geography={co} fill="#B8AA98" stroke="none"
+                  <Geography geography={co} fill="#D8CEBC" stroke="none"
                     filter="url(#co-shadow)" style={{ outline: 'none', pointerEvents: 'none' }} />
                 )}
-                {/* Colorado: parchment base fill */}
                 {co && (
-                  <Geography geography={co} fill="#B8AA98" stroke="none"
+                  <Geography geography={co} fill="#D8CEBC" stroke="none"
                     style={{ outline: 'none', pointerEvents: 'none' }} />
                 )}
-                {/* Colorado: hatch texture overlay */}
                 {co && (
                   <Geography geography={co} fill="url(#co-hatch)" stroke="none"
                     style={{ outline: 'none', pointerEvents: 'none' }} />
                 )}
-                {/* Colorado: rough hand-drawn border (stroke only, fill transparent) */}
                 {co && (
                   <Geography geography={co} fill="none" stroke="#5C3212" strokeWidth={2.5}
                     filter="url(#co-rough)" style={{ outline: 'none', pointerEvents: 'none' }} />
@@ -335,18 +423,18 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
           }}
         </Geographies>
 
-        {/* State label — wide-tracked, old-map cartography style with stroke outline */}
+        {/* COLORADO label — lower-left, away from pins */}
         <text
-          x="50%" y="52%"
+          x="20%" y="77%"
           textAnchor="middle"
           dominantBaseline="middle"
           style={{
-            fill: 'rgba(55,25,5,0.45)',
-            stroke: 'rgba(184,170,152,0.7)',
+            fill: 'rgba(55,25,5,0.4)',
+            stroke: 'rgba(216,206,188,0.65)',
             strokeWidth: '6px',
             paintOrder: 'stroke',
             fontFamily: 'var(--font-fjalla-one), serif',
-            fontSize: '34px',
+            fontSize: '28px',
             letterSpacing: '0.45em',
             pointerEvents: 'none',
             userSelect: 'none',
@@ -357,15 +445,30 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
 
         <PinLayer
           pins={pins}
-          hoveredSlug={hoveredSlug}
           loadingSlug={loadingSlug}
-          isDragging={false}
-          onHover={handleHover}
-          onNavigate={handleNavigate}
-          onProjectionReady={() => {}}
+          onProjectionReady={setProjectionData}
         />
       </ComposableMap>
 
+      {/* HTML hit areas — outside SVG, position: fixed */}
+      {projectionData && (
+        <PinHitAreas
+          pins={pins}
+          projectionData={projectionData}
+          containerRef={containerRef}
+          hoveredSlug={hoveredSlug}
+          loadingSlug={loadingSlug}
+          onHoverChange={onHoverChange}
+          onNavigate={handleNavigate}
+        />
+      )}
+
+      {/* Portal tooltip */}
+      <PinTooltip
+        pin={hoveredPin}
+        projectionData={projectionData}
+        containerRef={containerRef}
+      />
     </div>
   )
 }
@@ -374,16 +477,28 @@ function RegionUSMapInner({ pins }: { pins: RegionPin[] }) {
 
 export function RegionMapClient({
   pins,
+  hoveredSlug = null,
+  onHoverChange,
   className = 'h-[320px] w-full lg:h-full',
 }: {
   pins: RegionPin[]
+  hoveredSlug?: string | null
+  onHoverChange?: (slug: string | null) => void
   className?: string
 }) {
+  const internalHovered = useState<string | null>(null)
+  const hovered = onHoverChange !== undefined ? hoveredSlug : internalHovered[0]
+  const setHovered = onHoverChange !== undefined ? onHoverChange : internalHovered[1]
+
   if (pins.length === 0) return null
 
   return (
     <div className={className}>
-      <RegionUSMapInner pins={pins} />
+      <RegionUSMapInner
+        pins={pins}
+        hoveredSlug={hovered}
+        onHoverChange={setHovered}
+      />
     </div>
   )
 }

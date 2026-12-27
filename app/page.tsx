@@ -1,7 +1,5 @@
 import type { Metadata } from 'next'
-import { RegionMapClient } from '@/components/RegionMapClient'
-import { AuthNavActions } from '@/components/AuthNavActions'
-import { Colors } from '@/lib/colors'
+import { RegionPageClient } from '@/components/RegionPageClient'
 import { supabase } from '@/lib/supabase'
 import { getAllBreweriesWithSlugs } from '@/lib/breweries'
 import {
@@ -125,46 +123,12 @@ export default async function Home() {
   }
 
   return (
-    <div
-      className="relative min-h-screen overflow-hidden"
-      style={{ backgroundColor: Colors.primaryDark }}
-    >
+    <>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(siteJsonLd) }}
       />
-
-      {/* Map — slightly inset so it doesn't bleed to every edge */}
-      <div
-        className="absolute inset-[5%] overflow-hidden rounded-lg"
-      >
-        <RegionMapClient pins={regionPins} className="h-full w-full" />
-      </div>
-
-      {/* Header — title on the left, auth on the right */}
-      <header className="absolute inset-x-0 top-0 z-20">
-        <div className="flex h-16 items-center justify-between px-6 sm:px-10 lg:px-12">
-          <div className="flex items-baseline gap-3">
-            <h1
-              className="font-bold uppercase leading-none tracking-wide text-[clamp(1.5rem,4vw,2.5rem)]"
-              style={{ color: Colors.textOnDark, fontFamily: 'var(--font-fjalla-one)' }}
-            >
-              Hoppenings
-            </h1>
-          </div>
-          <AuthNavActions />
-        </div>
-      </header>
-
-      {/* Subtitle overlay — bottom-left */}
-      <div className="absolute bottom-10 left-6 z-10 sm:left-10 lg:px-12">
-        <p
-          className="max-w-xs text-sm leading-relaxed sm:text-base"
-          style={{ color: 'rgba(249,247,242,0.72)', fontFamily: 'var(--font-be-vietnam-pro)' }}
-        >
-          Select your region to see the breweries, events, and beer releases. Updated Daily.
-        </p>
-      </div>
-    </div>
+      <RegionPageClient pins={regionPins} />
+    </>
   )
 }

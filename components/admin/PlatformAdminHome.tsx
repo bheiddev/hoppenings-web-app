@@ -31,8 +31,21 @@ import type { SeoBreweryRef } from '@/lib/seoBreweryQueryMatches'
 const REGION_TAB_ORDER: { slug: string; label: string }[] = [
   // Colorado
   { slug: 'colorado-springs', label: 'Colorado Springs Content' },
-  { slug: 'boulder-longmont', label: 'Boulder & Longmont Content' },
+  { slug: 'boulder', label: 'Boulder Content' },
   { slug: 'fort-collins', label: 'Fort Collins Content' },
+  { slug: 'loveland', label: 'Loveland Content' },
+  { slug: 'greeley', label: 'Greeley Content' },
+  { slug: 'longmont', label: 'Longmont Content' },
+  { slug: 'golden', label: 'Golden Content' },
+  { slug: 'pueblo', label: 'Pueblo Content' },
+  { slug: 'summit-county', label: 'Summit County Content' },
+  { slug: 'vail', label: 'Vail Content' },
+  { slug: 'aspen', label: 'Aspen Content' },
+  { slug: 'steamboat-springs', label: 'Steamboat Springs Content' },
+  { slug: 'salida-poncha-springs', label: 'Salida Content' },
+  { slug: 'grand-junction', label: 'Grand Junction Content' },
+  { slug: 'palisade', label: 'Palisade Content' },
+  { slug: 'durango', label: 'Durango Content' },
   // Pacific Northwest
   { slug: 'portland-or', label: 'Portland, OR Content' },
   { slug: 'seattle', label: 'Seattle Content' },
