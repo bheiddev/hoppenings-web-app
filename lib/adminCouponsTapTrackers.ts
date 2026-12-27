@@ -104,6 +104,10 @@ export type CouponsTapTrackersSummary = {
   activeEnrollments: number
   /** Unique users with at least one pour_contest_run (any status). */
   uniqueUsersStarted: number
+  /** Active trackers with exactly 0 visits counted. */
+  trackersAt0Visits: number
+  /** Active trackers with exactly 1 visit counted. */
+  trackersAt1Visit: number
   /** Active trackers with exactly 2 visits counted. */
   trackersAt2Visits: number
   /** Active trackers with exactly 3 visits counted. */
@@ -188,6 +192,8 @@ const emptySummary = (): CouponsTapTrackersSummary => ({
   tapTrackersInProgress: 0,
   activeEnrollments: 0,
   uniqueUsersStarted: 0,
+  trackersAt0Visits: 0,
+  trackersAt1Visit: 0,
   trackersAt2Visits: 0,
   trackersAt3Visits: 0,
 })
@@ -390,6 +396,12 @@ export function sliceCouponsTapTrackersResult(
     }).length,
     activeEnrollments: enrollments.filter((e) => e.active).length,
     uniqueUsersStarted: new Set(tapTrackers.map((r) => r.userId).filter(Boolean)).size,
+    trackersAt0Visits: tapTrackers.filter(
+      (r) => r.status === 'active' && r.visitsCounted === 0
+    ).length,
+    trackersAt1Visit: tapTrackers.filter(
+      (r) => r.status === 'active' && r.visitsCounted === 1
+    ).length,
     trackersAt2Visits: tapTrackers.filter(
       (r) => r.status === 'active' && r.visitsCounted === 2
     ).length,
@@ -662,6 +674,12 @@ export async function getCouponsTapTrackersOverview(
     summary.uniqueUsersStarted = new Set(
       runs.map((r) => r.user_id as string).filter(Boolean)
     ).size
+    summary.trackersAt0Visits = runs.filter(
+      (r) => (r.status as string) === 'active' && Number(r.visits_counted) === 0
+    ).length
+    summary.trackersAt1Visit = runs.filter(
+      (r) => (r.status as string) === 'active' && Number(r.visits_counted) === 1
+    ).length
     summary.trackersAt2Visits = runs.filter(
       (r) => (r.status as string) === 'active' && Number(r.visits_counted) === 2
     ).length

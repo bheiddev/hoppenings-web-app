@@ -1027,6 +1027,16 @@ export function CouponsTapTrackersSection({
           hint="Unique users with any tap tracker"
         />
         <StatCard
+          label="At 0 visits"
+          value={summary.trackersAt0Visits.toLocaleString()}
+          hint="Active trackers with 0 visits"
+        />
+        <StatCard
+          label="At 1 visit"
+          value={summary.trackersAt1Visit.toLocaleString()}
+          hint="Active trackers with 1 visit"
+        />
+        <StatCard
           label="At 2 visits"
           value={summary.trackersAt2Visits.toLocaleString()}
           hint="Active trackers with 2 visits"
