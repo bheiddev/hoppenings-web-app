@@ -1,7 +1,9 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { RegionMapClient, type RegionPin } from '@/components/RegionMapClient'
+import { AuthNavActions } from '@/components/AuthNavActions'
 import { Colors } from '@/lib/colors'
 
 function HoverPanel({ pin }: { pin: RegionPin | null }) {
@@ -111,6 +113,21 @@ export function RegionPageClient({ pins }: { pins: RegionPin[] }) {
       className="relative min-h-screen overflow-hidden"
       style={{ backgroundColor: Colors.primaryDark }}
     >
+      {/* Header */}
+      <header className="absolute inset-x-0 top-0 z-20">
+        <div className="flex h-16 items-center justify-between px-6 sm:px-10 lg:px-12">
+          <Link href="/" style={{ textDecoration: 'none' }}>
+            <span
+              className="font-bold uppercase leading-none tracking-wide text-[clamp(1.4rem,3.5vw,2rem)]"
+              style={{ color: Colors.textOnDark, fontFamily: 'var(--font-fjalla-one)' }}
+            >
+              Hoppenings
+            </span>
+          </Link>
+          <AuthNavActions />
+        </div>
+      </header>
+
       {/* Map — slightly inset so it doesn't bleed to every edge */}
       <div className="absolute inset-[5%] overflow-hidden rounded-lg">
         <RegionMapClient
