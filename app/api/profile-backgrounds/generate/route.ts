@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
+import sharp from 'sharp'
 import { createClient } from '@supabase/supabase-js'
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
 
@@ -167,14 +168,16 @@ export async function POST(req: NextRequest) {
         const b64 = gen.data?.[0]?.b64_json
         if (!b64) { send({ type: 'error', message: 'No image returned from OpenAI' }); return }
 
-        const imgBuffer = Buffer.from(b64, 'base64')
+        const pngBuffer = Buffer.from(b64, 'base64')
+        send({ type: 'text', text: 'Converting to WebP…', level: 'muted' })
+        const imgBuffer = await sharp(pngBuffer).webp({ quality: 90 }).toBuffer()
         send({ type: 'text', text: 'Uploading to storage…', level: 'normal' })
 
         // 6. Upload to profile-backgrounds bucket
         const slug = prompt.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)
-        const filename = `ai-${slug}-${Date.now()}.png`
+        const filename = `ai-${slug}-${Date.now()}.webp`
         const { error: uploadErr } = await admin.storage.from(BUCKET).upload(filename, imgBuffer, {
-          contentType: 'image/png',
+          contentType: 'image/webp',
           upsert: false,
         })
         if (uploadErr) { send({ type: 'error', message: `Upload failed: ${uploadErr.message}` }); return }
