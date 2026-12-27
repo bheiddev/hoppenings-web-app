@@ -54,7 +54,7 @@ export function EventCard({ event, isFeatured = false }: EventCardProps) {
       
       {event.description && (
         <p 
-          className="text-sm mb-4 line-clamp-2" 
+          className="text-sm mb-4 line-clamp-6"
           style={{ 
             fontFamily: 'var(--font-be-vietnam-pro)',
             color: Colors.textSecondary
