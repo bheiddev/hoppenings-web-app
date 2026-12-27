@@ -158,10 +158,10 @@ export async function POST(req: NextRequest) {
 
         // 5. Generate with DALL-E 3
         const gen = await openai.images.generate({
-          model: 'dall-e-3',
+          model: 'gpt-image-2.6-flare' as 'dall-e-3',
           prompt: fullPrompt,
           n: 1,
-          size: '1792x1024',
+          size: '1792x1024' as never,
         })
 
         const imgUrl = gen.data?.[0]?.url
