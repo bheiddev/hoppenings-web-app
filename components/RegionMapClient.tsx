@@ -1,7 +1,6 @@
 'use client'
 
-import { useState, useRef, useEffect, useCallback } from 'react'
-import Link from 'next/link'
+import { useState, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   ComposableMap,
@@ -26,26 +25,22 @@ export type RegionPin = {
   spotlightEvent: string | null
 }
 
-// ─── Projected pin positions (SVG coords → screen coords) ─────────────────────
-
-type ProjectionData = {
-  mapWidth: number
-  mapHeight: number
-  projected: { slug: string; x: number; y: number }[]
-}
-
 // ─── Pin layer (inside ComposableMap for useMapContext) ───────────────────────
 
 function PinLayer({
   pins,
+  hoveredSlug,
   loadingSlug,
-  onProjectionReady,
+  onHoverChange,
+  onNavigate,
 }: {
   pins: RegionPin[]
+  hoveredSlug: string | null
   loadingSlug: string | null
-  onProjectionReady: (data: ProjectionData) => void
+  onHoverChange: (slug: string | null) => void
+  onNavigate: (slug: string) => void
 }) {
-  const { projection, width, height } = useMapContext()
+  const { projection } = useMapContext()
 
   const projected = pins.flatMap((pin) => {
     const coords = projection([pin.lng, pin.lat])
@@ -53,23 +48,11 @@ function PinLayer({
     return [{ pin, x: coords[0], y: coords[1] }]
   })
 
-  // Report projection data upward once
-  const reportedRef = useRef(false)
-  useEffect(() => {
-    if (projected.length > 0 && !reportedRef.current) {
-      reportedRef.current = true
-      onProjectionReady({
-        mapWidth: width,
-        mapHeight: height,
-        projected: projected.map(({ pin, x, y }) => ({ slug: pin.slug, x, y })),
-      })
-    }
-  })
-
   return (
     <g>
       {projected.map(({ pin, x, y }) => {
         const isLoading = pin.slug === loadingSlug
+        const isHovered = pin.slug === hoveredSlug
 
         if (isLoading) {
           return (
@@ -96,96 +79,27 @@ function PinLayer({
         }
 
         return (
-          <g key={pin.slug} style={{ pointerEvents: 'none' }}>
+          <g
+            key={pin.slug}
+            style={{ cursor: 'pointer' }}
+            onClick={() => onNavigate(pin.slug)}
+            onMouseEnter={() => onHoverChange(pin.slug)}
+            onMouseLeave={() => onHoverChange(null)}
+          >
+            {/* Invisible larger hit area centered on the dot */}
+            <circle cx={x} cy={y} r={12} fill="transparent" />
+            {/* Visible dot */}
             <circle
-              cx={x} cy={y} r={4}
-              fill={Colors.primaryDark}
+              cx={x} cy={y} r={isHovered ? 6 : 4}
+              fill={isHovered ? Colors.accent : Colors.primaryDark}
               stroke={Colors.accent}
               strokeWidth={1.5}
+              style={{ transition: 'r 0.12s ease, fill 0.12s ease' }}
             />
           </g>
         )
       })}
     </g>
-  )
-}
-
-// ─── Invisible hit-area overlay (HTML links, hover sync) ──────────────────────
-
-function PinHitAreas({
-  pins,
-  projectionData,
-  containerRef,
-  hoveredSlug,
-  loadingSlug,
-  onHoverChange,
-  onNavigate,
-}: {
-  pins: RegionPin[]
-  projectionData: ProjectionData | null
-  containerRef: React.RefObject<HTMLDivElement | null>
-  hoveredSlug: string | null
-  loadingSlug: string | null
-  onHoverChange: (slug: string | null) => void
-  onNavigate: (slug: string) => void
-}) {
-  const [containerRect, setContainerRect] = useState<DOMRect | null>(null)
-
-  useEffect(() => {
-    if (!containerRef.current) return
-    const obs = new ResizeObserver(() => {
-      setContainerRect(containerRef.current?.getBoundingClientRect() ?? null)
-    })
-    obs.observe(containerRef.current)
-    setContainerRect(containerRef.current.getBoundingClientRect())
-    return () => obs.disconnect()
-  }, [containerRef])
-
-  if (!projectionData || !containerRect) return null
-
-  return (
-    <>
-      {projectionData.projected.map(({ slug, x, y }) => {
-        const pin = pins.find(p => p.slug === slug)
-        if (!pin) return null
-
-        const screenX = containerRect.left + (x / projectionData.mapWidth) * containerRect.width
-        const screenY = containerRect.top + (y / projectionData.mapHeight) * containerRect.height
-        const HIT = 22
-
-        const isHovered = slug === hoveredSlug
-        const isLoading = slug === loadingSlug
-
-        return (
-          <Link
-            key={slug}
-            href={`/${slug}`}
-            aria-label={`${pin.name} — ${pin.breweryCount} ${pin.breweryCount === 1 ? 'brewery' : 'breweries'}`}
-            onClick={(e) => {
-              e.preventDefault()
-              if (!isLoading) onNavigate(slug)
-            }}
-            onMouseEnter={() => onHoverChange(slug)}
-            onMouseLeave={() => onHoverChange(null)}
-            onFocus={() => onHoverChange(slug)}
-            onBlur={() => onHoverChange(null)}
-            style={{
-              position: 'fixed',
-              left: screenX - HIT,
-              top: screenY - HIT,
-              width: HIT * 2,
-              height: HIT * 2,
-              borderRadius: '50%',
-              cursor: isLoading ? 'wait' : 'pointer',
-              // Visible ring on hover/focus for accessibility
-              outline: isHovered ? `2px solid ${Colors.accent}` : 'none',
-              outlineOffset: 4,
-              zIndex: 10,
-            }}
-          />
-        )
-      })}
-    </>
   )
 }
 
@@ -201,8 +115,6 @@ function RegionUSMapInner({
   onHoverChange: (slug: string | null) => void
 }) {
   const [loadingSlug, setLoadingSlug] = useState<string | null>(null)
-  const [projectionData, setProjectionData] = useState<ProjectionData | null>(null)
-  const containerRef = useRef<HTMLDivElement>(null)
   const router = useRouter()
 
   const handleNavigate = useCallback((slug: string) => {
@@ -211,10 +123,7 @@ function RegionUSMapInner({
   }, [router])
 
   return (
-    <div
-      ref={containerRef}
-      style={{ position: 'relative', width: '100%', height: '100%' }}
-    >
+    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
       <ComposableMap
         projection="geoMercator"
         projectionConfig={{ center: [-105.55, 39.0], scale: 5500 }}
@@ -281,24 +190,12 @@ function RegionUSMapInner({
 
         <PinLayer
           pins={pins}
-          loadingSlug={loadingSlug}
-          onProjectionReady={setProjectionData}
-        />
-      </ComposableMap>
-
-      {/* HTML hit areas — outside SVG, position: fixed */}
-      {projectionData && (
-        <PinHitAreas
-          pins={pins}
-          projectionData={projectionData}
-          containerRef={containerRef}
           hoveredSlug={hoveredSlug}
           loadingSlug={loadingSlug}
           onHoverChange={onHoverChange}
           onNavigate={handleNavigate}
         />
-      )}
-
+      </ComposableMap>
     </div>
   )
 }

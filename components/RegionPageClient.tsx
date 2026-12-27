@@ -1,12 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import Link from 'next/link'
 import { RegionMapClient, type RegionPin } from '@/components/RegionMapClient'
-import { AuthNavActions } from '@/components/AuthNavActions'
 import { Colors } from '@/lib/colors'
-
-const APP_STORE_URL = 'https://apps.apple.com/us/app/hoppenings/id6749239343'
 
 function HoverPanel({ pin }: { pin: RegionPin | null }) {
   return (
@@ -124,42 +120,6 @@ export function RegionPageClient({ pins }: { pins: RegionPin[] }) {
           className="h-full w-full"
         />
       </div>
-
-      {/* Header — title on the left, auth + app button on the right */}
-      <header className="absolute inset-x-0 top-0 z-20">
-        <div className="flex h-16 items-center justify-between px-6 sm:px-10 lg:px-12">
-          <Link
-            href="/"
-            className="flex items-baseline gap-3 no-underline"
-            style={{ textDecoration: 'none' }}
-          >
-            <h1
-              className="font-bold uppercase leading-none tracking-wide text-[clamp(1.5rem,4vw,2.5rem)]"
-              style={{ color: Colors.textOnDark, fontFamily: 'var(--font-fjalla-one)' }}
-            >
-              Hoppenings
-            </h1>
-          </Link>
-          <div className="flex items-center gap-3">
-            <a
-              href={APP_STORE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hidden sm:flex items-center gap-2 rounded-md px-4 py-1.5 text-sm font-semibold uppercase tracking-widest"
-              style={{
-                backgroundColor: Colors.accent,
-                color: Colors.primaryDark,
-                fontFamily: 'var(--font-fjalla-one)',
-                textDecoration: 'none',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              Get the App
-            </a>
-            <AuthNavActions />
-          </div>
-        </div>
-      </header>
 
       {/* Right-side hover info panel */}
       <HoverPanel pin={hoveredPin} />
