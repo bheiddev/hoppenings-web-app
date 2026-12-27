@@ -44,20 +44,17 @@ export default async function Home() {
       .lte('event_date', nextWeekStr)
       .order('featured', { ascending: false })
       .order('event_date', { ascending: true })
-      .then(({ data }) => data ?? [])
-      .catch(() => []),
+      .then(({ data }) => data ?? [], () => []),
     supabase
       .from('happy_hour_deals')
       .select('brewery_id')
       .eq('deal_date', today)
-      .then(({ data }) => data ?? [])
-      .catch(() => []),
+      .then(({ data }) => data ?? [], () => []),
     supabase
       .from('beer_releases_base')
       .select('brewery_id')
       .eq('release_date', today)
-      .then(({ data }) => data ?? [])
-      .catch(() => []),
+      .then(({ data }) => data ?? [], () => []),
   ])
 
   // Build brewery_id → region slug lookup
