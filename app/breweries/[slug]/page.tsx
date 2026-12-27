@@ -3,7 +3,6 @@ import { notFound, permanentRedirect } from 'next/navigation'
 import {
   getBreweryBySlug,
   getBreweryById,
-  getAllBreweriesWithSlugs,
   getBreweryEvents,
   getBreweryFoodTrucks,
   getBreweryHappyHourDeals,
@@ -45,12 +44,6 @@ import { ReleaseSectionsList } from '@/components/ReleaseSectionsList'
 
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://hoppeningsco.com'
 
-export async function generateStaticParams() {
-  const breweries = await getAllBreweriesWithSlugs()
-  return breweries.map((brewery) => ({
-    slug: brewery.slug,
-  }))
-}
 
 export const revalidate = 3600
 

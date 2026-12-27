@@ -4,7 +4,6 @@ import { getEventBySlug, getEventBySlugIncludingExpired, getAllEventsWithSlugs, 
 import {
   expiredEventRedirectPath,
   isEventSeoIndexable,
-  selectEventsForSitemap,
 } from '@/lib/contentExpiry'
 import { resolveEventSlugRedirect } from '@/lib/slugRedirects'
 import { formatEventDate, formatReleaseDate, formatTime12Hour, isEventInPast } from '@/lib/utils'
@@ -87,13 +86,6 @@ function eventCanonicalPath(event: {
   return `/events/${slug}`
 }
 
-export async function generateStaticParams() {
-  const events = await getAllEventsWithSlugs()
-  return events.map((event) => ({
-    slug: event.slug,
-  }))
-}
-
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params
   const event = await getEventBySlug(slug)
@@ -115,10 +107,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
       ? `${event.description.substring(0, 155)}...`
       : `${event.title} at ${breweryName} in ${city}. ${recurrenceText}${timeLabel ? ` at ${timeLabel}` : ''}.`
 
-  // Only sitemap-worthy occurrences are indexed; other dates stay crawlable with noindex.
-  const allForSeo = await getAllEventsWithSlugs()
-  const sitemapSet = selectEventsForSitemap(allForSeo)
-  const indexable = isEventSeoIndexable(event, sitemapSet)
+  const indexable = isEventSeoIndexable(event)
   const canonicalPath = eventCanonicalPath(event)
 
   return {
