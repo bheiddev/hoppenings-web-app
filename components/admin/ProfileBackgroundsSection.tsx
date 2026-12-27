@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Colors } from '@/lib/colors'
 import { supabase } from '@/lib/supabase'
+import type { GenerateEvent } from '@/app/api/profile-backgrounds/generate/route'
 
 type ImageEntry = {
   name: string
@@ -37,6 +38,153 @@ function CopyButton({ url }: { url: string }) {
     >
       {copied ? 'Copied!' : 'Copy URL'}
     </button>
+  )
+}
+
+function AiGeneratePanel({ onGenerated }: { onGenerated: () => void }) {
+  const [prompt, setPrompt] = useState('')
+  const [running, setRunning] = useState(false)
+  const [log, setLog] = useState<{ text: string; level?: string }[]>([])
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const logRef = useRef<HTMLDivElement>(null)
+
+  function appendLog(text: string, level?: string) {
+    setLog(prev => [...prev, { text, level }])
+    setTimeout(() => logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: 'smooth' }), 50)
+  }
+
+  async function generate() {
+    if (!prompt.trim() || running) return
+    setRunning(true)
+    setLog([])
+    setPreviewUrl(null)
+
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const token = session?.access_token
+      if (!token) { appendLog('Not authenticated', 'error'); return }
+
+      const res = await fetch('/api/profile-backgrounds/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ prompt }),
+      })
+
+      if (!res.ok || !res.body) {
+        const json = await res.json() as { error?: string }
+        appendLog(json.error ?? 'Request failed', 'error')
+        return
+      }
+
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let buf = ''
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buf += decoder.decode(value, { stream: true })
+        const lines = buf.split('\n')
+        buf = lines.pop() ?? ''
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue
+          try {
+            const event = JSON.parse(line.slice(6)) as GenerateEvent
+            if (event.type === 'text') appendLog(event.text, event.level)
+            else if (event.type === 'done') {
+              setPreviewUrl(event.imageUrl)
+              onGenerated()
+            } else if (event.type === 'error') {
+              appendLog(event.message, 'error')
+            }
+          } catch { /* skip malformed line */ }
+        }
+      }
+    } finally {
+      setRunning(false)
+    }
+  }
+
+  const logColor = (level?: string) => {
+    if (level === 'error') return Colors.error
+    if (level === 'success') return Colors.success
+    if (level === 'muted') return Colors.textMuted
+    return Colors.textSecondary
+  }
+
+  return (
+    <div
+      className="rounded-lg border p-5 space-y-4"
+      style={{ borderColor: Colors.accent + '55', backgroundColor: 'rgba(248,199,1,0.03)' }}
+    >
+      <div>
+        <h3
+          className="text-sm font-bold uppercase tracking-wide mb-1"
+          style={{ color: Colors.primaryDark, fontFamily: 'var(--font-fjalla-one)' }}
+        >
+          Generate with AI
+        </h3>
+        <p className="text-xs" style={{ color: Colors.textMuted }}>
+          Claude analyzes up to 5 existing images to extract the style, then DALL-E 3 generates a new one matching it.
+        </p>
+      </div>
+
+      <div className="flex gap-2">
+        <input
+          type="text"
+          value={prompt}
+          onChange={e => setPrompt(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') void generate() }}
+          placeholder="e.g. snowy mountain peaks at dusk with pine forests"
+          disabled={running}
+          className="flex-1 rounded border px-3 py-2 text-sm"
+          style={{
+            borderColor: Colors.border,
+            backgroundColor: Colors.surface,
+            color: Colors.textPrimary,
+            fontFamily: 'var(--font-be-vietnam-pro)',
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => void generate()}
+          disabled={running || !prompt.trim()}
+          className="shrink-0 rounded px-4 py-2 text-sm font-bold uppercase tracking-wide transition-opacity disabled:opacity-40"
+          style={{
+            backgroundColor: Colors.accent,
+            color: Colors.primaryDark,
+            fontFamily: 'var(--font-fjalla-one)',
+          }}
+        >
+          {running ? 'Generating…' : 'Generate'}
+        </button>
+      </div>
+
+      {log.length > 0 && (
+        <div
+          ref={logRef}
+          className="rounded border p-3 max-h-36 overflow-y-auto font-mono text-[11px] space-y-0.5"
+          style={{ borderColor: Colors.dividerLight, backgroundColor: Colors.surfaceLight }}
+        >
+          {log.map((entry, i) => (
+            <div key={i} style={{ color: logColor(entry.level) }}>{entry.text}</div>
+          ))}
+        </div>
+      )}
+
+      {previewUrl && (
+        <div className="space-y-2">
+          <p className="text-xs font-semibold" style={{ color: Colors.success }}>Generated — saved to gallery below</p>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={previewUrl}
+            alt="AI generated profile background"
+            className="w-full rounded-lg object-cover"
+            style={{ aspectRatio: '16/9', maxHeight: 240 }}
+          />
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -134,6 +282,8 @@ export function ProfileBackgroundsSection() {
           Upload background images for mobile app user profiles. All images are publicly accessible via stable URLs that the mobile app can reference directly.
         </p>
       </div>
+
+      <AiGeneratePanel onGenerated={loadImages} />
 
       {/* Upload area */}
       <div
