@@ -90,7 +90,7 @@ function PinLayer({
             <circle cx={x} cy={y} r={12} fill="transparent" />
             {/* Visible dot */}
             <circle
-              cx={x} cy={y} r={isHovered ? 6 : 4}
+              cx={x} cy={y} r={isHovered ? 8 : 6}
               fill={isHovered ? Colors.accent : Colors.primaryDark}
               stroke={Colors.accent}
               strokeWidth={1.5}
@@ -170,7 +170,7 @@ function RegionUSMapInner({
 
         {/* COLORADO label — center of state */}
         <text
-          x="50%" y="62%"
+          x="50%" y="50%"
           textAnchor="middle"
           dominantBaseline="middle"
           style={{
