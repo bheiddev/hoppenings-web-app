@@ -91,8 +91,7 @@ export async function generateMetadata({
   }
 }
 
-// Signed brewery image URLs need a fresh request.
-export const dynamic = 'force-dynamic'
+export const revalidate = 3600
 
 export default async function CityBreweriesPage({
   params,

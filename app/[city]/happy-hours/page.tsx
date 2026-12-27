@@ -24,8 +24,7 @@ import {
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://hoppeningsco.com'
 const HAPPY_HOUR_DAY_HORIZON = 14
 
-export const dynamic = 'force-dynamic'
-export const revalidate = 0
+export const revalidate = 3600
 
 export async function generateStaticParams() {
   const buckets = await listPublicRegionBuckets()

@@ -109,7 +109,7 @@ export async function generateMetadata({
   }
 }
 
-export const dynamic = 'force-dynamic'
+export const revalidate = 1800
 
 function eventTeaser(event: {
   id: string

@@ -23,9 +23,7 @@ export const metadata: Metadata = {
   },
 }
 
-// Force dynamic rendering to ensure dates are calculated at request time, not build time
-export const dynamic = 'force-dynamic'
-export const revalidate = 0
+export const revalidate = 1800
 
 export default async function EventsPage() {
   const hasEnvVars = !!(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
