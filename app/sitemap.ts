@@ -16,9 +16,9 @@ export const revalidate = 3600
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [releases, events, breweries] = await Promise.all([
-    getAllReleasesWithSlugs(),
-    getAllEventsWithSlugs(),
-    getAllBreweriesWithSlugs(),
+    getAllReleasesWithSlugs().catch(() => []),
+    getAllEventsWithSlugs().catch(() => []),
+    getAllBreweriesWithSlugs().catch(() => []),
   ])
   const sitemapEvents = selectEventsForSitemap(events)
 
@@ -33,7 +33,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${BASE_URL}/breweries`, lastModified: now, changeFrequency: 'weekly', priority: 0.7 },
   ]
 
-  const regionSlugs = (await listPublicRegionBuckets()).map((bucket) => bucket.slug)
+  const regionSlugs = (await listPublicRegionBuckets().catch(() => [])).map((bucket) => bucket.slug)
 
   const cityPages: MetadataRoute.Sitemap = regionSlugs.map((city) => ({
     url: `${BASE_URL}/${city}`,

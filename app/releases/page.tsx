@@ -26,8 +26,8 @@ export const metadata: Metadata = {
 }
 
 export default async function ReleasesPage() {
-  const releases = await getAllReleasesWithSlugs()
-  const regionBuckets = sortRegionBucketsForDisplay(await listPublicRegionBuckets())
+  const releases = await getAllReleasesWithSlugs().catch(() => [])
+  const regionBuckets = sortRegionBucketsForDisplay(await listPublicRegionBuckets().catch(() => []))
   const cityEntries = regionBuckets
     .map((bucket) => ({
       citySlug: bucket.slug,

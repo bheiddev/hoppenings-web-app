@@ -25,10 +25,10 @@ export const metadata: Metadata = {
 
 export default async function BreweriesPage() {
   const [breweries, breweryCardContext] = await Promise.all([
-    getAllBreweriesWithSlugs(),
-    getBreweryCardContextMap(),
+    getAllBreweriesWithSlugs().catch(() => []),
+    getBreweryCardContextMap().catch(() => new Map()),
   ])
-  const regionBuckets = sortRegionBucketsForDisplay(await listPublicRegionBuckets())
+  const regionBuckets = sortRegionBucketsForDisplay(await listPublicRegionBuckets().catch(() => []))
   const cityEntries = regionBuckets
     .map((bucket) => ({
       citySlug: bucket.slug,

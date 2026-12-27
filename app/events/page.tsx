@@ -28,10 +28,10 @@ export const revalidate = 1800
 export default async function EventsPage() {
   const hasEnvVars = !!(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
 
-  const events = hasEnvVars ? await getExpandedEventsForListing() : []
+  const events = hasEnvVars ? await getExpandedEventsForListing().catch(() => []) : []
   const groupedEvents = groupEventsByDate(events)
 
-  const regionBuckets = sortRegionBucketsForDisplay(await listPublicRegionBuckets())
+  const regionBuckets = sortRegionBucketsForDisplay(await listPublicRegionBuckets().catch(() => []))
   const cityEntries = regionBuckets
     .map((bucket) => ({
       citySlug: bucket.slug,

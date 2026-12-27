@@ -11,7 +11,7 @@ import {
 
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://hoppeningsco.com'
 
-export const dynamic = 'force-dynamic'
+export const revalidate = 1800
 
 export const metadata: Metadata = {
   title: 'Hoppenings | Colorado Brewery Guide by Region',
@@ -34,8 +34,8 @@ export default async function Home() {
   const nextWeekStr = nextWeek.toISOString().slice(0, 10)
 
   const [regionBuckets, allBreweries, upcomingEventRows, happyHourRows, todayReleaseRows] = await Promise.all([
-    listPublicRegionBuckets(),
-    getAllBreweriesWithSlugs({ refreshImages: false }),
+    listPublicRegionBuckets().catch(() => []),
+    getAllBreweriesWithSlugs({ refreshImages: false }).catch(() => []),
     // Events for the next 7 days — featured first, then soonest — for counts + spotlight
     supabase
       .from('events_base')
@@ -44,17 +44,20 @@ export default async function Home() {
       .lte('event_date', nextWeekStr)
       .order('featured', { ascending: false })
       .order('event_date', { ascending: true })
-      .then(({ data }) => data ?? []),
+      .then(({ data }) => data ?? [])
+      .catch(() => []),
     supabase
       .from('happy_hour_deals')
       .select('brewery_id')
       .eq('deal_date', today)
-      .then(({ data }) => data ?? []),
+      .then(({ data }) => data ?? [])
+      .catch(() => []),
     supabase
       .from('beer_releases_base')
       .select('brewery_id')
       .eq('release_date', today)
-      .then(({ data }) => data ?? []),
+      .then(({ data }) => data ?? [])
+      .catch(() => []),
   ])
 
   // Build brewery_id → region slug lookup
