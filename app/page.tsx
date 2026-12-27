@@ -33,7 +33,7 @@ export default async function Home() {
   nextWeek.setDate(nextWeek.getDate() + 7)
   const nextWeekStr = nextWeek.toISOString().slice(0, 10)
 
-  const [regionBuckets, allBreweries, upcomingEventRows, happyHourRows, todayReleaseRows] = await Promise.all([
+  const [regionBuckets, allBreweries, upcomingEventRows, happyHourRows, newOnTapRows] = await Promise.all([
     listPublicRegionBuckets().catch(() => []),
     getAllBreweriesWithSlugs({ refreshImages: false }).catch(() => []),
     // Events for the next 7 days — featured first, then soonest — for counts + spotlight
@@ -45,15 +45,19 @@ export default async function Home() {
       .order('featured', { ascending: false })
       .order('event_date', { ascending: true })
       .then(({ data }) => data ?? [], () => []),
+    // Happy hours this week
     supabase
       .from('happy_hour_deals')
       .select('brewery_id')
-      .eq('deal_date', today)
+      .gte('deal_date', today)
+      .lte('deal_date', nextWeekStr)
       .then(({ data }) => data ?? [], () => []),
+    // New beers on tap (active, first seen in the last 7 days)
     supabase
-      .from('beer_releases_base')
+      .from('tap_list')
       .select('brewery_id')
-      .eq('release_date', today)
+      .eq('is_active', true)
+      .gte('first_seen_at', new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString())
       .then(({ data }) => data ?? [], () => []),
   ])
 
@@ -85,12 +89,12 @@ export default async function Home() {
     happyHourCountBySlug.set(slug, (happyHourCountBySlug.get(slug) ?? 0) + 1)
   }
 
-  // Today's release counts
-  const releaseCountBySlug = new Map<string, number>()
-  for (const row of todayReleaseRows) {
+  // New beers on tap this week
+  const newOnTapCountBySlug = new Map<string, number>()
+  for (const row of newOnTapRows) {
     const slug = breweryIdToSlug.get(row.brewery_id)
     if (!slug) continue
-    releaseCountBySlug.set(slug, (releaseCountBySlug.get(slug) ?? 0) + 1)
+    newOnTapCountBySlug.set(slug, (newOnTapCountBySlug.get(slug) ?? 0) + 1)
   }
 
   const regionPins = regionBuckets.flatMap((bucket) => {
@@ -105,7 +109,7 @@ export default async function Home() {
       breweryCount: breweryCountBySlug.get(bucket.slug) ?? 0,
       eventCount: eventCountBySlug.get(bucket.slug) ?? 0,
       happyHourCount: happyHourCountBySlug.get(bucket.slug) ?? 0,
-      releaseCount: releaseCountBySlug.get(bucket.slug) ?? 0,
+      releaseCount: newOnTapCountBySlug.get(bucket.slug) ?? 0,
       spotlightEvent: spotlightBySlug.get(bucket.slug) ?? null,
     }]
   })

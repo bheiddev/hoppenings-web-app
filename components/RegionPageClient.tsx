@@ -48,8 +48,8 @@ function HoverPanel({ pin }: { pin: RegionPin | null }) {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <StatRow label="Breweries" value={pin.breweryCount} />
                 {pin.eventCount > 0 && <StatRow label="Events this week" value={pin.eventCount} accent />}
-                {pin.releaseCount > 0 && <StatRow label="Releases today" value={pin.releaseCount} accent />}
-                {pin.happyHourCount > 0 && <StatRow label="Happy hours today" value={pin.happyHourCount} accent />}
+                {pin.releaseCount > 0 && <StatRow label="New beers on tap" value={pin.releaseCount} accent />}
+                {pin.happyHourCount > 0 && <StatRow label="Happy hours this week" value={pin.happyHourCount} accent />}
               </div>
 
               {pin.spotlightEvent && (
