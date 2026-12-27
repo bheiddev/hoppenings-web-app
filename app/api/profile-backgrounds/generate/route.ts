@@ -162,13 +162,14 @@ export async function POST(req: NextRequest) {
           prompt: fullPrompt,
           n: 1,
           size: '1792x1024',
-          response_format: 'b64_json',
         })
 
-        const b64 = gen.data?.[0]?.b64_json
-        if (!b64) { send({ type: 'error', message: 'No image returned from OpenAI' }); return }
+        const imgUrl = gen.data?.[0]?.url
+        if (!imgUrl) { send({ type: 'error', message: 'No image URL returned from OpenAI' }); return }
 
-        const pngBuffer = Buffer.from(b64, 'base64')
+        const fetched = await fetch(imgUrl, { signal: AbortSignal.timeout(30_000) })
+        if (!fetched.ok) { send({ type: 'error', message: `Failed to download generated image: ${fetched.status}` }); return }
+        const pngBuffer = Buffer.from(await fetched.arrayBuffer())
         send({ type: 'text', text: 'Converting to WebP…', level: 'muted' })
         const imgBuffer = await sharp(pngBuffer).webp({ quality: 90 }).toBuffer()
         send({ type: 'text', text: 'Uploading to storage…', level: 'normal' })
