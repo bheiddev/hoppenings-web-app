@@ -8,34 +8,107 @@ import { Colors } from '@/lib/colors'
 
 const APP_STORE_URL = 'https://apps.apple.com/us/app/hoppenings/id6749239343'
 
-// Group pins by state (CO first, then alpha)
-function groupPins(pins: RegionPin[]): { label: string; pins: RegionPin[] }[] {
-  const co: RegionPin[] = []
-  const other: RegionPin[] = []
-  for (const pin of pins) {
-    if (pin.name.includes(', CO')) co.push(pin)
-    else other.push(pin)
-  }
-  const groups: { label: string; pins: RegionPin[] }[] = []
-  if (co.length > 0) groups.push({ label: 'Colorado', pins: co })
-  // Group remaining by state suffix
-  const byState = new Map<string, RegionPin[]>()
-  for (const pin of other) {
-    const match = pin.name.match(/, ([A-Z]{2})$/)
-    const stateKey = match ? match[1] : 'Other'
-    const arr = byState.get(stateKey) ?? []
-    arr.push(pin)
-    byState.set(stateKey, arr)
-  }
-  for (const [state, statePins] of [...byState.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    groups.push({ label: state, pins: statePins })
-  }
-  return groups
+function HoverPanel({ pin }: { pin: RegionPin | null }) {
+  return (
+    <div
+      className="absolute hidden lg:block z-10"
+      style={{
+        top: '10%',
+        right: 'calc(5% + 12px)',
+        width: 220,
+        pointerEvents: 'none',
+      }}
+    >
+      <div
+        style={{
+          backgroundColor: 'rgba(28, 8, 0, 0.92)',
+          borderRadius: 10,
+          border: '1px solid rgba(248,199,1,0.2)',
+          boxShadow: '0 8px 32px rgba(0,0,0,0.5)',
+          overflow: 'hidden',
+          opacity: pin ? 1 : 0,
+          transition: 'opacity 0.18s ease',
+        }}
+      >
+        <div style={{ height: 3, backgroundColor: Colors.accent }} />
+        <div style={{ padding: '14px 18px 16px' }}>
+          {pin && (
+            <>
+              <div
+                style={{
+                  color: 'rgba(249,247,242,0.95)',
+                  fontFamily: 'var(--font-fjalla-one), sans-serif',
+                  fontSize: 16,
+                  letterSpacing: '0.07em',
+                  lineHeight: 1.2,
+                  marginBottom: 10,
+                }}
+              >
+                {pin.name.toUpperCase()}
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <StatRow label="Breweries" value={pin.breweryCount} />
+                {pin.eventCount > 0 && <StatRow label="Events this week" value={pin.eventCount} accent />}
+                {pin.releaseCount > 0 && <StatRow label="Releases today" value={pin.releaseCount} accent />}
+                {pin.happyHourCount > 0 && <StatRow label="Happy hours today" value={pin.happyHourCount} accent />}
+              </div>
+
+              {pin.spotlightEvent && (
+                <div
+                  style={{
+                    marginTop: 10,
+                    paddingTop: 10,
+                    borderTop: '1px solid rgba(248,199,1,0.15)',
+                    color: 'rgba(249,247,242,0.6)',
+                    fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
+                    fontSize: 11,
+                    fontStyle: 'italic',
+                    lineHeight: 1.4,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  Up next: {pin.spotlightEvent}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function StatRow({ label, value, accent }: { label: string; value: number; accent?: boolean }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+      <span
+        style={{
+          color: 'rgba(249,247,242,0.5)',
+          fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
+          fontSize: 11,
+        }}
+      >
+        {label}
+      </span>
+      <span
+        style={{
+          color: accent ? Colors.accent : 'rgba(249,247,242,0.85)',
+          fontFamily: 'var(--font-fjalla-one), sans-serif',
+          fontSize: 14,
+        }}
+      >
+        {value}
+      </span>
+    </div>
+  )
 }
 
 export function RegionPageClient({ pins }: { pins: RegionPin[] }) {
   const [hoveredSlug, setHoveredSlug] = useState<string | null>(null)
-  const groups = groupPins(pins)
+  const hoveredPin = hoveredSlug ? (pins.find(p => p.slug === hoveredSlug) ?? null) : null
 
   return (
     <div
@@ -88,114 +161,8 @@ export function RegionPageClient({ pins }: { pins: RegionPin[] }) {
         </div>
       </header>
 
-      {/* City list overlay — desktop only, left side of map */}
-      <div
-        className="absolute hidden lg:flex flex-col z-10"
-        style={{
-          top: '10%',
-          bottom: '8%',
-          left: 'calc(5% + 12px)',
-          width: 180,
-        }}
-      >
-        <div
-          className="flex-1 overflow-y-auto rounded-lg"
-          style={{
-            backgroundColor: 'rgba(28, 8, 0, 0.88)',
-            border: '1px solid rgba(248,199,1,0.2)',
-            boxShadow: '0 8px 32px rgba(0,0,0,0.5)',
-          }}
-        >
-          {/* Gold top bar */}
-          <div style={{ height: 3, backgroundColor: Colors.accent, borderRadius: '8px 8px 0 0' }} />
-
-          <div style={{ padding: '10px 0 10px' }}>
-            {groups.map(({ label, pins: groupPins }) => (
-              <div key={label}>
-                {/* State header */}
-                <div
-                  style={{
-                    color: 'rgba(249,247,242,0.35)',
-                    fontFamily: 'var(--font-fjalla-one), sans-serif',
-                    fontSize: 10,
-                    letterSpacing: '0.15em',
-                    padding: '8px 14px 4px',
-                    textTransform: 'uppercase',
-                  }}
-                >
-                  {label}
-                </div>
-                {groupPins.map((pin) => {
-                  const isHovered = pin.slug === hoveredSlug
-                  const shortName = pin.name.split(',')[0]
-                  return (
-                    <Link
-                      key={pin.slug}
-                      href={`/${pin.slug}`}
-                      onMouseEnter={() => setHoveredSlug(pin.slug)}
-                      onMouseLeave={() => setHoveredSlug(null)}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 7,
-                        padding: '5px 14px',
-                        textDecoration: 'none',
-                        backgroundColor: isHovered ? 'rgba(248,199,1,0.1)' : 'transparent',
-                        transition: 'background-color 0.12s ease',
-                      }}
-                    >
-                      {/* Dot indicator */}
-                      <span
-                        style={{
-                          width: 5,
-                          height: 5,
-                          borderRadius: '50%',
-                          flexShrink: 0,
-                          backgroundColor: isHovered ? Colors.accent : 'rgba(248,199,1,0.4)',
-                          transition: 'background-color 0.12s ease',
-                        }}
-                      />
-                      <span
-                        style={{
-                          color: isHovered ? 'rgba(249,247,242,0.95)' : 'rgba(249,247,242,0.65)',
-                          fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
-                          fontSize: 12,
-                          lineHeight: 1.3,
-                          transition: 'color 0.12s ease',
-                        }}
-                      >
-                        {shortName}
-                      </span>
-                      {pin.breweryCount > 0 && (
-                        <span
-                          style={{
-                            color: 'rgba(249,247,242,0.3)',
-                            fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
-                            fontSize: 10,
-                            marginLeft: 'auto',
-                          }}
-                        >
-                          {pin.breweryCount}
-                        </span>
-                      )}
-                    </Link>
-                  )
-                })}
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Subtitle overlay — bottom-left, desktop shifts right of city list */}
-      <div className="absolute bottom-10 z-10" style={{ left: 'calc(5% + 12px)', right: '5%' }}>
-        <p
-          className="max-w-xs text-sm leading-relaxed sm:text-base lg:hidden"
-          style={{ color: 'rgba(249,247,242,0.72)', fontFamily: 'var(--font-be-vietnam-pro)' }}
-        >
-          Select your region to see breweries, events, and beer releases. Updated Daily.
-        </p>
-      </div>
+      {/* Right-side hover info panel */}
+      <HoverPanel pin={hoveredPin} />
     </div>
   )
 }

@@ -1,7 +1,6 @@
 'use client'
 
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -35,148 +34,7 @@ type ProjectionData = {
   projected: { slug: string; x: number; y: number }[]
 }
 
-// ─── Portal tooltip (position: fixed, escapes SVG context) ───────────────────
-
-function PinTooltip({
-  pin,
-  projectionData,
-  containerRef,
-}: {
-  pin: RegionPin | null
-  projectionData: ProjectionData | null
-  containerRef: React.RefObject<HTMLDivElement | null>
-}) {
-  const tooltipRef = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<{ x: number; y: number; above: boolean } | null>(null)
-
-  useEffect(() => {
-    if (!pin || !projectionData || !containerRef.current) {
-      setPos(null)
-      return
-    }
-    const pinData = projectionData.projected.find(p => p.slug === pin.slug)
-    if (!pinData) { setPos(null); return }
-
-    const rect = containerRef.current.getBoundingClientRect()
-    const screenX = rect.left + (pinData.x / projectionData.mapWidth) * rect.width
-    const screenY = rect.top + (pinData.y / projectionData.mapHeight) * rect.height
-
-    const tooltipH = tooltipRef.current?.offsetHeight ?? 120
-    const above = screenY - tooltipH - 20 >= 8
-
-    setPos({ x: screenX, y: screenY, above })
-  })
-
-  if (!pin || !pos || typeof document === 'undefined') return null
-
-  const tooltipWidth = 260
-  const leftEdge = pos.x - tooltipWidth / 2
-  const clampedLeft = Math.max(8, Math.min(leftEdge, window.innerWidth - tooltipWidth - 8))
-  const top = pos.above ? pos.y - (tooltipRef.current?.offsetHeight ?? 120) - 16 : pos.y + 20
-
-  const eventLine: string[] = []
-  if (pin.eventCount > 0) eventLine.push(`${pin.eventCount} ${pin.eventCount === 1 ? 'event' : 'events'}`)
-  if (pin.releaseCount > 0) eventLine.push(`${pin.releaseCount} ${pin.releaseCount === 1 ? 'release' : 'releases'}`)
-  if (pin.happyHourCount > 0) eventLine.push(`${pin.happyHourCount} happy ${pin.happyHourCount === 1 ? 'hour' : 'hours'}`)
-
-  return createPortal(
-    <div
-      ref={tooltipRef}
-      style={{
-        position: 'fixed',
-        left: clampedLeft,
-        top,
-        width: tooltipWidth,
-        pointerEvents: 'none',
-        zIndex: 9999,
-        transition: 'opacity 0.18s ease',
-      }}
-    >
-      <div
-        style={{
-          backgroundColor: 'rgba(28, 8, 0, 0.97)',
-          borderRadius: 10,
-          border: '1px solid rgba(248,199,1,0.35)',
-          overflow: 'hidden',
-          boxShadow: '0 12px 40px rgba(0,0,0,0.65)',
-        }}
-      >
-        <div style={{ height: 3, backgroundColor: Colors.accent }} />
-        <div style={{ padding: '14px 20px 16px' }}>
-          {/* City name */}
-          <div
-            style={{
-              color: 'rgba(249,247,242,0.95)',
-              fontFamily: 'var(--font-fjalla-one), sans-serif',
-              fontSize: 'clamp(14px, 1.5vw, 18px)',
-              letterSpacing: '0.07em',
-              lineHeight: 1.2,
-              marginBottom: 6,
-            }}
-          >
-            {pin.name.toUpperCase()}
-          </div>
-
-          {/* Events / releases / happy hours */}
-          {eventLine.length > 0 && (
-            <div
-              style={{
-                color: Colors.accent,
-                fontFamily: 'var(--font-fjalla-one), sans-serif',
-                fontSize: 'clamp(12px, 1.3vw, 15px)',
-                lineHeight: 1.4,
-                marginBottom: 4,
-              }}
-            >
-              {eventLine.join(' · ')}
-            </div>
-          )}
-
-          {/* Brewery count */}
-          <div
-            style={{
-              color: 'rgba(249,247,242,0.5)',
-              fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
-              fontSize: 'clamp(11px, 1.1vw, 13px)',
-              lineHeight: 1.4,
-            }}
-          >
-            {pin.breweryCount} {pin.breweryCount === 1 ? 'brewery' : 'breweries'}
-          </div>
-
-          {/* Spotlight event */}
-          {pin.spotlightEvent && (
-            <div
-              style={{
-                color: 'rgba(249,247,242,0.65)',
-                fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
-                fontSize: 'clamp(10px, 1vw, 12px)',
-                lineHeight: 1.4,
-                marginTop: 5,
-                fontStyle: 'italic',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              Up next: {pin.spotlightEvent}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>,
-    document.body,
-  )
-}
-
 // ─── Pin layer (inside ComposableMap for useMapContext) ───────────────────────
-
-// Pins whose label renders to the left of the dot
-const LABEL_LEFT = new Set([
-  'boulder', 'loveland', 'longmont', 'golden',
-  'grand-junction', 'summit-county', 'vail', 'aspen', 'steamboat-springs',
-  'palisade',
-])
 
 function PinLayer({
   pins,
@@ -212,7 +70,6 @@ function PinLayer({
     <g>
       {projected.map(({ pin, x, y }) => {
         const isLoading = pin.slug === loadingSlug
-        const labelLeft = LABEL_LEFT.has(pin.slug)
 
         if (isLoading) {
           return (
@@ -238,10 +95,6 @@ function PinLayer({
           )
         }
 
-        const shortName = pin.name.split(',')[0]
-        const textAnchor = labelLeft ? 'end' : 'start'
-        const textX = labelLeft ? x - 9 : x + 9
-
         return (
           <g key={pin.slug} style={{ pointerEvents: 'none' }}>
             <circle
@@ -250,21 +103,6 @@ function PinLayer({
               stroke={Colors.accent}
               strokeWidth={1.5}
             />
-            <text
-              x={textX} y={y + 1}
-              textAnchor={textAnchor}
-              dominantBaseline="middle"
-              style={{
-                fill: 'rgba(249,247,242,0.82)',
-                fontSize: '7.5px',
-                fontFamily: 'var(--font-be-vietnam-pro), sans-serif',
-                letterSpacing: '0.03em',
-                pointerEvents: 'none',
-                userSelect: 'none',
-              }}
-            >
-              {shortName}
-            </text>
           </g>
         )
       })}
@@ -372,8 +210,6 @@ function RegionUSMapInner({
     router.push(`/${slug}`)
   }, [router])
 
-  const hoveredPin = hoveredSlug ? (pins.find(p => p.slug === hoveredSlug) ?? null) : null
-
   return (
     <div
       ref={containerRef}
@@ -423,9 +259,9 @@ function RegionUSMapInner({
           }}
         </Geographies>
 
-        {/* COLORADO label — lower-left, away from pins */}
+        {/* COLORADO label — center of state */}
         <text
-          x="20%" y="77%"
+          x="50%" y="62%"
           textAnchor="middle"
           dominantBaseline="middle"
           style={{
@@ -463,12 +299,6 @@ function RegionUSMapInner({
         />
       )}
 
-      {/* Portal tooltip */}
-      <PinTooltip
-        pin={hoveredPin}
-        projectionData={projectionData}
-        containerRef={containerRef}
-      />
     </div>
   )
 }
