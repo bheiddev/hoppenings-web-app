@@ -156,20 +156,21 @@ export async function POST(req: NextRequest) {
 
         send({ type: 'text', text: 'Generating image with DALL-E…', level: 'normal' })
 
-        // 5. Generate with DALL-E 3
+        // 5. Generate with gpt-image-1 (supports text-to-image; returns b64_json)
         const gen = await openai.images.generate({
-          model: 'gpt-image-2.6-flare' as 'dall-e-3',
+          model: 'gpt-image-1' as 'dall-e-3',
           prompt: fullPrompt,
           n: 1,
-          size: '1792x1024' as never,
+          size: '1536x1024' as never,
         })
 
+        const b64 = gen.data?.[0]?.b64_json
         const imgUrl = gen.data?.[0]?.url
-        if (!imgUrl) { send({ type: 'error', message: 'No image URL returned from OpenAI' }); return }
+        if (!b64 && !imgUrl) { send({ type: 'error', message: 'No image returned from OpenAI' }); return }
 
-        const fetched = await fetch(imgUrl, { signal: AbortSignal.timeout(30_000) })
-        if (!fetched.ok) { send({ type: 'error', message: `Failed to download generated image: ${fetched.status}` }); return }
-        const pngBuffer = Buffer.from(await fetched.arrayBuffer())
+        const pngBuffer = b64
+          ? Buffer.from(b64, 'base64')
+          : Buffer.from(await (await fetch(imgUrl!, { signal: AbortSignal.timeout(30_000) })).arrayBuffer())
         send({ type: 'text', text: 'Converting to WebP…', level: 'muted' })
         const imgBuffer = await sharp(pngBuffer).webp({ quality: 90 }).toBuffer()
         send({ type: 'text', text: 'Uploading to storage…', level: 'normal' })
