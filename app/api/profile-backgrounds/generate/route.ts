@@ -82,14 +82,20 @@ async function analyzeStyle(
       `These ${buffers.length} image(s) are existing profile background images for a craft brewery app called Hoppenings. ` +
       `Analyze their consistent visual style and describe it in a single dense paragraph (3–5 sentences) ` +
       `that could be used as a prefix in an image generation prompt to produce a new image in the exact same style. ` +
-      `Focus on: art style (illustration, photo, painterly, etc.), color palette and tone, subject matter patterns, ` +
-      `composition and framing, lighting quality, and any distinctive textures or treatments. ` +
-      `Be specific and actionable. Do NOT include subjective praise or filler — just dense style facts.`,
+      `Focus on these aspects in order of importance:\n` +
+      `1. COMPOSITIONAL RESTRAINT — count the distinct subjects/elements in each image. If images consistently show 1–2 focal subjects with minimal supporting detail, state that explicitly (e.g. "single dominant subject", "two elements max"). This is critical — the new image must match this complexity level exactly.\n` +
+      `2. Art style (illustration, photo, painterly, etc.) and any rendering technique\n` +
+      `3. Color palette — dominant hues, saturation level, contrast, mood\n` +
+      `4. Framing and negative space — how much empty/background space vs. subject fill\n` +
+      `5. Lighting quality and direction\n` +
+      `6. Any distinctive textures or treatments\n\n` +
+      `Be specific and actionable. Do NOT include subjective praise or filler — just dense style facts. ` +
+      `Pay special attention to what is NOT in the images (clutter, crowds, multiple competing subjects) so the generation prompt explicitly avoids adding them.`,
   })
 
   const response = await anthropic.messages.create({
     model: 'claude-haiku-4-5-20251001',
-    max_tokens: 400,
+    max_tokens: 600,
     messages: [{ role: 'user', content }],
   })
 
@@ -152,7 +158,8 @@ export async function POST(req: NextRequest) {
           `${styleDesc}\n\n` +
           `New subject: ${prompt.trim()}. ` +
           `Wide landscape format, designed as a mobile app profile background. ` +
-          `Maintain the visual style described above precisely.`
+          `Strictly match the compositional restraint described above — do NOT add extra subjects, background figures, props, or decorative elements beyond what is described. ` +
+          `If the style calls for a single focal subject, show only that. Keep the scene simple and uncluttered.`
 
         send({ type: 'text', text: 'Generating image with DALL-E…', level: 'normal' })
 
