@@ -151,23 +151,23 @@ export function RegionExploreLanding({
       </div>
 
       <div className="relative z-[1] mx-auto grid min-h-[calc(100dvh-4rem)] max-w-7xl lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
-        <div className="flex flex-col justify-center px-6 py-12 sm:px-10 lg:px-12 lg:py-16">
+        <div className="flex flex-col justify-center px-6 py-8 sm:px-10 lg:px-12 lg:py-10">
           <h1
-            className="hop-home-fade hop-home-delay-1 mb-5 font-bold uppercase leading-[0.9] tracking-wide text-[clamp(2.5rem,10vw,6.5rem)]"
+            className="hop-home-fade hop-home-delay-1 mb-3 font-bold uppercase leading-[0.9] tracking-wide text-[clamp(1.8rem,6vw,4rem)]"
             style={{ color: Colors.textOnDark, fontFamily: 'var(--font-fjalla-one)' }}
           >
             {cityName}
           </h1>
 
           <p
-            className="hop-home-fade hop-home-delay-2 mb-10 max-w-md text-base leading-relaxed sm:mb-12 sm:text-lg"
+            className="hop-home-fade hop-home-delay-2 mb-6 max-w-md text-sm leading-relaxed sm:text-base"
             style={{ color: 'rgba(249, 247, 242, 0.78)', fontFamily: 'var(--font-be-vietnam-pro)' }}
           >
             {subtitle}
           </p>
 
           <nav
-            className="hop-home-fade hop-home-delay-3 flex flex-col items-start gap-1 sm:gap-2"
+            className="hop-home-fade hop-home-delay-3 flex flex-col items-start gap-0"
             aria-label={`Explore ${cityName}`}
           >
             {sections.map((section, index) => {
@@ -177,7 +177,7 @@ export function RegionExploreLanding({
                   key={section.id}
                   type="button"
                   onClick={() => selectSection(section.id)}
-                  className="hop-home-region relative inline-flex items-baseline gap-4 py-2 text-left"
+                  className="hop-home-region relative inline-flex items-baseline gap-3 py-1 text-left"
                   style={{
                     animationDelay: `${0.35 + index * 0.08}s`,
                     opacity: isActive ? 1 : 0.72,
@@ -185,13 +185,13 @@ export function RegionExploreLanding({
                   aria-pressed={isActive}
                 >
                   <span
-                    className="text-[10px] font-medium tabular-nums tracking-[0.2em] sm:text-xs"
+                    className="text-[9px] font-medium tabular-nums tracking-[0.2em] sm:text-[10px]"
                     style={{ color: Colors.accent, fontFamily: 'var(--font-be-vietnam-pro)' }}
                   >
                     {String(index + 1).padStart(2, '0')}
                   </span>
                   <span
-                    className="text-2xl font-bold uppercase tracking-wide transition-colors duration-200 sm:text-4xl lg:text-5xl"
+                    className="text-lg font-bold uppercase tracking-wide transition-colors duration-200 sm:text-2xl lg:text-3xl"
                     style={{
                       fontFamily: 'var(--font-fjalla-one)',
                       color: isActive ? Colors.accent : Colors.textOnDark,
