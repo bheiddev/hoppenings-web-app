@@ -20,7 +20,7 @@ import { fetchHtmlPage } from './sources/html-page'
 import { fetchGoogleCalendar } from './sources/google-calendar'
 import { fetchTribeRss } from './sources/tribe-rss'
 import { fetchPopmenu } from './sources/popmenu'
-import { fillMissingDescriptions } from './sources/_enrich'
+import { fillMissingDescriptions, applyBusinessRules } from './sources/_enrich'
 
 export const maxDuration = 120
 
@@ -95,6 +95,9 @@ export async function POST(req: NextRequest) {
         events: await fillMissingDescriptions(result.events, anthropic, msg => log(msg, 'muted')),
       }
     }
+
+    // Apply business rules: charity + "$X off" → cost=0, paragraph breaks around URLs
+    result = { ...result, events: applyBusinessRules(result.events) }
 
     const existingEvents = await loadExistingEvents(supabase, breweryId)
     const existingTrucks = await loadExistingTrucks(supabase, breweryId)

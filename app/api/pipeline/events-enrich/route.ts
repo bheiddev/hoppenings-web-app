@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { verifyAdmin, getServiceClient, makeEventStream } from '@/lib/crawlerUtils'
-import { enrichEvents, fillMissingDescriptions } from '@/app/api/brewery-events-sync/sources/_enrich'
+import { enrichEvents, fillMissingDescriptions, applyBusinessRules } from '@/app/api/brewery-events-sync/sources/_enrich'
 import type { ParsedEvent } from '@/lib/crawlerTypes'
 
 export const maxDuration = 120
@@ -84,6 +84,9 @@ export async function POST(req: NextRequest) {
     if (enrichedEvents.some(e => !e.description?.trim())) {
       enrichedEvents = (await fillMissingDescriptions(enrichedEvents, anthropic, msg => log(msg, 'muted'))) as (ParsedEvent & { kind: 'event' })[]
     }
+
+    // Apply business rules: charity + "$X off" → cost=0, paragraph breaks around URLs
+    enrichedEvents = applyBusinessRules(enrichedEvents) as (ParsedEvent & { kind: 'event' })[]
 
     // Update all rows to 'enriched'
     const eventUpdates = enrichedEvents.map(e => ({

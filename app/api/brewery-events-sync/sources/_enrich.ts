@@ -41,7 +41,8 @@ export async function enrichEvents(
     `   - food_truck: use the vendor name cleaned up\n` +
     `   - skip: null\n\n` +
     `DESCRIPTION RULES:\n` +
-    `   - event: 1–2 inviting sentences. For music, mention the artist; for activities, describe what to expect.\n` +
+    `   - event: 1–3 inviting sentences. For music, mention the artist; for activities, describe what to expect.\n` +
+    `     If the description includes a URL or link, place it on its own paragraph separated by a blank line.\n` +
     `   - food_truck: 1 sentence describing the cuisine style\n` +
     `   - skip: null\n\n` +
     `Return ONLY a JSON object keyed by entry number, e.g.:\n` +
@@ -128,9 +129,11 @@ export async function fillMissingDescriptions(
       role: 'user',
       content:
         `These are upcoming brewery events that need short descriptions for a brewery listing app.\n` +
-        `For each, write 1–2 sentences that are enthusiastic and welcoming — mention the event name and ` +
+        `For each, write 1–3 sentences that are enthusiastic and welcoming — mention the event name and ` +
         `when it's happening. If it looks like a food truck, describe the vibe of the cuisine. ` +
         `If it's live music, hype it up. Keep it concise and fun.\n` +
+        `Formatting: use \\n\\n (a blank line) to separate paragraphs. ` +
+        `If you include any URL or link, place it alone on its own paragraph.\n` +
         `Return ONLY a JSON object keyed by number, e.g.: {"1":"Come enjoy live music...","2":"..."}\n\n` +
         `Events:\n${lines.join('\n')}`,
     }],
@@ -153,4 +156,55 @@ export async function fillMissingDescriptions(
   }
 
   return result
+}
+
+// ---------------------------------------------------------------------------
+// Business rules post-processing
+// ---------------------------------------------------------------------------
+
+const CHARITY_RE = /\bcharit(y|ies|able)\b/i
+const DOLLAR_OFF_RE = /\$\s*\d+(\.\d{2})?\s*off\b/i
+
+/**
+ * Ensure URLs in a description sit on their own paragraph.
+ * Wraps any bare http(s) URL that isn't already on its own line with \n\n on each side.
+ */
+function paragraphifyUrls(text: string): string {
+  // Split on URLs, then reassemble with blank-line wrapping
+  const URL_RE = /(https?:\/\/[^\s\],)]+)/g
+  return text
+    .replace(URL_RE, (url) => `\n\n${url}\n\n`)
+    // Collapse more than two consecutive newlines back to two
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+/**
+ * Apply domain-specific business rules to a list of parsed events:
+ *
+ * 1. Charity + "$X off" → cost = 0
+ *    If an event's description mentions charity and a dollar-off discount,
+ *    treat the event as free (the discount makes it complimentary).
+ *
+ * 2. Paragraph breaks around URLs
+ *    Any bare URL in a description gets its own paragraph so it renders cleanly.
+ */
+export function applyBusinessRules(events: ParsedEvent[]): ParsedEvent[] {
+  return events.map(e => {
+    let { cost, description } = e
+
+    if (description) {
+      // Rule 1: charity + "$X off" → free
+      if (CHARITY_RE.test(description) && DOLLAR_OFF_RE.test(description)) {
+        cost = 0
+      }
+
+      // Rule 2: paragraph breaks around URLs
+      description = paragraphifyUrls(description)
+    }
+
+    return cost !== e.cost || description !== e.description
+      ? { ...e, cost, description }
+      : e
+  })
 }
