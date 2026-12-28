@@ -11,6 +11,10 @@ export type AdminHomeTab = {
   panel: ReactNode
   /** Brewery count — shown in the region dropdown. */
   count?: number
+  /** State/region group for sorting (e.g. "Colorado", "Pacific Northwest"). */
+  group?: string
+  /** Sort index for the group — lower numbers appear first. */
+  groupOrder?: number
 }
 
 function readStoredTab(validIds: Set<string>, fallback: string): string {
@@ -76,7 +80,11 @@ export function AdminHomeTopTabs({
   const regularTabs = tabs.filter((t) => !t.id.startsWith('region:'))
   const regionTabs = tabs
     .filter((t) => t.id.startsWith('region:'))
-    .sort((a, b) => (b.count ?? 0) - (a.count ?? 0))
+    .sort((a, b) => {
+      const groupDiff = (a.groupOrder ?? 999) - (b.groupOrder ?? 999)
+      if (groupDiff !== 0) return groupDiff
+      return (b.count ?? 0) - (a.count ?? 0)
+    })
   const activeRegion = regionTabs.find((t) => t.id === active.id)
 
   return (
@@ -138,35 +146,46 @@ export function AdminHomeTopTabs({
                   boxShadow: '0 4px 16px rgba(0,0,0,0.15)',
                 }}
               >
-                {regionTabs.map((t) => {
+                {regionTabs.map((t, i) => {
                   const selected = t.id === active.id
                   const regionName = t.label.replace(/ Content$/, '')
+                  const prevGroup = i > 0 ? regionTabs[i - 1].group : null
+                  const showGroupHeader = t.group && t.group !== prevGroup
                   return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => { selectTab(t.id); setRegionOpen(false) }}
-                      className="w-full text-left px-4 py-2 text-sm flex items-center justify-between gap-4 hover:opacity-80"
-                      style={{
-                        backgroundColor: selected ? colors.primaryDark : 'transparent',
-                        color: selected ? colors.onPrimary : colors.textDark,
-                        fontFamily: 'var(--font-fjalla-one)',
-                        fontWeight: selected ? 700 : 500,
-                      }}
-                    >
-                      <span>{regionName}</span>
-                      {t.count !== undefined && (
-                        <span
-                          className="text-xs rounded-full px-2 py-0.5 shrink-0"
-                          style={{
-                            backgroundColor: selected ? 'rgba(255,255,255,0.2)' : colors.divider,
-                            color: selected ? colors.onPrimary : colors.textSecondary,
-                          }}
+                    <div key={t.id}>
+                      {showGroupHeader && (
+                        <div
+                          className="px-4 pt-2 pb-1 text-[10px] font-bold uppercase tracking-widest"
+                          style={{ color: colors.textSecondary, borderTop: i > 0 ? `1px solid ${colors.divider}` : undefined }}
                         >
-                          {t.count}
-                        </span>
+                          {t.group}
+                        </div>
                       )}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => { selectTab(t.id); setRegionOpen(false) }}
+                        className="w-full text-left px-4 py-2 text-sm flex items-center justify-between gap-4 hover:opacity-80"
+                        style={{
+                          backgroundColor: selected ? colors.primaryDark : 'transparent',
+                          color: selected ? colors.onPrimary : colors.textDark,
+                          fontFamily: 'var(--font-fjalla-one)',
+                          fontWeight: selected ? 700 : 500,
+                        }}
+                      >
+                        <span>{regionName}</span>
+                        {t.count !== undefined && (
+                          <span
+                            className="text-xs rounded-full px-2 py-0.5 shrink-0"
+                            style={{
+                              backgroundColor: selected ? 'rgba(255,255,255,0.2)' : colors.divider,
+                              color: selected ? colors.onPrimary : colors.textSecondary,
+                            }}
+                          >
+                            {t.count}
+                          </span>
+                        )}
+                      </button>
+                    </div>
                   )
                 })}
               </div>

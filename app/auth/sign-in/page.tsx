@@ -81,9 +81,6 @@ function SignInForm() {
             disabled={loading}
           />
         </AuthField>
-        <div className="mb-4 flex justify-end">
-          <AuthSecondaryLink href="/auth/forgot-password">Forgot password?</AuthSecondaryLink>
-        </div>
         <AuthPrimaryButton loading={loading}>Sign in</AuthPrimaryButton>
       </form>
 
@@ -94,7 +91,11 @@ function SignInForm() {
         onApple={() => handleOAuth('apple')}
       />
 
-      <p className="mt-6 text-sm text-center" style={{ color: Colors.textSecondary }}>
+      <div className="mt-6 flex justify-center">
+        <AuthSecondaryLink href="/auth/forgot-password">Forgot password?</AuthSecondaryLink>
+      </div>
+
+      <p className="mt-3 text-sm text-center" style={{ color: Colors.textSecondary }}>
         Don&apos;t have an account?{' '}
         <AuthSecondaryLink href="/auth/sign-up">Sign up</AuthSecondaryLink>
       </p>

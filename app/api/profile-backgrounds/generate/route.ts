@@ -156,9 +156,9 @@ export async function POST(req: NextRequest) {
 
         send({ type: 'text', text: 'Generating image with DALL-E…', level: 'normal' })
 
-        // 5. Generate with gpt-image-1 (supports text-to-image; returns b64_json)
+        // 5. Generate with gpt-image-2.6-flare
         const gen = await openai.images.generate({
-          model: 'gpt-image-1' as 'dall-e-3',
+          model: 'gpt-image-2.6-flare' as 'dall-e-3',
           prompt: fullPrompt,
           n: 1,
           size: '1536x1024' as never,

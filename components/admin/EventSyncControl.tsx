@@ -20,6 +20,7 @@ interface EventSyncControlProps {
 export function EventSyncControl({ breweryId, config, title, description }: EventSyncControlProps) {
   const router = useRouter()
   const [runState, setRunState] = useState<RunState>('idle')
+  const [removing, setRemoving] = useState(false)
   const [logs, setLogs] = useState<LogLine[]>([])
   const [eventsAdded, setEventsAdded] = useState(0)
   const [trucksAdded, setTrucksAdded] = useState(0)
@@ -103,6 +104,19 @@ export function EventSyncControl({ breweryId, config, title, description }: Even
     }
   }
 
+  async function handleRemove() {
+    if (!confirm(`Remove crawler for "${title}"? This cannot be undone.`)) return
+    setRemoving(true)
+    const { data: { session } } = await supabase.auth.getSession()
+    if (!session?.access_token) { setRemoving(false); return }
+    const res = await fetch(
+      `/api/brewery-crawler-configs?breweryId=${encodeURIComponent(breweryId)}&configType=events`,
+      { method: 'DELETE', headers: { Authorization: `Bearer ${session.access_token}` } }
+    )
+    setRemoving(false)
+    if (res.ok) router.refresh()
+  }
+
   function handleClear() {
     setLogs([])
     setRunState('idle')
@@ -143,6 +157,10 @@ export function EventSyncControl({ breweryId, config, title, description }: Even
             Clear
           </AdminButton>
         )}
+
+        <AdminButton variant="cancel" loading={removing} disabled={removing || runState === 'running'} onClick={() => void handleRemove()}>
+          {removing ? 'Removing…' : 'Remove crawler'}
+        </AdminButton>
       </div>
 
       {logs.length > 0 && (

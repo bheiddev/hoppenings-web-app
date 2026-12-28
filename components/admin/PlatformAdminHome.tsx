@@ -28,64 +28,64 @@ import { getSeoAnalyticsSummary } from '@/lib/gsc'
 import { generateBrewerySlug } from '@/lib/slug'
 import type { SeoBreweryRef } from '@/lib/seoBreweryQueryMatches'
 
-const REGION_TAB_ORDER: { slug: string; label: string }[] = [
-  // Colorado
-  { slug: 'colorado-springs', label: 'Colorado Springs Content' },
-  { slug: 'boulder', label: 'Boulder Content' },
-  { slug: 'fort-collins', label: 'Fort Collins Content' },
-  { slug: 'loveland', label: 'Loveland Content' },
-  { slug: 'greeley', label: 'Greeley Content' },
-  { slug: 'longmont', label: 'Longmont Content' },
-  { slug: 'golden', label: 'Golden Content' },
-  { slug: 'pueblo', label: 'Pueblo Content' },
-  { slug: 'summit-county', label: 'Summit County Content' },
-  { slug: 'vail', label: 'Vail Content' },
-  { slug: 'aspen', label: 'Aspen Content' },
-  { slug: 'steamboat-springs', label: 'Steamboat Springs Content' },
-  { slug: 'salida-poncha-springs', label: 'Salida Content' },
-  { slug: 'grand-junction', label: 'Grand Junction Content' },
-  { slug: 'palisade', label: 'Palisade Content' },
-  { slug: 'durango', label: 'Durango Content' },
-  // Pacific Northwest
-  { slug: 'portland-or', label: 'Portland, OR Content' },
-  { slug: 'seattle', label: 'Seattle Content' },
-  { slug: 'bend-or', label: 'Bend, OR Content' },
-  // California
-  { slug: 'san-diego', label: 'San Diego Content' },
-  // Mountain West
-  { slug: 'salt-lake-city', label: 'Salt Lake City Content' },
-  { slug: 'boise', label: 'Boise Content' },
-  { slug: 'albuquerque', label: 'Albuquerque Content' },
-  { slug: 'phoenix', label: 'Phoenix Content' },
-  { slug: 'tucson', label: 'Tucson Content' },
-  // Southeast
-  { slug: 'asheville', label: 'Asheville Content' },
-  { slug: 'richmond', label: 'Richmond Content' },
-  { slug: 'charlotte', label: 'Charlotte Content' },
-  { slug: 'raleigh', label: 'Raleigh Content' },
-  { slug: 'nashville', label: 'Nashville Content' },
-  { slug: 'tampa', label: 'Tampa Content' },
-  // Mid-Atlantic & Northeast
-  { slug: 'philadelphia', label: 'Philadelphia Content' },
-  { slug: 'baltimore-md', label: 'Baltimore, MD Content' },
-  { slug: 'boston', label: 'Boston Content' },
-  { slug: 'burlington-vt', label: 'Burlington, VT Content' },
-  { slug: 'mystic-ct', label: 'Mystic, CT Content' },
-  // Midwest
-  { slug: 'chicago', label: 'Chicago Content' },
-  { slug: 'minneapolis', label: 'Minneapolis Content' },
-  { slug: 'milwaukee', label: 'Milwaukee Content' },
-  { slug: 'cleveland', label: 'Cleveland Content' },
-  { slug: 'columbus', label: 'Columbus Content' },
-  { slug: 'madison', label: 'Madison Content' },
-  { slug: 'grand-rapids', label: 'Grand Rapids Content' },
-  { slug: 'kalamazoo', label: 'Kalamazoo Content' },
-  { slug: 'cincinnati', label: 'Cincinnati Content' },
-  // South & Central
-  { slug: 'austin', label: 'Austin Content' },
-  { slug: 'pittsburgh', label: 'Pittsburgh Content' },
-  { slug: 'lehigh-valley', label: 'Lehigh Valley Content' },
-  { slug: 'kansas-city', label: 'Kansas City Content' },
+const REGION_TAB_ORDER: { slug: string; label: string; group: string; groupOrder: number }[] = [
+  // Colorado (0)
+  { slug: 'colorado-springs', label: 'Colorado Springs Content', group: 'Colorado', groupOrder: 0 },
+  { slug: 'boulder', label: 'Boulder Content', group: 'Colorado', groupOrder: 0 },
+  { slug: 'fort-collins', label: 'Fort Collins Content', group: 'Colorado', groupOrder: 0 },
+  { slug: 'loveland', label: 'Loveland Content', group: 'Colorado', groupOrder: 0 },
+  { slug: 'greeley', label: 'Greeley Content', group: 'Colorado', groupOrder: 0 },
+  { slug: 'longmont', label: 'Longmont Content', group: 'Colorado', groupOrder: 0 },
+  { slug: 'golden', label: 'Golden Content', group: 'Colorado', groupOrder: 0 },
+  { slug: 'pueblo', label: 'Pueblo Content', group: 'Colorado', groupOrder: 0 },
+  { slug: 'summit-county', label: 'Summit County Content', group: 'Colorado', groupOrder: 0 },
+  { slug: 'vail', label: 'Vail Content', group: 'Colorado', groupOrder: 0 },
+  { slug: 'aspen', label: 'Aspen Content', group: 'Colorado', groupOrder: 0 },
+  { slug: 'steamboat-springs', label: 'Steamboat Springs Content', group: 'Colorado', groupOrder: 0 },
+  { slug: 'salida-poncha-springs', label: 'Salida Content', group: 'Colorado', groupOrder: 0 },
+  { slug: 'grand-junction', label: 'Grand Junction Content', group: 'Colorado', groupOrder: 0 },
+  { slug: 'palisade', label: 'Palisade Content', group: 'Colorado', groupOrder: 0 },
+  { slug: 'durango', label: 'Durango Content', group: 'Colorado', groupOrder: 0 },
+  // Pacific Northwest (1)
+  { slug: 'portland-or', label: 'Portland, OR Content', group: 'Pacific Northwest', groupOrder: 1 },
+  { slug: 'seattle', label: 'Seattle Content', group: 'Pacific Northwest', groupOrder: 1 },
+  { slug: 'bend-or', label: 'Bend, OR Content', group: 'Pacific Northwest', groupOrder: 1 },
+  // California (2)
+  { slug: 'san-diego', label: 'San Diego Content', group: 'California', groupOrder: 2 },
+  // Mountain West (3)
+  { slug: 'salt-lake-city', label: 'Salt Lake City Content', group: 'Mountain West', groupOrder: 3 },
+  { slug: 'boise', label: 'Boise Content', group: 'Mountain West', groupOrder: 3 },
+  { slug: 'albuquerque', label: 'Albuquerque Content', group: 'Mountain West', groupOrder: 3 },
+  { slug: 'phoenix', label: 'Phoenix Content', group: 'Mountain West', groupOrder: 3 },
+  { slug: 'tucson', label: 'Tucson Content', group: 'Mountain West', groupOrder: 3 },
+  // Southeast (4)
+  { slug: 'asheville', label: 'Asheville Content', group: 'Southeast', groupOrder: 4 },
+  { slug: 'richmond', label: 'Richmond Content', group: 'Southeast', groupOrder: 4 },
+  { slug: 'charlotte', label: 'Charlotte Content', group: 'Southeast', groupOrder: 4 },
+  { slug: 'raleigh', label: 'Raleigh Content', group: 'Southeast', groupOrder: 4 },
+  { slug: 'nashville', label: 'Nashville Content', group: 'Southeast', groupOrder: 4 },
+  { slug: 'tampa', label: 'Tampa Content', group: 'Southeast', groupOrder: 4 },
+  // Mid-Atlantic & Northeast (5)
+  { slug: 'philadelphia', label: 'Philadelphia Content', group: 'Mid-Atlantic & Northeast', groupOrder: 5 },
+  { slug: 'baltimore-md', label: 'Baltimore, MD Content', group: 'Mid-Atlantic & Northeast', groupOrder: 5 },
+  { slug: 'boston', label: 'Boston Content', group: 'Mid-Atlantic & Northeast', groupOrder: 5 },
+  { slug: 'burlington-vt', label: 'Burlington, VT Content', group: 'Mid-Atlantic & Northeast', groupOrder: 5 },
+  { slug: 'mystic-ct', label: 'Mystic, CT Content', group: 'Mid-Atlantic & Northeast', groupOrder: 5 },
+  // Midwest (6)
+  { slug: 'chicago', label: 'Chicago Content', group: 'Midwest', groupOrder: 6 },
+  { slug: 'minneapolis', label: 'Minneapolis Content', group: 'Midwest', groupOrder: 6 },
+  { slug: 'milwaukee', label: 'Milwaukee Content', group: 'Midwest', groupOrder: 6 },
+  { slug: 'cleveland', label: 'Cleveland Content', group: 'Midwest', groupOrder: 6 },
+  { slug: 'columbus', label: 'Columbus Content', group: 'Midwest', groupOrder: 6 },
+  { slug: 'madison', label: 'Madison Content', group: 'Midwest', groupOrder: 6 },
+  { slug: 'grand-rapids', label: 'Grand Rapids Content', group: 'Midwest', groupOrder: 6 },
+  { slug: 'kalamazoo', label: 'Kalamazoo Content', group: 'Midwest', groupOrder: 6 },
+  { slug: 'cincinnati', label: 'Cincinnati Content', group: 'Midwest', groupOrder: 6 },
+  // South & Central (7)
+  { slug: 'austin', label: 'Austin Content', group: 'South & Central', groupOrder: 7 },
+  { slug: 'pittsburgh', label: 'Pittsburgh Content', group: 'South & Central', groupOrder: 7 },
+  { slug: 'lehigh-valley', label: 'Lehigh Valley Content', group: 'South & Central', groupOrder: 7 },
+  { slug: 'kansas-city', label: 'Kansas City Content', group: 'South & Central', groupOrder: 7 },
 ]
 
 function regionTab(
@@ -93,6 +93,8 @@ function regionTab(
   byRegion: Map<string, BreweryWithData[]>,
   slug: string,
   tabLabel: string,
+  group?: string,
+  groupOrder?: number,
 ): AdminHomeTab {
   const regionBreweries = bucket ? (byRegion.get(bucket.normKey) ?? []) : []
   const regionLabel = bucket?.displayLabel ?? tabLabel.replace(/ Content$/, '')
@@ -100,6 +102,8 @@ function regionTab(
     id: `region:${slug}`,
     label: tabLabel,
     count: regionBreweries.length,
+    group,
+    groupOrder,
     panel: (
       <RegionAdminPanel
         regionBreweries={regionBreweries}
@@ -205,8 +209,8 @@ export async function PlatformAdminHome() {
       label: 'Profile Backgrounds',
       panel: <ProfileBackgroundsSection />,
     },
-    ...REGION_TAB_ORDER.map(({ slug, label }) =>
-      regionTab(bucketBySlug.get(slug), byRegion, slug, label)
+    ...REGION_TAB_ORDER.map(({ slug, label, group, groupOrder }) =>
+      regionTab(bucketBySlug.get(slug), byRegion, slug, label, group, groupOrder)
     ),
   ]
 

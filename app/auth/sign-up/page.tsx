@@ -90,12 +90,11 @@ export default function SignUpPage() {
             disabled={loading}
           />
         </AuthField>
-        <AuthField label="Password (min 8 characters)">
+        <AuthField label="Password">
           <AuthInput
             type="password"
             autoComplete="new-password"
             required
-            minLength={MIN_PASSWORD_LENGTH}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             disabled={loading}
