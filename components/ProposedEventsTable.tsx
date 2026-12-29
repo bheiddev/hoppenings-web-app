@@ -47,9 +47,8 @@ export function ProposedEventsTable({ proposed, title }: ProposedEventsTableProp
     try {
       const result = await rejectProposedEvent(id)
       setPendingKey(null)
-      if (result?.ok) router.refresh()
-      else {
-        setLocalProposed(proposed) // restore on failure
+      if (!result?.ok) {
+        setLocalProposed(proposed)
         setActionError(result?.error ?? 'Failed to reject')
       }
     } catch (err) {
@@ -68,8 +67,7 @@ export function ProposedEventsTable({ proposed, title }: ProposedEventsTableProp
     try {
       const result = await rejectProposedEvents(ids)
       setPendingKey(null)
-      if (result?.ok) router.refresh()
-      else {
+      if (!result?.ok) {
         setLocalProposed(proposed)
         setActionError(result?.error ?? 'Failed to delete proposed events')
       }

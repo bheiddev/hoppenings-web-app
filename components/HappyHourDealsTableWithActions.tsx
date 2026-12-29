@@ -50,8 +50,7 @@ export function HappyHourDealsTableWithActions({
     try {
       const result = await deleteHappyHourDeal(dealId)
       setPendingKey(null)
-      if (result?.ok) router.refresh()
-      else {
+      if (!result?.ok) {
         setLocalDeals(deals)
         setActionError(result?.error ?? 'Failed to delete')
       }
@@ -71,8 +70,7 @@ export function HappyHourDealsTableWithActions({
     try {
       const result = await deleteHappyHourDeals(ids)
       setPendingKey(null)
-      if (result?.ok) router.refresh()
-      else {
+      if (!result?.ok) {
         setLocalDeals(deals)
         setActionError(result?.error ?? 'Failed to delete happy hour deals')
       }

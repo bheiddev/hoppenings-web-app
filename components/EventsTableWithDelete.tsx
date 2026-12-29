@@ -45,8 +45,7 @@ export function EventsTableWithDelete({ events, title, breweryId }: EventsTableW
     try {
       const result = await deleteEventFromEventsBase(eventId)
       setPendingKey(null)
-      if (result?.ok) router.refresh()
-      else {
+      if (!result?.ok) {
         setLocalEvents(events)
         setActionError(result?.error ?? 'Failed to delete')
       }
@@ -66,8 +65,7 @@ export function EventsTableWithDelete({ events, title, breweryId }: EventsTableW
     try {
       const result = await deleteEventsFromEventsBase(ids)
       setPendingKey(null)
-      if (result?.ok) router.refresh()
-      else {
+      if (!result?.ok) {
         setLocalEvents(events)
         setActionError(result?.error ?? 'Failed to delete events')
       }

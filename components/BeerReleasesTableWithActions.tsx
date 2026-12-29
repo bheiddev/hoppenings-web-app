@@ -49,8 +49,7 @@ export function BeerReleasesTableWithActions({
     try {
       const result = await deleteBeerReleaseFromBase(releaseId)
       setPendingKey(null)
-      if (result?.ok) router.refresh()
-      else {
+      if (!result?.ok) {
         setLocalReleases(releases)
         setActionError(result?.error ?? 'Failed to delete')
       }
@@ -70,8 +69,7 @@ export function BeerReleasesTableWithActions({
     try {
       const result = await deleteBeerReleasesFromBase(ids)
       setPendingKey(null)
-      if (result?.ok) router.refresh()
-      else {
+      if (!result?.ok) {
         setLocalReleases(releases)
         setActionError(result?.error ?? 'Failed to delete beer releases')
       }

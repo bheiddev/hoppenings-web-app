@@ -43,8 +43,7 @@ export function FoodTrucksTableWithActions({
     try {
       const result = await deleteFoodTruck(foodTruckId)
       setPendingKey(null)
-      if (result?.ok) router.refresh()
-      else {
+      if (!result?.ok) {
         setLocalFoodTrucks(foodTrucks)
         setActionError(result?.error ?? 'Failed to delete')
       }
@@ -64,8 +63,7 @@ export function FoodTrucksTableWithActions({
     try {
       const result = await deleteFoodTrucks(ids)
       setPendingKey(null)
-      if (result?.ok) router.refresh()
-      else {
+      if (!result?.ok) {
         setLocalFoodTrucks(foodTrucks)
         setActionError(result?.error ?? 'Failed to delete food trucks')
       }

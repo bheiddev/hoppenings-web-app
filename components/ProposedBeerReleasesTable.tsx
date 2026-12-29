@@ -67,8 +67,7 @@ export function ProposedBeerReleasesTable({ proposed, title }: ProposedBeerRelea
     try {
       const result = await rejectProposedBeerRelease(id)
       setPendingKey(null)
-      if (result?.ok) router.refresh()
-      else {
+      if (!result?.ok) {
         setLocalProposed(proposed)
         setActionError(result?.error ?? 'Failed to reject')
       }
@@ -88,8 +87,7 @@ export function ProposedBeerReleasesTable({ proposed, title }: ProposedBeerRelea
     try {
       const result = await rejectProposedBeerReleases(ids)
       setPendingKey(null)
-      if (result?.ok) router.refresh()
-      else {
+      if (!result?.ok) {
         setLocalProposed(proposed)
         setActionError(result?.error ?? 'Failed to delete proposed beer releases')
       }
