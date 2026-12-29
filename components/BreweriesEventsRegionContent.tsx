@@ -11,6 +11,7 @@ import { BeerReleasesTableWithActions } from '@/components/BeerReleasesTableWith
 import { FoodTrucksTableWithActions } from '@/components/FoodTrucksTableWithActions'
 import { HappyHourDealsTableWithActions } from '@/components/HappyHourDealsTableWithActions'
 import { EventSyncControl } from '@/components/admin/EventSyncControl'
+import { BulkConvertImagesButton } from '@/components/admin/BulkConvertImagesButton'
 import { BreweryPipelineControl, type PipelineConfigMeta } from '@/components/admin/BreweryPipelineControl'
 import type { SourceConfig } from '@/lib/crawlerTypes'
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
@@ -134,6 +135,10 @@ export async function BreweriesEventsRegionContent({
       ) : null}
 
       {hideAddBrewery ? null : <AddBreweryControl regionLabel={regionLabel} />}
+
+      {!hideTechnicalIds && sorted.length > 0 && (
+        <BulkConvertImagesButton breweryIds={sorted.map(r => r.brewery.id)} />
+      )}
 
       {!hideTechnicalIds && hasCrawlers && (
         <div className="space-y-3">
