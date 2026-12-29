@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import OpenAI, { toFile } from 'openai'
+import sharp from 'sharp'
 import { createClient } from '@supabase/supabase-js'
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
 
@@ -229,15 +230,18 @@ export async function POST(req: NextRequest) {
         const tempUrl = gen.data?.[0]?.url
         if (!b64 && !tempUrl) { send({ type: 'error', message: 'No image returned from OpenAI' }); return }
 
-        const imgBuffer = b64
+        const rawBuffer = b64
           ? Buffer.from(b64, 'base64')
           : Buffer.from(await (await fetch(tempUrl!)).arrayBuffer())
 
+        send({ type: 'text', text: 'Converting to WebP…', level: 'muted' })
+        const imgBuffer = await sharp(rawBuffer).webp({ quality: 90 }).toBuffer()
+
         // 6. Upload stylized image to storage
         send({ type: 'text', text: 'Uploading to storage…', level: 'normal' })
-        const path = `${breweryId}/brewery-${Date.now()}.png`
+        const path = `${breweryId}/brewery-${Date.now()}.webp`
         const { error: uploadErr } = await admin.storage.from(BUCKET).upload(path, imgBuffer, {
-          contentType: 'image/png',
+          contentType: 'image/webp',
           upsert: true,
         })
         if (uploadErr) { send({ type: 'error', message: `Upload failed: ${uploadErr.message}` }); return }

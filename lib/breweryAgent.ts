@@ -5,6 +5,7 @@
 
 import Anthropic from '@anthropic-ai/sdk'
 import OpenAI, { toFile } from 'openai'
+import sharp from 'sharp'
 import { createClient, SupabaseClient } from '@supabase/supabase-js'
 
 // ── Event types streamed back to the caller ───────────────────────────────────
@@ -444,14 +445,16 @@ async function implGenerateAndUploadImage(
   const tempUrl = gen.data?.[0]?.url
   if (!b64 && !tempUrl) return null
 
-  const imgBuffer = b64
+  const rawBuffer = b64
     ? Buffer.from(b64, 'base64')
     : Buffer.from(await (await fetch(tempUrl!)).arrayBuffer())
 
-  const path = `${breweryId}/brewery-${Date.now()}.png`
+  const imgBuffer = await sharp(rawBuffer).webp({ quality: 90 }).toBuffer()
+
+  const path = `${breweryId}/brewery-${Date.now()}.webp`
   const { error: upErr } = await supabase.storage
     .from('brewery-images')
-    .upload(path, imgBuffer, { contentType: 'image/png', upsert: true })
+    .upload(path, imgBuffer, { contentType: 'image/webp', upsert: true })
   if (upErr) return null
 
   const { data: signed } = await supabase.storage
