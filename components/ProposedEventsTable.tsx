@@ -34,6 +34,7 @@ interface ProposedEventsTableProps {
 
 export function ProposedEventsTable({ proposed, title }: ProposedEventsTableProps) {
   const router = useRouter()
+  const [localProposed, setLocalProposed] = useState(proposed)
   const [editing, setEditing] = useState<ProposedEvent | null>(null)
   const [pendingKey, setPendingKey] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -41,29 +42,40 @@ export function ProposedEventsTable({ proposed, title }: ProposedEventsTableProp
   async function handleReject(id: number) {
     setActionError(null)
     setPendingKey(rejectProposedKey(id))
+    // Optimistic removal
+    setLocalProposed(prev => prev.filter(p => p.id !== id))
     try {
       const result = await rejectProposedEvent(id)
       setPendingKey(null)
       if (result?.ok) router.refresh()
-      else setActionError(result?.error ?? 'Failed to reject')
+      else {
+        setLocalProposed(proposed) // restore on failure
+        setActionError(result?.error ?? 'Failed to reject')
+      }
     } catch (err) {
       setPendingKey(null)
+      setLocalProposed(proposed)
       setActionError(err instanceof Error ? err.message : 'Reject failed')
     }
   }
 
   async function handleRejectAll() {
-    const ids = proposed.map((p) => p.id)
+    const ids = localProposed.map((p) => p.id)
     if (ids.length === 0) return
     setActionError(null)
     setPendingKey('reject-all:proposed')
+    setLocalProposed([])
     try {
       const result = await rejectProposedEvents(ids)
       setPendingKey(null)
       if (result?.ok) router.refresh()
-      else setActionError(result?.error ?? 'Failed to delete proposed events')
+      else {
+        setLocalProposed(proposed)
+        setActionError(result?.error ?? 'Failed to delete proposed events')
+      }
     } catch (err) {
       setPendingKey(null)
+      setLocalProposed(proposed)
       setActionError(err instanceof Error ? err.message : 'Delete all failed')
     }
   }
@@ -71,13 +83,19 @@ export function ProposedEventsTable({ proposed, title }: ProposedEventsTableProp
   async function handleAccept(p: ProposedEvent) {
     setActionError(null)
     setPendingKey(acceptProposedKey(p.id))
+    // Optimistic removal — event disappears immediately
+    setLocalProposed(prev => prev.filter(e => e.id !== p.id))
     try {
       const result = await acceptProposedEvent(p)
       setPendingKey(null)
       if (result?.ok) router.refresh()
-      else setActionError(result?.error ?? 'Failed to accept')
+      else {
+        setLocalProposed(proposed) // restore on failure
+        setActionError(result?.error ?? 'Failed to accept')
+      }
     } catch (err) {
       setPendingKey(null)
+      setLocalProposed(proposed)
       setActionError(err instanceof Error ? err.message : 'Accept failed')
     }
   }
@@ -118,12 +136,12 @@ export function ProposedEventsTable({ proposed, title }: ProposedEventsTableProp
           }
         />
         <AdminColumnScrollBody>
-          {proposed.length === 0 ? (
+          {localProposed.length === 0 ? (
             <p className="p-3 text-sm" style={{ color: Colors.textSecondary }}>
               No proposed events
             </p>
           ) : (
-            proposed.map((p) => (
+            localProposed.map((p) => (
               <ProposedEventAdminCard
                 key={p.id}
                 proposed={p}
