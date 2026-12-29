@@ -36,6 +36,7 @@ export function BeerReleasesTableWithActions({
   breweryId,
 }: BeerReleasesTableWithActionsProps) {
   const router = useRouter()
+  const [localReleases, setLocalReleases] = useState(releases)
   const [pendingKey, setPendingKey] = useState<string | null>(null)
   const [editing, setEditing] = useState<BeerRelease | null>(null)
   const [adding, setAdding] = useState(false)
@@ -44,13 +45,18 @@ export function BeerReleasesTableWithActions({
   async function handleDelete(releaseId: string) {
     setActionError(null)
     setPendingKey(deleteReleaseKey(releaseId))
+    setLocalReleases(prev => prev.filter(r => r.id !== releaseId))
     try {
       const result = await deleteBeerReleaseFromBase(releaseId)
       setPendingKey(null)
       if (result?.ok) router.refresh()
-      else setActionError(result?.error ?? 'Failed to delete')
+      else {
+        setLocalReleases(releases)
+        setActionError(result?.error ?? 'Failed to delete')
+      }
     } catch (err) {
       setPendingKey(null)
+      setLocalReleases(releases)
       setActionError(err instanceof Error ? err.message : 'Delete failed')
     }
   }
@@ -60,13 +66,18 @@ export function BeerReleasesTableWithActions({
     if (ids.length === 0) return
     setActionError(null)
     setPendingKey('delete-all:releases')
+    setLocalReleases([])
     try {
       const result = await deleteBeerReleasesFromBase(ids)
       setPendingKey(null)
       if (result?.ok) router.refresh()
-      else setActionError(result?.error ?? 'Failed to delete beer releases')
+      else {
+        setLocalReleases(releases)
+        setActionError(result?.error ?? 'Failed to delete beer releases')
+      }
     } catch (err) {
       setPendingKey(null)
+      setLocalReleases(releases)
       setActionError(err instanceof Error ? err.message : 'Delete all failed')
     }
   }
@@ -108,7 +119,7 @@ export function BeerReleasesTableWithActions({
           action={
             <div className="flex items-center gap-1.5 shrink-0">
               <AdminDeleteAllButton
-                count={releases.length}
+                count={localReleases.length}
                 itemLabel="beer releases"
                 disabled={pendingKey !== null}
                 loading={pendingKey === 'delete-all:releases'}
@@ -126,12 +137,12 @@ export function BeerReleasesTableWithActions({
           }
         />
         <AdminColumnScrollBody>
-          {releases.length === 0 ? (
+          {localReleases.length === 0 ? (
             <p className="p-3 text-sm" style={{ color: Colors.textSecondary }}>
               No beer releases
             </p>
           ) : (
-            releases.map((r) => (
+            localReleases.map((r) => (
               <BeerReleaseAdminCard
                 key={r.id}
                 release={r}

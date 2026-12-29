@@ -36,22 +36,28 @@ export function HappyHourDealsTableWithActions({
   breweryId,
 }: HappyHourDealsTableWithActionsProps) {
   const router = useRouter()
+  const [localDeals, setLocalDeals] = useState(deals)
   const [pendingKey, setPendingKey] = useState<string | null>(null)
   const [editing, setEditing] = useState<HappyHourDeal | null>(null)
   const [adding, setAdding] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
-  const visibleDeals = deals.filter((deal) => happyHourDealIsTodayOrFuture(deal))
+  const visibleDeals = localDeals.filter((deal) => happyHourDealIsTodayOrFuture(deal))
 
   async function handleDelete(dealId: string) {
     setActionError(null)
     setPendingKey(deleteDealKey(dealId))
+    setLocalDeals(prev => prev.filter(d => d.id !== dealId))
     try {
       const result = await deleteHappyHourDeal(dealId)
       setPendingKey(null)
       if (result?.ok) router.refresh()
-      else setActionError(result?.error ?? 'Failed to delete')
+      else {
+        setLocalDeals(deals)
+        setActionError(result?.error ?? 'Failed to delete')
+      }
     } catch (err) {
       setPendingKey(null)
+      setLocalDeals(deals)
       setActionError(err instanceof Error ? err.message : 'Delete failed')
     }
   }
@@ -61,13 +67,18 @@ export function HappyHourDealsTableWithActions({
     if (ids.length === 0) return
     setActionError(null)
     setPendingKey('delete-all:happy-hour')
+    setLocalDeals(prev => prev.filter(d => !ids.includes(d.id)))
     try {
       const result = await deleteHappyHourDeals(ids)
       setPendingKey(null)
       if (result?.ok) router.refresh()
-      else setActionError(result?.error ?? 'Failed to delete happy hour deals')
+      else {
+        setLocalDeals(deals)
+        setActionError(result?.error ?? 'Failed to delete happy hour deals')
+      }
     } catch (err) {
       setPendingKey(null)
+      setLocalDeals(deals)
       setActionError(err instanceof Error ? err.message : 'Delete all failed')
     }
   }

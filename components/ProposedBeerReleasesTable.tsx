@@ -55,6 +55,7 @@ interface ProposedBeerReleasesTableProps {
 
 export function ProposedBeerReleasesTable({ proposed, title }: ProposedBeerReleasesTableProps) {
   const router = useRouter()
+  const [localProposed, setLocalProposed] = useState(proposed)
   const [editing, setEditing] = useState<ProposedBeerRelease | null>(null)
   const [pendingKey, setPendingKey] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -62,13 +63,18 @@ export function ProposedBeerReleasesTable({ proposed, title }: ProposedBeerRelea
   async function handleReject(id: number) {
     setActionError(null)
     setPendingKey(rejectProposedBeerKey(id))
+    setLocalProposed(prev => prev.filter(p => p.id !== id))
     try {
       const result = await rejectProposedBeerRelease(id)
       setPendingKey(null)
       if (result?.ok) router.refresh()
-      else setActionError(result?.error ?? 'Failed to reject')
+      else {
+        setLocalProposed(proposed)
+        setActionError(result?.error ?? 'Failed to reject')
+      }
     } catch (err) {
       setPendingKey(null)
+      setLocalProposed(proposed)
       setActionError(err instanceof Error ? err.message : 'Reject failed')
     }
   }
@@ -78,13 +84,18 @@ export function ProposedBeerReleasesTable({ proposed, title }: ProposedBeerRelea
     if (ids.length === 0) return
     setActionError(null)
     setPendingKey('reject-all:proposed-beer')
+    setLocalProposed([])
     try {
       const result = await rejectProposedBeerReleases(ids)
       setPendingKey(null)
       if (result?.ok) router.refresh()
-      else setActionError(result?.error ?? 'Failed to delete proposed beer releases')
+      else {
+        setLocalProposed(proposed)
+        setActionError(result?.error ?? 'Failed to delete proposed beer releases')
+      }
     } catch (err) {
       setPendingKey(null)
+      setLocalProposed(proposed)
       setActionError(err instanceof Error ? err.message : 'Delete all failed')
     }
   }
@@ -92,13 +103,18 @@ export function ProposedBeerReleasesTable({ proposed, title }: ProposedBeerRelea
   async function handleAccept(p: ProposedBeerRelease) {
     setActionError(null)
     setPendingKey(acceptProposedBeerKey(p.id))
+    setLocalProposed(prev => prev.filter(r => r.id !== p.id))
     try {
       const result = await acceptProposedBeerRelease(p)
       setPendingKey(null)
       if (result?.ok) router.refresh()
-      else setActionError(result?.error ?? 'Failed to accept')
+      else {
+        setLocalProposed(proposed)
+        setActionError(result?.error ?? 'Failed to accept')
+      }
     } catch (err) {
       setPendingKey(null)
+      setLocalProposed(proposed)
       setActionError(err instanceof Error ? err.message : 'Accept failed')
     }
   }
@@ -121,7 +137,7 @@ export function ProposedBeerReleasesTable({ proposed, title }: ProposedBeerRelea
           title={title}
           action={
             <AdminDeleteAllButton
-              count={proposed.length}
+              count={localProposed.length}
               itemLabel="proposed beer releases"
               disabled={pendingKey !== null}
               loading={pendingKey === 'reject-all:proposed-beer'}
@@ -130,12 +146,12 @@ export function ProposedBeerReleasesTable({ proposed, title }: ProposedBeerRelea
           }
         />
         <AdminColumnScrollBody>
-          {proposed.length === 0 ? (
+          {localProposed.length === 0 ? (
             <p className="p-3 text-sm" style={{ color: Colors.textSecondary }}>
               No proposed beer releases
             </p>
           ) : (
-            proposed.map((p) => (
+            localProposed.map((p) => (
               <ProposedBeerReleaseAdminCard
                 key={p.id}
                 proposed={p}

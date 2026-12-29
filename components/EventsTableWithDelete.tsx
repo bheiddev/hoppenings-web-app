@@ -32,6 +32,7 @@ interface EventsTableWithDeleteProps {
 
 export function EventsTableWithDelete({ events, title, breweryId }: EventsTableWithDeleteProps) {
   const router = useRouter()
+  const [localEvents, setLocalEvents] = useState(events)
   const [pendingKey, setPendingKey] = useState<string | null>(null)
   const [editing, setEditing] = useState<Event | null>(null)
   const [adding, setAdding] = useState(false)
@@ -40,13 +41,18 @@ export function EventsTableWithDelete({ events, title, breweryId }: EventsTableW
   async function handleDelete(eventId: string) {
     setActionError(null)
     setPendingKey(deleteEventKey(eventId))
+    setLocalEvents(prev => prev.filter(e => e.id !== eventId))
     try {
       const result = await deleteEventFromEventsBase(eventId)
       setPendingKey(null)
       if (result?.ok) router.refresh()
-      else setActionError(result?.error ?? 'Failed to delete')
+      else {
+        setLocalEvents(events)
+        setActionError(result?.error ?? 'Failed to delete')
+      }
     } catch (err) {
       setPendingKey(null)
+      setLocalEvents(events)
       setActionError(err instanceof Error ? err.message : 'Delete failed')
     }
   }
@@ -56,13 +62,18 @@ export function EventsTableWithDelete({ events, title, breweryId }: EventsTableW
     if (ids.length === 0) return
     setActionError(null)
     setPendingKey('delete-all:events')
+    setLocalEvents([])
     try {
       const result = await deleteEventsFromEventsBase(ids)
       setPendingKey(null)
       if (result?.ok) router.refresh()
-      else setActionError(result?.error ?? 'Failed to delete events')
+      else {
+        setLocalEvents(events)
+        setActionError(result?.error ?? 'Failed to delete events')
+      }
     } catch (err) {
       setPendingKey(null)
+      setLocalEvents(events)
       setActionError(err instanceof Error ? err.message : 'Delete all failed')
     }
   }
@@ -104,7 +115,7 @@ export function EventsTableWithDelete({ events, title, breweryId }: EventsTableW
           action={
             <div className="flex items-center gap-1.5 shrink-0">
               <AdminDeleteAllButton
-                count={events.length}
+                count={localEvents.length}
                 itemLabel="events"
                 disabled={pendingKey !== null}
                 loading={pendingKey === 'delete-all:events'}
@@ -122,12 +133,12 @@ export function EventsTableWithDelete({ events, title, breweryId }: EventsTableW
           }
         />
         <AdminColumnScrollBody>
-          {events.length === 0 ? (
+          {localEvents.length === 0 ? (
             <p className="p-3 text-sm" style={{ color: Colors.textSecondary }}>
               No events
             </p>
           ) : (
-            events.map((e) => (
+            localEvents.map((e) => (
               <EventAdminCard
                 key={e.id}
                 event={e}

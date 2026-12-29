@@ -30,6 +30,7 @@ export function FoodTrucksTableWithActions({
   breweryId,
 }: FoodTrucksTableWithActionsProps) {
   const router = useRouter()
+  const [localFoodTrucks, setLocalFoodTrucks] = useState(foodTrucks)
   const [pendingKey, setPendingKey] = useState<string | null>(null)
   const [editing, setEditing] = useState<FoodTruck | null>(null)
   const [adding, setAdding] = useState(false)
@@ -38,13 +39,18 @@ export function FoodTrucksTableWithActions({
   async function handleDelete(foodTruckId: number) {
     setActionError(null)
     setPendingKey(deleteFoodTruckKey(foodTruckId))
+    setLocalFoodTrucks(prev => prev.filter(t => t.id !== foodTruckId))
     try {
       const result = await deleteFoodTruck(foodTruckId)
       setPendingKey(null)
       if (result?.ok) router.refresh()
-      else setActionError(result?.error ?? 'Failed to delete')
+      else {
+        setLocalFoodTrucks(foodTrucks)
+        setActionError(result?.error ?? 'Failed to delete')
+      }
     } catch (err) {
       setPendingKey(null)
+      setLocalFoodTrucks(foodTrucks)
       setActionError(err instanceof Error ? err.message : 'Delete failed')
     }
   }
@@ -54,13 +60,18 @@ export function FoodTrucksTableWithActions({
     if (ids.length === 0) return
     setActionError(null)
     setPendingKey('delete-all:food-trucks')
+    setLocalFoodTrucks([])
     try {
       const result = await deleteFoodTrucks(ids)
       setPendingKey(null)
       if (result?.ok) router.refresh()
-      else setActionError(result?.error ?? 'Failed to delete food trucks')
+      else {
+        setLocalFoodTrucks(foodTrucks)
+        setActionError(result?.error ?? 'Failed to delete food trucks')
+      }
     } catch (err) {
       setPendingKey(null)
+      setLocalFoodTrucks(foodTrucks)
       setActionError(err instanceof Error ? err.message : 'Delete all failed')
     }
   }
@@ -93,7 +104,7 @@ export function FoodTrucksTableWithActions({
           action={
             <div className="flex items-center gap-1.5 shrink-0">
               <AdminDeleteAllButton
-                count={foodTrucks.length}
+                count={localFoodTrucks.length}
                 itemLabel="food trucks"
                 disabled={pendingKey !== null}
                 loading={pendingKey === 'delete-all:food-trucks'}
@@ -114,12 +125,12 @@ export function FoodTrucksTableWithActions({
           }
         />
         <AdminColumnScrollBody>
-          {foodTrucks.length === 0 ? (
+          {localFoodTrucks.length === 0 ? (
             <p className="p-3 text-sm" style={{ color: Colors.textSecondary }}>
               No food trucks
             </p>
           ) : (
-            foodTrucks.map((truck) => (
+            localFoodTrucks.map((truck) => (
               <FoodTruckAdminCard
                 key={truck.id}
                 foodTruck={truck}
