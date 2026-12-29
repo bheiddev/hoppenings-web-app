@@ -16,8 +16,11 @@ export default function Navigation() {
   const headerBg = staffBrand.headerColor || Colors.primaryDark
   const headerAccent = staffBrand.accentColor || Colors.accent
 
-  // Landing-style brewery pages, ad spots, check-in QR funnel, and the region-picker home
-  // own the full viewport — those surfaces render AuthNavActions in their own header.
+  // Known non-city single-segment app routes that should keep the nav.
+  const APP_ROUTES = new Set(['/events', '/releases', '/breweries', '/profile', '/connect-instagram'])
+
+  // Landing-style brewery pages, ad spots, check-in QR funnel, region-picker home,
+  // and city landing pages own the full viewport — render their own header or none at all.
   if (
     pathname === '/' ||
     pathname === '/collab-fest-ad' ||
@@ -25,7 +28,9 @@ export default function Navigation() {
     pathname.startsWith('/checkin/') ||
     pathname === '/perks' ||
     pathname.startsWith('/perks/') ||
-    /^\/breweries\/[^/]+/.test(pathname)
+    /^\/breweries\/[^/]+/.test(pathname) ||
+    // City landing pages: single-segment slug paths that aren't known app routes
+    (/^\/[a-z][a-z0-9-]+$/.test(pathname) && !APP_ROUTES.has(pathname))
   ) {
     return null
   }
