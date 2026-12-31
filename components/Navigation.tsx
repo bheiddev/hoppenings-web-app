@@ -20,10 +20,9 @@ export default function Navigation() {
   const headerBg = staffBrand.headerColor || Colors.primaryDark
   const headerAccent = staffBrand.accentColor || Colors.accent
 
-  // Landing-style brewery pages, ad spots, check-in QR funnel, region-picker home
+  // Landing-style brewery pages, ad spots, check-in QR funnel
   // own the full viewport — render their own header or none at all.
   if (
-    pathname === '/' ||
     pathname === '/collab-fest-ad' ||
     pathname === '/checkin' ||
     pathname.startsWith('/checkin/') ||

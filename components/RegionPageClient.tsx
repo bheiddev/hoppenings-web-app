@@ -107,7 +107,7 @@ export function RegionPageClient({ pins }: { pins: RegionPin[] }) {
   const hoveredPin = hoveredSlug ? (pins.find(p => p.slug === hoveredSlug) ?? null) : null
 
   return (
-    <div className="relative h-screen overflow-hidden" style={{ backgroundColor: Colors.primaryDark }}>
+    <div className="relative overflow-hidden" style={{ backgroundColor: Colors.primaryDark, height: 'calc(100dvh - 4rem)' }}>
       {/* Map */}
       <div className="absolute inset-[5%] overflow-hidden rounded-lg">
         <RegionMapClient

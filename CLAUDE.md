@@ -14,13 +14,13 @@
 The global `<Navigation />` in `app/layout.tsx` is the **only** header for every page except those listed below. Never add a second header to a component or page.
 
 ### Pages where Navigation returns `null` (owns its own viewport):
-- `/` — homepage (SVG map, region picker)
 - `/collab-fest-ad`
 - `/checkin` and `/checkin/*`
 - `/perks` and `/perks/*`
 - `/breweries/[slug]` — individual brewery landing pages
 
 ### Pages where Navigation DOES render (don't suppress it):
+- `/` — homepage (map region picker)
 - `/[city]` — city landing pages (e.g. `/colorado-springs`)
 - `/[city]/*` — all city subpages
 - `/events`, `/releases`, `/breweries`, `/profile`, `/connect-instagram`
