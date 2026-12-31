@@ -8,7 +8,11 @@ import { AuthNavActions } from '@/components/AuthNavActions'
 import { useStaffNavBrand } from '@/components/admin/StaffNavBrand'
 
 export default function Navigation() {
-  const pathname = usePathname()
+  const nextPathname = usePathname()
+  // usePathname() returns null before the router mounts. Fall back to
+  // window.location so the suppression check never misses the homepage.
+  const pathname =
+    nextPathname ?? (typeof window !== 'undefined' ? window.location.pathname : '/')
   const isAdminSection = pathname === '/admin' || pathname.startsWith('/admin/')
   const staffBrand = useStaffNavBrand()
   const showStaffBrand =
